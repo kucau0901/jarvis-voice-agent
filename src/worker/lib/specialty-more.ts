@@ -222,6 +222,8 @@ export class SpecialtyMore {
     const was = id ? (await this.records.of(person)).find((s) => s.id === id) : undefined;
     if (id && !was) return "it is not kept any more";
     const had = was ? await this.get(person, was.id) : null;
+    // Jarvis changes only what it learned: one its person took as theirs meanwhile (a hand edit as it looked back) is left as they made it.
+    if (source === "self" && had && had.source !== "self") return "it is theirs now";
 
     // Which files it has now: those kept already, and new ones, each by its name.
     const files: MoreFile[] = [];

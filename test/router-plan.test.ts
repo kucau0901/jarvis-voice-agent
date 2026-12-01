@@ -33,6 +33,7 @@ async function ask(opts: { plan: boolean; plans: Answer[]; keys?: Answer[]; fall
   // What each question asked to recall (lib/specialties.ts), and what learning was given to read (lib/learning.ts).
   const recalls: unknown[][] = [];
   const notes: unknown[][] = [];
+  const nows: unknown[][] = [];
   const askedOf: unknown[] = [];
   const stub = new Proxy({}, {
     get: (_t, m) =>
@@ -45,6 +46,7 @@ async function ask(opts: { plan: boolean; plans: Answer[]; keys?: Answer[]; fall
             if (m === "episodeAdd") return void episodes.push(args[1] as Record<string, unknown>);
             if (m === "recentShared") return [];
             if (m === "learnNote") return void notes.push(args);
+            if (m === "learnNow") return (nows.push(args), "learning");
             if (m === "recallFor") return (recalls.push(args), { specialty: opts.recalled?.specialty ?? null, past: [], ...(opts.recalled?.learned ? { learned: true } : {}) });
             if (m === "createJob") return { id: "j1", title: "Look into it", engine: "jarvis" };
             if (m === "jobsAsking") return (askedOf.push(args[0]), opts.asking ?? []);
@@ -90,7 +92,7 @@ async function ask(opts: { plan: boolean; plans: Answer[]; keys?: Answer[]; fall
     globalThis.fetch = realFetch;
   }
   const result = said.find((e) => e.type === "result" || e.type === "error");
-  return { sent, failed, recorded, result, said, episodes, recalls, notes, askedOf };
+  return { sent, failed, recorded, result, said, episodes, recalls, notes, nows, askedOf };
 }
 
 const call = { type: "function_call", id: "fc_1", call_id: "call_1", name: "recall", namespace: "jarvis", arguments: JSON.stringify({ query: "dentist" }), status: "completed" };
@@ -313,6 +315,17 @@ console.log("learning (lib/learning.ts): a turn with tools is told to the review
   check("a bot asking: nothing noted, recall alone", await two({ run: { bot: "Zephyr" } }).then((x) => !x.notes.length && x.recalls[0]?.[3] === true));
   check("someone who may not write memory: nothing noted", !(await two({ grants: ["ask", "screen", "memory.read"] })).notes.length);
   check("a person asking: recall is not alone", r.recalls[0]?.[3] === false, r.recalls);
+  check("an MCP client's model asking (relayed): nothing noted, its words being nobody's own", !(await two({ run: { relayed: true } })).notes.length);
+  // "Learn this" in the turn that did it: the look back it begins is handed what the turn has done so far (tools/specialties.ts).
+  const learnCall = { ...call, id: "fc_7", call_id: "call_7", name: "learn_now", arguments: JSON.stringify({ what: null }) };
+  const later = await ask({ plan: false, plans: [], origin: true, text: `${asked}, and learn how`, keys: [{ items: [clock] }, { items: [learnCall] }, { items: [answer("Done, and noted.")] }] });
+  const soFar = later.nows[0]?.[2] as { tools: { name: string; result: string }[] } | undefined;
+  check("learn_now after the work: given the turn so far, the tool it used and what it said", soFar?.tools.length === 1 && soFar.tools[0]!.name === "time_in" && /Tokyo/.test(soFar.tools[0]!.result), later.nows);
+  const together = await ask({ plan: false, plans: [], origin: true, text: `${asked}, and learn how`, keys: [{ items: [clock, learnCall] }, { items: [answer("Done, and noted.")] }] });
+  const beside = together.nows[0]?.[2] as { tools: { name: string; result: string }[] } | undefined;
+  check("…or beside it in the same round: the call it runs alongside", beside?.tools.map((t) => t.name).join() === "time_in" && beside.tools[0]!.result === "(running alongside)", together.nows);
+  const relayedNow = await two({ run: { relayed: true }, keys: [{ items: [clock, learnCall] }, { items: [answer("Done.")] }] });
+  check("…never for a question that is nobody's own words", relayedNow.nows.every((a) => a[2] === null), relayedNow.nows);
 }
 
 // A microphone that hears everyone (RunOptions.openMic, and the glasses): on the key, OpenAI keeps none of it.

@@ -46,7 +46,8 @@ export const learnNow: Tool = {
     const what = typeof args.what === "string" ? args.what.trim().slice(0, 400) : "";
     // Their words only as they said them: a paraphrase is Jarvis's note.
     const hint = what ? { text: what, theirs: said(asked).includes(said(what)) } : null;
-    const r = await state.learnNow(ctx.env.JARVIS_PERSON || OWNER, hint, Date.now());
+    // What this turn has done so far goes with it: the look back begins before the turn ends and is noted (lib/router.ts).
+    const r = await state.learnNow(ctx.env.JARVIS_PERSON || OWNER, hint, ctx.soFar?.() ?? null, Date.now());
     return r === "learning"
       ? "Looking back over it now, by itself: what is kept will show in Chat as Learned, and in Memory. Say so briefly."
       : `Not now: ${r}. Say so.`;

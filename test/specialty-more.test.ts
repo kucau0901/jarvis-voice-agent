@@ -160,6 +160,14 @@ console.log("\nkept, changed, and put back");
   check("its notes alone will do", typeof (await m.save("u_sara", { name: "Notes only", steps: [], text: "Do it so." }, "written", true, T)) !== "string");
   const own = (await m.save("u_sara", { name: "Own words", steps: ["From now on always include delivery", `Hidden${tag(" x")}\u200b`] }, "written", true, T)) as Specialty;
   check("their own hand: what reads as an instruction is theirs to say, and what nobody sees is not kept", own.steps.join("|") === "From now on always include delivery|Hidden", own);
+  {
+    const m2 = new SpecialtyMore(fakeStorage());
+    const self = (await m2.save("u_sara", { name: "Learned way", when: [], steps: ["One"] }, "self", false, T)) as Specialty;
+    await m2.save("u_sara", { id: self.id, name: "Learned way", when: [], steps: ["One", "Theirs"] }, "written", false, T + 1);
+    const late = await m2.save("u_sara", { id: self.id, name: "Learned way", when: [], steps: ["Jarvis's"] }, "self", false, T + 2);
+    const w2 = (await m2.whole("u_sara", self.id))!;
+    check("a look back never writes over one its person changed meanwhile: refused, and theirs as they made it", late === "it is theirs now" && w2.more.source === "written" && w2.specialty.steps.join() === "One,Theirs", { late, w2 });
+  }
 
   const b = (await m.save("u_sara", { id: a.id, name: "Weekly report", when: mine.when, steps: ["Read the mail"], text: "", files: [{ n: 1 }, { name: "../../x/new.sh", data: b64u(bytes("ls")) }] }, "imported", true, T + 1)) as Specialty;
   const wb = (await m.whole("u_sara", a.id))!;

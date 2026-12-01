@@ -693,31 +693,40 @@ proved wrong or missing a step. When, as Hermes counts: after ten of the
 person's own messages with nothing remembered (live voice too, counted in the
 chat's own database), or ten rounds of tools with no specialty kept; after a
 background job that was long, was corrected, used a specialty, or followed
-one like it that failed; and at once when they say "learn this", or when the
-router has worked out a way worth keeping (`learn_now`). One at a time for
-each person, at most twelve a day, on the router's model: on the ChatGPT plan
-it waits at the plan's limit, as jobs do, and never goes on with the key by
-itself. One call, not Hermes's sixteen-step fork: everything it needs (what
+one like it that failed (a routine's own job only when its person corrected
+it: it runs the same each time, with nobody there); and at once when they say
+"learn this", or when the router has worked out a way worth keeping
+(`learn_now`), with what that turn has done so far. One at a time for each
+person, at most twelve a day, on the router's model: on the ChatGPT plan it
+waits at the plan's limit, as jobs do, and never goes on with the key by
+itself; one that waited or failed is tried again half an hour on, not on
+every message. What a look back read is read: the turns noted while it ran
+wait for the next. One call, not Hermes's sixteen-step fork: everything it needs (what
 is kept already, the specialties it may change, whole) is in what it is
 given, and it answers with one strict call of `keep`.
 
 It reads everything, as Hermes's does, mail and pages included, quoted as
-data. So what it may keep is held by code, never by its prompt alone:
+data, and a job's brief too, which the router wrote and which can carry what
+a mail said: only what the person told the job is theirs. So what it may keep
+is held by code, never by its prompt alone, the line Chat shows included:
 facts only of three kinds (a preference, a routine, a note), never a place, a
 person or the family's book; nothing holding an address, a link, a number, an
 account or a handle the person never gave in their own words
 (`lib/memory-guard.ts` strangers), a secret, or an instruction's shape; at
 most three facts and two ways a look. It replaces only a fact it learned
 itself, or one of theirs in their own words, and the one replaced goes to
-Recently forgotten, where Put back undoes it. A way it learned may name only
-the tools used in what it read, and never one that reaches a shell, a Mac, the
-family's signed-in browser or the workshop, or makes something that runs by
-itself; its phrases for when to use it must be in words of what was read. It
-changes only the ways it learned: one its person changes by hand is theirs
-from then on. Where a learned way is followed it is said to be that, "not
+Recently forgotten, where Put back undoes it; one of theirs that already says
+the same stays theirs. A way it learned may name only the tools used in what
+it read (an MCP server's or a component's, `label__tool`, included), and
+never one that reaches a shell, a Mac, the family's signed-in browser or the
+workshop, or makes something that runs by itself; its phrases for when to use
+it must be in words of what was read. It changes only the ways it learned,
+and only one it was shown whole: one its person changes by hand is theirs
+from then on, even mid-look. Where a learned way is followed it is said to be that, "not
 approved by the user"; its turn is read as if from outside, so the code gates
 for remember, the Mac and Hermes apply; and it is never given to a routine, a
-Home tile or a bot, which run with nobody there. The person is told in a quiet
+Home tile (pressed, or read with nobody pressing) or a bot, which run with
+nobody there, nor learned from an MCP client's questions. The person is told in a quiet
 row in Chat ("Learned: …", never pushed, and never read back to the model as
 Jarvis's words), and every specialty keeps its last five versions.
 

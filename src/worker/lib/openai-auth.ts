@@ -181,6 +181,9 @@ export async function respondWithTool(
   signal: AbortSignal,
   now: number,
 ): Promise<"parked" | { args: unknown; input: number; output: number; model: string }> {
+  // At the plan's limit its token is withheld (ChatGptPlan.accessToken), so modelAuth would answer "the key": asked
+  // first, as a background job asks (routes/jobs.ts), so the key is never spent for it.
+  if (await planLimitedUntil(env, now)) return "parked";
   const auth = await modelAuth(env);
   if (!auth) throw new Error("no ChatGPT plan or OpenAI key is set");
   const params = {
@@ -199,7 +202,6 @@ export async function respondWithTool(
     }
   };
   if (auth.kind === "plan") {
-    if (await planLimitedUntil(env, now)) return "parked";
     const model = auth.model ?? req.model;
     try {
       const r = await planRespond(clientFor(env, auth), { ...params, model }, signal);

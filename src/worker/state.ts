@@ -1181,25 +1181,42 @@ export class JarvisState extends DurableObject<Env> {
     const person = personOfWho(j.createdBy);
     const now = Date.now();
     const read = this.jobRead(j);
+    // A routine's job runs the same each time, with nobody there: looked back on only when its person put it right.
+    if (j.routine && !read.told.length) return;
     const failedBefore = await this.episodes.failedLike(person, j.title || j.task, now - FAILED_MS, now);
     if ((j.steps ?? 0) < SPECIALTY_EVERY && !read.told.length && !j.using && !failedBefore) return;
-    await this.learnLater(person, { job: read });
+    if (await this.mayLearn(person, now)) await this.learnLater(person, { job: read });
   }
 
   /** A turn of theirs that used tools (lib/router.ts record): kept to be read, and a look back begun once enough rounds have gone by. */
   async learnNote(person: string, turn: LearnedTurn, rounds: number, remembered: boolean, now: number) {
-    if (await this.learning.note(person, turn, rounds, remembered, now)) await this.learnLater(person, {});
+    if ((await this.learning.note(person, turn, rounds, remembered, now)) && (await this.mayLearn(person, now))) await this.learnLater(person, {});
   }
 
-  /** "Learn this" (tools/specialties.ts learn_now): a look back now, with the job of theirs that just ended if one did. "learning", or why not. */
-  async learnNow(person: string, hint: { text: string; theirs: boolean } | null, now: number): Promise<string> {
+  /**
+   * "Learn this" (tools/specialties.ts learn_now): a look back now, with what the turn asking did so far (`turn`, noted
+   * first, so the tools it just used are read) and the job of theirs that just ended if one did. "learning", or why not.
+   */
+  async learnNow(person: string, hint: { text: string; theirs: boolean } | null, turn: LearnedTurn | null, now: number): Promise<string> {
     const why = await this.learning.mayBegin(person, dayOf(now, localeOf(await this.localEnv()).timeZone), now);
     if (why) return why;
+    if (turn) await this.learning.note(person, turn, 0, false, now);
     const last = (await this.jobs.list())
       .filter((j) => personOfWho(j.createdBy) === person && j.engine === "jarvis" && j.finishedAt && now - j.finishedAt < ASKED_MS)
       .sort((a, b) => (b.finishedAt ?? 0) - (a.finishedAt ?? 0))[0];
     await this.learnLater(person, { ...(hint ? { hint } : {}), ...(last ? { job: this.jobRead(last) } : {}) });
     return "learning";
+  }
+
+  /**
+   * Whether a look back could run for them now: one whose memory Jarvis may read and keep, with none going, today's
+   * not used up, and none just parked or failed (Learning.mayBegin). Asked before one is prepared, so a guest's every
+   * message, or every message while one waits, costs no more than this.
+   */
+  private async mayLearn(person: string, now: number): Promise<boolean> {
+    const scopes = (await this.people.personView(person).catch(() => null))?.scopes ?? [];
+    if (!allows(scopes, "memory.read") || !allows(scopes, "memory.write")) return false;
+    return !(await this.learning.mayBegin(person, dayOf(now, localeOf(await this.localEnv()).timeZone), now));
   }
 
   /** A look back for one person, off the alarm as a routine's question is, and the object kept awake for it. */
@@ -1234,7 +1251,9 @@ export class JarvisState extends DurableObject<Env> {
       },
       like: async (words) => (await this.specialties.match(person, words))?.id ?? null,
       saveWay: async (w) => {
-        const s = await this.ways.save(person, { ...(w.id ? { id: w.id } : {}), name: w.name, when: w.when, steps: w.steps, why: w.why ?? "", text: w.notes ?? "" }, "self", false, Date.now());
+        // Changed by its id: what it had and the review left out (null) stays, rather than being erased.
+        const had = w.id ? await this.ways.whole(person, w.id) : null;
+        const s = await this.ways.save(person, { ...(w.id ? { id: w.id } : {}), name: w.name, when: w.when, steps: w.steps, why: w.why ?? had?.specialty.why ?? "", text: w.notes ?? had?.more.text ?? "" }, "self", false, Date.now());
         return typeof s === "string" ? null : s.name;
       },
       tell: (text) => this.conversationAdd(person, [learnedSaid(text, Date.now())], Date.now()),
@@ -1661,12 +1680,14 @@ export class JarvisState extends DurableObject<Env> {
   async conversationAdd(person: string, said: Said[], now: number) {
     const fresh = await this.conversation.add(person, said, now);
     // Enough of their own words since memory was last kept (live voice's too): a look back (lib/learning.ts), counted where the chat is kept.
-    if (fresh && said.some((s) => s.role === "user") && this.conversation.ownSince(person, await this.learning.memorySince(person, now)) >= MEMORY_EVERY) await this.learnLater(person, {});
+    if (fresh && said.some((s) => s.role === "user") && (await this.mayLearn(person, now)) && this.conversation.ownSince(person, await this.learning.memorySince(person, now)) >= MEMORY_EVERY) {
+      await this.learnLater(person, {});
+    }
     // A bot's exchange with Jarvis (routes/v1.ts), or what Jarvis learned by itself, which no screen of theirs sent: shown on those open now.
     if (said.some((s) => s.skill || s.learned)) this.hub.tell(this.sockets(), person, { type: "conversation.said", said });
     // A skill's answer held for Jarvis's own reply (lib/skills.ts SETTLE_MS) follows it now: the alarm delivers it.
     // A bot's exchange with Jarvis (lib/conversation.ts skillExchangeSaid) is not a reply to the person.
-    if (!said.some((s) => s.role === "assistant" && !s.skill)) return;
+    if (!said.some((s) => s.role === "assistant" && !s.skill && !s.learned)) return;
     const due = heldToRelease(await this.ctx.storage.list({ prefix: HELD }), person, now);
     for (const [k, h] of due) await this.ctx.storage.put(k, h);
     if (due.length) await this.rearm();

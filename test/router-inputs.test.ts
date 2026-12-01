@@ -3,6 +3,7 @@
 // what it is told about who is asking (the family, a guest's pass, the cars
 // they can reach, what waits for their answer), and ROUTER_PROMPT itself.
 // Only the clock is taken out of what is compared.
+import { jobTool } from "../src/worker/lib/jobs.ts";
 import { createHash } from "node:crypto";
 import { prepareRouter } from "../src/worker/lib/router.ts";
 import { ROUTER_PROMPT } from "../src/worker/lib/router-prompt.ts";
@@ -403,8 +404,11 @@ try {
   await prepareRouter(withOdd as never, [{ role: "user", text: "run my Monday report" }], new AbortController().signal, ["*"] as never, { surface: "job" });
   await prepareRouter(withOdd as never, [{ role: "user", text: "run my Monday report" }], new AbortController().signal, ["ask", "memory.read"] as never, phone);
   check("  a routine recalls as one alone, never given a way Jarvis learned by itself (lib/learning.ts)", takes.length === 4 && takes.map((a) => a[3]).join() === "false,true,false,false", takes.map((a) => a[3]));
+  // A Home tile's reading nobody pressed, asked as lookUp asks it (lib/router.ts): alone too.
+  await prepareRouter(withOdd as never, [{ role: "user", text: "run my Monday report" }], new AbortController().signal, ["*"] as never, { surface: "chat", toolFilter: jobTool, screenless: true });
+  check("  a tile's reading nobody pressed recalls as one alone", takes[4]?.[3] === true, takes.map((a) => a[3]));
   // More than its steps (lib/specialty-more.ts): all of it to a routine that names it, and only that there is more to anyone else.
-  check("  all of one is asked for by a routine alone", takes.map((a) => a[2]).join() === "false,true,false,false", takes.map((a) => a[2]));
+  check("  all of one is asked for by a routine alone", takes.map((a) => a[2]).join() === "false,true,false,false,false", takes.map((a) => a[2]));
   const told = async (over: object, surface?: "routine" | "job") => {
     const st = new Proxy({}, { get: (_t, m) => (m === "then" ? undefined : async () => (m === "recallFor" ? { specialty: monday, past: [], ...over } : m === "recentShared" ? [] : undefined)) });
     return JSON.stringify((await prepareRouter({ ...base, STATE: { idFromName: () => "j", get: () => st } } as never, [{ role: "user", text: "run my Monday report" }], new AbortController().signal, ["*"] as never, surface ? { surface } : {})).input);

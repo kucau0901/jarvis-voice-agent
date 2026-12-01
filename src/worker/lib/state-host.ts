@@ -717,7 +717,7 @@ interface RecallApi {
   /** A turn that used tools, for learning to read (lib/learning.ts); it starts a look back when enough rounds have gone by. */
   learnNote(person: string, turn: LearnedTurn, rounds: number, remembered: boolean, now: number): Promise<void>;
   /** Look back now ("learn this"): "learning", or why not. */
-  learnNow(person: string, hint: { text: string; theirs: boolean } | null, now: number): Promise<string>;
+  learnNow(person: string, hint: { text: string; theirs: boolean } | null, turn: LearnedTurn | null, now: number): Promise<string>;
 }
 
 /** The family's skills (lib/skills.ts): added in chat, keys set in Settings → Skills. */

@@ -7,9 +7,10 @@ import { arm, button, el } from "./util";
 
 /**
  * Memory → Specialties: ways of doing something, kept to be done the same way
- * again (src/worker/lib/specialties.ts, lib/specialty-more.ts). Saved from an
- * answer by asking, kept from a job, written here, or chosen from a file. Each
- * may be changed in a form, put back as it was, taken elsewhere, or forgotten.
+ * again (src/worker/lib/specialties.ts, lib/specialty-more.ts). Learned by
+ * Jarvis by itself (lib/learning.ts), kept from a job, written here, or chosen
+ * from a file. Each may be changed in a form (one Jarvis learned is then
+ * theirs), put back as it was, taken elsewhere, or forgotten.
  *
  * Built with textContent throughout: one may be someone else's words.
  */

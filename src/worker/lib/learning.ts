@@ -53,6 +53,8 @@ export const FACTS_A_REVIEW = 3;
 export const WAYS_A_REVIEW = 2;
 /** A learned way's notes, at most: a page, not a manual. */
 export const NOTES_MAX = 2_000;
+/** A review parked at the plan's limit, or failed, is tried again no sooner. */
+export const RETRY_MS = 30 * 60_000;
 /** A review that never ended (the object was dropped mid-way) is let go after this. */
 const BUSY_MS = 10 * 60_000;
 /** The rounds of tools kept until a review reads them. */
@@ -105,6 +107,15 @@ interface Marks {
   reviews: number;
   /** A review going now, since then. */
   busy?: number;
+  /** Parked at the plan's limit, or failed: not tried again before this. */
+  retry?: number;
+}
+
+/** What a review began with (Learning.begin): read from `since`, these turns, these rounds. */
+export interface Begun {
+  since: number;
+  trail: Turn[];
+  rounds: number;
 }
 
 const marksKey = (person: string) => `learn:${person}`;
@@ -145,33 +156,39 @@ export class Learning {
   async mayBegin(person: string, day: string, now: number): Promise<string | null> {
     const m = await this.marks(person, now);
     if (m.busy && now - m.busy < BUSY_MS) return "it is already looking back over what was done";
+    if (m.retry && now < m.retry) return "it could not look back a moment ago, and will try again soon";
     if ((m.day === day ? m.reviews : 0) >= REVIEWS_A_DAY) return `it has looked back ${REVIEWS_A_DAY} times today already, the most it does in a day`;
     return null;
   }
 
-  /** A review may begin: not one going already, not past today's. What it reads from, and the turns kept; null when not now. */
-  async begin(person: string, day: string, now: number): Promise<{ since: number; trail: Turn[] } | null> {
+  /** A review may begin: not one going already, not past today's. What it reads from, the turns kept and the rounds counted; null when not now. */
+  async begin(person: string, day: string, now: number): Promise<Begun | null> {
     if (await this.mayBegin(person, day, now)) return null;
     const m = await this.marks(person, now);
     const reviews = m.day === day ? m.reviews : 0;
     await this.storage.put(marksKey(person), { ...m, day, reviews: reviews + 1, busy: now });
-    return { since: m.reviewedAt, trail: (await this.storage.get<Turn[]>(trailKey(person))) ?? [] };
+    return { since: m.reviewedAt, trail: (await this.storage.get<Turn[]>(trailKey(person))) ?? [], rounds: m.rounds };
   }
 
   /**
-   * A review over. `read`: what it read is read, the counts start again.
-   * `parked` at the plan's limit: as if it had not begun, to be tried again.
-   * `failed`: tried again later too, but counted, so a failure every time
-   * stops at today's REVIEWS_A_DAY.
+   * A review over, begun at `now`. `read`: what it read is read: the
+   * conversation up to when it began, and the turns and rounds `begun` held;
+   * a turn noted while it ran stays for the next. `parked` at the plan's
+   * limit: as if it had not begun. `failed`: counted, so a failure every
+   * time stops at today's REVIEWS_A_DAY. Either is tried again only after
+   * RETRY_MS, not on the next message.
    */
-  async end(person: string, how: "read" | "parked" | "failed", now: number): Promise<void> {
+  async end(person: string, how: "read" | "parked" | "failed", now: number, begun: Begun): Promise<void> {
     const m = await this.marks(person, now);
     if (how === "read") {
-      await this.storage.put(marksKey(person), { ...m, memoryAt: now, rounds: 0, reviewedAt: now, busy: undefined });
-      await this.storage.delete(trailKey(person));
+      const read = new Set(begun.trail.map((t) => JSON.stringify(t)));
+      const left = ((await this.storage.get<Turn[]>(trailKey(person))) ?? []).filter((t) => !read.has(JSON.stringify(t)));
+      await this.storage.put(marksKey(person), { ...m, memoryAt: now, rounds: Math.max(0, m.rounds - begun.rounds), reviewedAt: now, busy: undefined, retry: undefined });
+      if (left.length) await this.storage.put(trailKey(person), left);
+      else await this.storage.delete(trailKey(person));
       return;
     }
-    await this.storage.put(marksKey(person), { ...m, reviews: how === "parked" ? Math.max(0, m.reviews - 1) : m.reviews, busy: undefined });
+    await this.storage.put(marksKey(person), { ...m, reviews: how === "parked" ? Math.max(0, m.reviews - 1) : m.reviews, busy: undefined, retry: now + RETRY_MS });
   }
 
   /** All of it, as they leave or forget their chat. */
@@ -232,7 +249,8 @@ export function ownWordsOf(w: Window): string {
   return [
     ...w.rows.filter((s) => s.role === "user").map((s) => ownPart(s.text)),
     ...w.trail.map((t) => ownPart(t.asked)),
-    ...(w.job ? [w.job.task, ...w.job.told] : []),
+    // A job's brief is the router's words (start_job), which can carry what a mail said: only what they told it is theirs.
+    ...(w.job ? w.job.told : []),
     ...(w.hint?.theirs ? [w.hint.text] : []),
   ].join("\n");
 }
@@ -276,10 +294,13 @@ export function reviewInput(w: Window, when: (at: number) => string): string {
   if (w.job) {
     const j = w.job;
     parts.push(
-      `A BACKGROUND JOB THAT JUST ${j.failed ? "FAILED" : "FINISHED"}: "${cut(j.title, 120)}"\nAsked: ${cut(j.task, 1500)}` +
+      `A BACKGROUND JOB THAT JUST ${j.failed ? "FAILED" : "FINISHED"}: "${cut(j.title, 120)}"\n` +
+        asQuotedData(
+          "its brief and how it worked",
+          [`Asked: ${cut(j.task, 1500)}`, ...(j.todo.length ? [`Its checklist: ${j.todo.map((t) => cut(t, 160)).join("; ")}`] : []), ...(j.ran.length ? [`Commands it ran: ${j.ran.map((t) => cut(t, 160)).join("; ")}`] : [])].join("\n"),
+          "JARVIS WHEN IT STARTED THE JOB, AND THE JOB AS IT WORKED, FROM WHAT THEY READ",
+        ) +
         (j.told.length ? `\nWhat the user told it as it worked: ${j.told.map((t) => `"${cut(t, 400)}"`).join("; ")}` : "") +
-        (j.todo.length ? `\nIts checklist: ${j.todo.map((t) => cut(t, 160)).join("; ")}` : "") +
-        (j.ran.length ? `\nCommands it ran: ${j.ran.map((t) => cut(t, 160)).join("; ")}` : "") +
         `\n${asQuotedData("its result", cut(j.result, 3000), "THE JOB, FROM WHAT IT READ")}`,
     );
   }
@@ -368,7 +389,8 @@ export interface CheckContext {
   /** What the person said themselves (ownWordsOf), and the facts they keep themselves. */
   own: string;
   facts: Pick<Fact, "id" | "text" | "kind" | "source">[];
-  ways: { id: string; self: boolean }[];
+  /** Their ways: whether each is Jarvis's own, and whether it was shown whole to this review (only such a one may be changed). */
+  ways: { id: string; self: boolean; shown: boolean }[];
   /** The words of what was read: a way's when must share one. */
   words: Set<string>;
   /** Every tool there is, and those used in what was read. */
@@ -381,10 +403,15 @@ export interface CheckContext {
  * The tool names a text mentions: a name with an underscore as a word
  * ("mail_search"); one of a single word ("computer", "run") only written as a
  * tool, in backticks or called, since "run" or "remember" in a sentence is
- * English.
+ * English; and any server's or component's ("home__unlock").
  */
-const toolsIn = (text: string, all: ReadonlySet<string>): string[] =>
-  [...all].filter((t) => (t.includes("_") ? new RegExp(`\\b${t}\\b`).test(text) : new RegExp(`\`${t}\`|\\b${t}\\s*\\(`).test(text)));
+const toolsIn = (text: string, all: ReadonlySet<string>): string[] => [
+  ...new Set([
+    ...[...all].filter((t) => (t.includes("_") ? new RegExp(`\\b${t}\\b`).test(text) : new RegExp(`\`${t}\`|\\b${t}\\s*\\(`).test(text))),
+    // An MCP server's or a component's, added at request time (label__tool): never in `all`, so any such name is one.
+    ...(text.match(/\b[A-Za-z0-9][A-Za-z0-9-]*__[A-Za-z0-9_-]+/g) ?? []),
+  ]),
+];
 
 /** Why a text may not be kept in something followed later, or null. */
 function unfit(text: string, ctx: CheckContext): string | null {
@@ -463,6 +490,10 @@ export function check(args: unknown, ctx: CheckContext): Ops {
         say("it would change a way that is not its own");
         continue;
       }
+      if (!was.shown) {
+        say("it would change a way it was not shown whole");
+        continue;
+      }
     } else if (ctx.full) {
       say("there are as many specialties as may be: only changes now");
       continue;
@@ -478,7 +509,11 @@ export function check(args: unknown, ctx: CheckContext): Ops {
     }
     ways.push({ id, name, when, steps, notes, why: whyText });
   }
-  return { facts, ways, summary: cut(str(a.summary), 300), dropped };
+  // The line Chat shows above what was kept: held as all of it is, or left for code's own.
+  const summary = cut(str(a.summary), 300);
+  const odd = summary ? unfit(summary, sharp) : null;
+  if (odd) dropped.push(`summary: ${odd}`);
+  return { facts, ways, summary: odd ? "" : summary, dropped };
 }
 
 /* ---------- a review, start to end ---------- */
@@ -594,7 +629,7 @@ export async function learnFor(d: LearnDeps, person: string, cause: Cause, now: 
     const ctx: CheckContext = {
       own: ownWordsOf(w),
       facts,
-      ways,
+      ways: ways.map((x) => ({ id: x.id, self: x.self, shown: whole.some((y) => y.id === x.id) })),
       words: new Set(tokenise(said)),
       tools: { all: d.tools.all, used: new Set(begun.trail.flatMap((t) => t.tools.map((c) => c.name))), never: d.tools.never },
       full: ways.length >= d.most,
@@ -610,10 +645,11 @@ export async function learnFor(d: LearnDeps, person: string, cause: Cause, now: 
           return r.args === null ? null : { args: r.args };
         },
         keepFact: async (f) => {
-          // One of theirs that says it already is theirs: not made Jarvis's own by saying it again.
-          const same = f.replaces ? null : memory.nearDuplicate(f.text, f.kind);
-          if (same && same.source !== "self") return null;
+          // Its own, now wrong, goes first (to Recently forgotten). Then one of theirs that says it already stays
+          // theirs: never overwritten in place by add(), made Jarvis's own by saying it again.
           if (f.replaces) memory.remove(f.replaces);
+          const same = memory.nearDuplicate(f.text, f.kind);
+          if (same && same.source !== "self") return null;
           memory.add({ text: f.text, kind: f.kind, source: "self" });
           return f.text;
         },
@@ -632,6 +668,6 @@ export async function learnFor(d: LearnDeps, person: string, cause: Cause, now: 
     if (done.dropped.length) console.log("learning left out:", done.dropped.join("; "));
     return done;
   } finally {
-    await d.learning.end(person, how, now);
+    await d.learning.end(person, how, now, begun);
   }
 }

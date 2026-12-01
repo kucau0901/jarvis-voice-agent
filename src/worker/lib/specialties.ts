@@ -146,9 +146,10 @@ export class Specialties {
  * How the router is given it: to follow only if it fits, with the tools it
  * has now. A user message, never an instruction, as the profile is
  * (lib/router.ts). One Jarvis learned by itself (`learned`, lib/learning.ts)
- * is said to be that: nobody approved it.
+ * is said to be that: nobody approved it. `more`: it holds more than its
+ * steps (lib/specialty-more.ts), which only a background job reads; `whole`,
+ * all of it, between its marks, for a routine that names it.
  */
-/** `more`: it holds more than its steps (lib/specialty-more.ts), which only a background job reads; `whole`, all of it, between its marks, for a routine that names it. */
 export function specialtyBlock(s: Specialty, more = false, whole?: string, learned = false): string {
   if (whole) return `This names a specialty the user saved. Follow it only as far as it fits, using only the tools you have now.\n${whole}`;
   return (

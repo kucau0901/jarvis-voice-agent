@@ -193,7 +193,8 @@ export async function prepareRouter(
   // A job's helper is given nothing of their past: what its part needs of it, the job puts in its brief.
   const remembers = allows(grants, "memory.read") && !opts.helper;
   const recalls = !!asked && remembers;
-  const alone = opts.surface === "routine" || !!opts.relayed || !!opts.pressed || !!opts.bot;
+  // A tile's reading nobody pressed (lookUp) is known by its toolFilter, as jobsAsking below knows it.
+  const alone = opts.surface === "routine" || !!opts.relayed || !!opts.pressed || !!opts.bot || !!opts.toolFilter;
   // The skills that have a key (lib/skills.ts), for those who may send to them.
   const skilled = allows(grants, "skills");
   // After a pause on the glasses, what was asked on them since (lib/glasses.ts), from their person's Chat: theirs to read.
@@ -545,6 +546,17 @@ export async function run(
   // What learning reads of this turn (lib/learning.ts): each call, what it was given and the start of what it said, and the rounds of them.
   const trail: LearnedTurn["tools"] = [];
   let rounds = 0;
+  const began = Date.now();
+  // Whose words learning may read of this turn (lib/learning.ts): asked from a screen or device in their own words, by one
+  // whose memory it may keep. Never a routine, a tile, a bot or an MCP client's model (relayed), none in anyone's own words.
+  const learnable = (): string | undefined =>
+    opts.origin && !opts.relayed && allows(grants, "memory.read") && allows(grants, "memory.write") ? ownWords(turns, opts) : undefined;
+  // The calls of the round running now, beside learn_now: their results come only when the round is over.
+  let alongside: LearnedTurn["tools"] = [];
+  const turnSoFar = (asked: string, answer: string): LearnedTurn => ({
+    at: began, asked: asked.slice(0, 1000), answer: answer.slice(0, 1000), tools: [...trail, ...alongside].slice(0, 20), outside,
+    ...(p?.specialty ? { specialty: { id: p.specialty.id, name: p.specialty.name } } : {}),
+  });
   // Whether this turn has read what someone else wrote: what it keeps must then be the user's own (lib/memory-guard.ts).
   let outside = hasQuoted(lastAsk(turns) ?? "");
   const searched = (res: OpenAI.Responses.Response) => {
@@ -646,12 +658,15 @@ export async function run(
     },
     runCalls: async (calls) => {
       made.push(...calls.map((c) => ({ name: c.name, arguments: c.arguments })));
+      alongside = calls.filter((c) => c.name !== "learn_now").map((c) => ({ name: c.name, args: c.arguments.slice(0, 240), result: "(running alongside)" }));
       const out = await runCalls(calls as OpenAI.Responses.ResponseFunctionToolCall[], p!.byName, {
         env, signal, memory: p!.memory, grants, offered: p!.tools, asked: opts.relayed ? undefined : ownWords(turns, opts), lately: lately(turns, opts), screenless: opts.screenless === true,
         ...(opts.images?.length || opts.files?.length ? { attached: { images: opts.images, files: opts.files } } : {}),
         ...(opts.browserSites ? { browserSites: opts.browserSites } : {}),
         ...(outside ? { outside: { said: ownPart(ownWords(turns, opts) ?? opts.standing ?? "") } } : {}),
         ...(opts.openMic ? { overheard: true as const } : {}),
+        // What this turn has done so far, for a look back learn_now begins before it ends (tools/specialties.ts).
+        ...(learnable() ? { soFar: () => turnSoFar(learnable()!, "") } : {}),
       }, sse);
       const said = (o: (typeof out)[number]): string => (!("output" in o) ? "" : typeof o.output === "string" ? o.output : Array.isArray(o.output) ? o.output.map((x) => ("text" in x ? x.text : "")).join("\n") : "");
       if (out.some((o) => hasQuoted(said(o)))) outside = true;
@@ -662,6 +677,7 @@ export async function run(
         if (text.startsWith("That failed:")) failed.push({ tool: call.name, said: text });
         trail.push({ name: call.name, args: call.arguments.slice(0, 240), result: text.slice(0, 320), ...(text.startsWith("That failed:") ? { failed: true as const } : {}) });
       });
+      alongside = [];
       rounds += 1;
       return out;
     },
@@ -686,13 +702,11 @@ export async function run(
       // Heard by an open microphone but not said to Jarvis, and nothing done (lib/glasses.ts): no part of any conversation,
       // and its words, perhaps a stranger's, not kept in Usage either.
       const ignored = (opts.surface === "glasses" || !!opts.openMic) && overheard(r);
-      // A turn that used tools, asked from a screen or device in their own words by one whose memory it may keep: what
-      // learning reads (lib/learning.ts), and its rounds counted toward looking back. Never a routine, a tile or a bot,
-      // none asked in anyone's own words, nor what an open microphone overheard.
-      const ownSaid = ownWords(turns, opts);
-      if (trail.length && opts.origin && ownSaid && !ignored && allows(grants, "memory.read") && allows(grants, "memory.write")) {
-        const turn: LearnedTurn = { at: Date.now() - r.ms, asked: ownSaid.slice(0, 1000), answer: r.text.slice(0, 1000), tools: trail.slice(0, 20), outside, ...(p?.specialty ? { specialty: { id: p.specialty.id, name: p.specialty.name } } : {}) };
-        writes.push((stateStub(env)?.learnNote(env.JARVIS_PERSON || OWNER, turn, rounds, trail.some((c) => c.name === "remember" && !c.failed), Date.now()) ?? Promise.resolve()).catch(() => {}));
+      // A turn that used tools, of one whose words learning may read (learnable): what it reads (lib/learning.ts), and its
+      // rounds counted toward looking back. Nor what an open microphone overheard.
+      const ownSaid = learnable();
+      if (trail.length && ownSaid && !ignored) {
+        writes.push((stateStub(env)?.learnNote(env.JARVIS_PERSON || OWNER, turnSoFar(ownSaid, r.text), rounds, trail.some((c) => c.name === "remember" && !c.failed), Date.now()) ?? Promise.resolve()).catch(() => {}));
       }
       // One conversation across devices (lib/shared.ts): what was asked here, and answered.
       const asked = lastAsk(turns);
@@ -751,7 +765,7 @@ export async function run(
 export async function runCalls(
   calls: OpenAI.Responses.ResponseFunctionToolCall[],
   byName: Map<string, Tool>,
-  { screenless, ...base }: { env: Env; signal: AbortSignal; memory: MemoryStore; grants: readonly Grant[]; offered?: ToolContext["offered"]; asked?: string; lately?: readonly string[]; attached?: ToolContext["attached"]; outside?: ToolContext["outside"]; overheard?: true; screenless?: boolean; browserSites?: readonly string[] },
+  { screenless, ...base }: { env: Env; signal: AbortSignal; memory: MemoryStore; grants: readonly Grant[]; offered?: ToolContext["offered"]; asked?: string; lately?: readonly string[]; attached?: ToolContext["attached"]; outside?: ToolContext["outside"]; overheard?: true; screenless?: boolean; browserSites?: readonly string[]; soFar?: ToolContext["soFar"] },
   sse: EventSink,
 ): Promise<OpenAI.Responses.ResponseInput> {
   return Promise.all(

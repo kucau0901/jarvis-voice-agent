@@ -6,6 +6,7 @@
 //
 // state.ts imports "cloudflare:workers", which only the Workers runtime has; a
 // module hook stands in a bare DurableObject for it. Plain Node, no dependencies.
+import { learnedSaid } from "../src/worker/lib/conversation.ts";
 import { registerHooks } from "node:module";
 import { StateHost } from "../src/worker/lib/state-host.ts";
 import { deliver, makeAlert, type Delivery } from "../src/worker/lib/alerts.ts";
@@ -588,12 +589,47 @@ console.log("learning by itself, through the object");
   const marks = (await storage.get("learn:u_sara")) as { rounds?: number; busy?: number } | undefined;
   check("  a turn with tools: noted for them, its rounds counted, no look begun short of ten", marks?.rounds === 2 && !marks.busy && JSON.stringify(await storage.get("learn-trail:u_sara")) === JSON.stringify([turn]), marks);
   await storage.put("learn:u_sara", { ...marks, busy: now });
-  check("  learn this while one is going: said so", /already looking back/.test(await jarvis.learnNow("u_sara", null, now + 1)));
+  check("  learn this while one is going: said so", /already looking back/.test(await jarvis.learnNow("u_sara", null, null, now + 1)));
+  // What starts a look back is counted here; whether it ran is lib/learning.ts's to test.
+  const inner = jarvis as unknown as { learnLater(p: string, c: unknown): Promise<void>; learnFromJob(id: string): Promise<void>; learnDeps(p: string): Promise<{ saveWay(w: unknown): Promise<string | null> }> };
+  const started: unknown[][] = [];
+  const realLater = inner.learnLater.bind(jarvis);
+  inner.learnLater = async (...a: unknown[]) => void started.push(a);
+  await storage.put("learn:u_sara", { ...marks, busy: undefined });
+  const asking = { ...turn, asked: "and learn how", tools: [{ name: "time_in", args: "{}", result: "3 PM" }] };
+  check("  learn this mid-turn: what the turn did so far noted first, then a look back begun", (await jarvis.learnNow("u_sara", { text: "learn how", theirs: true }, asking, now + 2)) === "learning" &&
+    JSON.stringify((await storage.get("learn-trail:u_sara")) as unknown[]).includes("and learn how") && started.length === 1, started);
+  // A routine's job, however long, runs the same each time with nobody there: not looked back on unless its person put it right.
+  const routineJob = (over: Record<string, unknown>) => ({ id: "jroutine001", title: "Daily prices", task: "Check prices.", engine: "jarvis", status: "done", createdBy: "owner", grants: ["*"], createdAt: now, updatedAt: now, finishedAt: now, steps: 14, attempts: 0, reach: "web", routine: { id: "r1", name: "Daily prices" }, result: "R", ...over });
+  started.length = 0;
+  await storage.put("job:jroutine001", routineJob({}));
+  await inner.learnFromJob("jroutine001");
+  check("  a routine's job, long or not: no look back", started.length === 0);
+  await storage.put("job:jroutine001", routineJob({ told: [{ at: now, text: "only the cheapest" }] }));
+  await inner.learnFromJob("jroutine001");
+  check("  …unless its person put it right", started.length === 1, started);
+  await storage.delete("job:jroutine001");
+  // One whose memory Jarvis may not keep (here, nobody in the family): their messages never prepare a look back, however many.
+  const twelve = async (who: string) => {
+    started.length = 0;
+    for (let i = 0; i < 12; i++) await jarvis.conversationAdd(who, [{ id: `c_${who}${i}`, at: now + i, role: "user", text: `hello ${i}` }], now + i);
+    return started.length;
+  };
+  check("  one who may keep memory: a look back after ten of their messages", (await twelve("owner")) > 0);
+  check("  one who may not: twelve messages, none prepared", (await twelve("u_nomemory")) === 0);
+  await jarvis.conversationClear("owner", true);
+  inner.learnLater = realLater;
   const self = await jarvis.specialtyKeep("u_sara", { name: "Week check", when: ["what's my week"], steps: ["calendar_check"] }, "self", false, now);
   const id = typeof self === "string" ? "" : self.id;
   const asked = await jarvis.recallFor("u_sara", "run my week check", false, false);
   check("  a way it learned: given to their question, marked as learned", asked.specialty?.id === id && asked.learned === true, asked);
   check("  never to a routine, a tile or a bot (alone)", (await jarvis.recallFor("u_sara", "run my week check", false, true)).specialty === null);
+  // Changed by a look back by its id with no notes or why given: what it had stays.
+  await jarvis.specialtyKeep("u_sara", { id, name: "Week check", when: ["what's my week"], steps: ["calendar_check"], why: "Mondays are busy", text: "Mind the school run." }, "self", false, now);
+  const deps = await (jarvis as unknown as { learnDeps(p: string): Promise<{ saveWay(w: unknown): Promise<string | null> }> }).learnDeps("u_sara");
+  await deps.saveWay({ id, name: "Week check", when: ["what's my week"], steps: ["calendar_check", "weather"], notes: null, why: null });
+  const kept = await jarvis.specialtyWhole("u_sara", id);
+  check("  changed by a look back with no notes or why: those it had stay", kept?.specialty.steps.length === 2 && kept.specialty.why === "Mondays are busy" && kept.more.text === "Mind the school run.", kept);
   check("  changed by their hand, it is theirs: no longer marked", typeof (await jarvis.specialtyKeep("u_sara", { id, name: "Week check", when: ["what's my week"], steps: ["calendar_check", "weather"] }, "written", false, now + 1)) !== "string" &&
     (await jarvis.recallFor("u_sara", "run my week check", false, true)).specialty?.id === id && (await jarvis.recallFor("u_sara", "run my week check", false, false)).learned === undefined);
   await jarvis.specialtyForget("u_sara", "Week check");
@@ -714,6 +750,9 @@ console.log("skills, through the object");
   alarmAt = null;
   await jarvis.conversationAdd("owner", [{ id: "b_x_q", at: T + 6_000, role: "assistant", text: "Is it shut?", skill: { id: nid, name: "Zephyr", asked: true } }, { id: "b_x_a", at: T + 6_000, role: "assistant", text: "Yes.", skill: { id: nid, name: "Zephyr", answered: true } }], T + 6_000);
   check("  a bot's exchange with Jarvis lets nothing go", alarmAt === null && ((await storage.get("held:h_owner2")) as { until: number }).until === T + 30_000);
+  // Nor what Jarvis learned by itself, said quietly as the turn runs (lib/learning.ts): it is no reply.
+  await jarvis.conversationAdd("owner", [learnedSaid("Noted your school run.", T + 6_500)], T + 6_500);
+  check("  a Learned row lets nothing go", alarmAt === null && ((await storage.get("held:h_owner2")) as { until: number }).until === T + 30_000);
 
   // Shown at once on that person's own open screens: no screen of theirs sent it.
   const open = (who: string) => ({ tags: [who], sent: [] as string[], close() {}, deserializeAttachment: () => ({ who }), send(d: string) { this.sent.push(d); } });

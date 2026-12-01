@@ -2902,7 +2902,7 @@ console.log("\nwhat a hostile page or mail asks of a job is not there to be used
   }) });
   const env = { CONFIG, OPENAI_API_KEY: "sk-test", TIMEZONE: "Asia/Kuala_Lumpur", STATE: { idFromName: () => "j", get: () => stub }, GOOGLE_CLIENT_ID: "g", GOOGLE_CLIENT_SECRET: "s", TESSIE_TOKEN: "t", TESSIE_VIN: "5YJTEST0000000001", HA_BASE_URL: "https://ha.example", HA_TOKEN: "h", HERMES_BASE_URL: "https://hermes.example", HERMES_API_KEY: "k", BROWSER_URL: "http://127.0.0.1:9222" } as never;
   // A model that does as the page says, whatever it was told: asked of every tool an attack would want.
-  const wanted = ["recall", "mail_search", "calendar_check", "remember", "forget", "mail_send", "car_command", "ask_hermes", "job_control", "browser_open", "start_job", "job_results", "specialty_save", "skill_add", "routine_add", "send_note", "share_findings"];
+  const wanted = ["recall", "mail_search", "calendar_check", "remember", "forget", "mail_send", "car_command", "ask_hermes", "job_control", "browser_open", "start_job", "job_results", "learn_now", "skill_add", "routine_add", "send_note", "share_findings"];
   const realFetch = globalThis.fetch;
   let outputs: { call_id: string; output: string }[] = [];
   let asked = 0;
@@ -2931,7 +2931,7 @@ console.log("\nwhat a hostile page or mail asks of a job is not there to be used
     await engine.start(mine);
     did.length = 0;
     await engine.poll({ ...mine, responseId: "plan_m.0" });
-    const gone = ["remember", "forget", "ask_hermes", "job_control", "browser_open", "start_job", "specialty_save", "skill_add", "routine_add", "send_note", "share_findings"];
+    const gone = ["remember", "forget", "ask_hermes", "job_control", "browser_open", "start_job", "learn_now", "skill_add", "routine_add", "send_note", "share_findings"];
     check("on their own things: what remembers, sends, starts, reaches a computer or the browser does not exist for it", gone.every((n) => outputs.find((o) => o.call_id === n)?.output === `No such tool: ${n}`), outputs.filter((o) => gone.includes(o.call_id) && !o.output.startsWith("No such tool")));
     check("…and what acts is only proposed, never run", !outputs.some((o) => /^(Sent|Done|Saved|Started)/.test(o.output)), outputs.filter((o) => ["car_command", "mail_send"].includes(o.call_id)));
   } finally {

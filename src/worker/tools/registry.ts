@@ -1,3 +1,4 @@
+import type { Turn as LearnedTurn } from "../lib/learning.ts";
 import { houseWatch } from "./house.ts";
 import type { Env } from "../types.ts";
 import type { DraftCard } from "../lib/mail-draft.ts";
@@ -88,6 +89,11 @@ export interface ToolContext {
   offered?: readonly Pick<Tool, "name" | "reads">[];
   /** The user's latest message, as they said it: what only they can ask for must be in it (tools/specialties.ts). */
   asked?: string;
+  /**
+   * This turn so far, where learning may read it (lib/router.ts learnable): what learn_now hands a look back it begins
+   * before the turn ends, so the tools just used are read (lib/learning.ts).
+   */
+  soFar?: () => LearnedTurn;
   /**
    * Words of theirs that may have named what only they may name (ask_hermes): their latest, even where Jarvis has said
    * more since, or a pressed tile's sentence; and what they said before it, where Jarvis's words between were a
