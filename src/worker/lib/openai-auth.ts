@@ -235,9 +235,11 @@ export async function respondOnce(
   const auth = await modelAuth(env);
   if (!auth) throw new Error("no ChatGPT plan or OpenAI key is set");
   if (auth.kind === "plan") {
+    // The plan's own model where its person chose one (Settings), as the router and jobs ask it.
+    const model = auth.model ?? req.model;
     try {
-      const r = await planRespond(clientFor(env, auth), req, signal);
-      return { text: r.output_text ?? "", input: r.usage?.input_tokens ?? 0, output: r.usage?.output_tokens ?? 0, model: `chatgpt:${req.model}` };
+      const r = await planRespond(clientFor(env, auth), { ...req, model }, signal);
+      return { text: r.output_text ?? "", input: r.usage?.input_tokens ?? 0, output: r.usage?.output_tokens ?? 0, model: `chatgpt:${model}` };
     } catch (e) {
       const refused = refusalOf(e);
       if (!refused || !(await planFailed(env, refused))) throw e;

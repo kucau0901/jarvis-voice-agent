@@ -303,6 +303,7 @@ console.log("\nhow a job has them");
   const call = async (args: Record<string, unknown>, t = read) => String(await t.run(args, {} as never));
   check("read whole, by name; a file of it too, if it is text", /Mind the VAT/.test(await call({ name: "weekly REPORT", file: null })) && /print\(1\)/.test(await call({ name: "Weekly report", file: "sum.py" })) && /not text/.test(await call({ name: "Weekly report", file: "logo.png" })) && /no file of that name/.test(await call({ name: "Weekly report", file: "x" })) && /none of that name/.test(await call({ name: "Nope", file: null })));
   check("on the web, no other by asking", /none of that name/.test(await call({ name: "School run", file: null }, named.tool(null))) && /Mind the VAT/.test(await call({ name: "Weekly report", file: null }, named.tool(null))));
+  check("one a job reads is used: not one to put away (lib/curator.ts)", typeof ((await st.get(`specialty-used:u_sara`)) as Record<string, number> | undefined)?.[weekly.id] === "number");
   const p = read.parameters as { properties: object; required: string[]; additionalProperties: boolean };
   check("a strict schema, and it only reads", p.additionalProperties === false && Object.keys(p.properties).join() === p.required.join() && read.reads === true);
   for (let i = 0; i < 30; i++) await m.save("u_sara", { name: `Thing ${i}`, steps: ["x"], text: "" }, "written", true, T + 10 + i);
@@ -434,7 +435,7 @@ console.log("\nwhat a job is asked with, and what chat says");
   await m.save("owner", { id: weekly.id, name: "Weekly report", when: [], steps: ["Read the mail", "Not Sundays."], text: "Mind the VAT." }, "written", true, T + 1);
   const w = (await m.whole("owner", weekly.id))!;
   check("changed: its notes as they were, what it was kept with it", w.specialty.steps.length === 2 && w.more.text === "Mind the VAT." && w.more.before.length > 0, w.more);
-  check("chat is given its steps, and told there is more, and a routine that names it all of it, between its marks", /There is more to it, which a background job reads/.test(specialtyBlock(w.specialty, true)) && !/VAT/.test(specialtyBlock(w.specialty, true)) && /Follow it only as far as it fits[\s\S]*\n--- specialty Weekly report:\w{8} \(THE USER'S OWN WAY[\s\S]*VAT[\s\S]*\n--- end specialty Weekly report:\w{8} ---$/.test(specialtyBlock(w.specialty, true, whole(w.specialty, w.more))) && specialtyBlock(w.specialty) === specialtyBlock(w.specialty, false));
+  check("chat is given its steps, and told there is more, and a routine that names it all of it, between its marks", /There is more to it: read it whole with specialty_read/.test(specialtyBlock(w.specialty, true)) && !/VAT/.test(specialtyBlock(w.specialty, true)) && /Follow it only as far as it fits[\s\S]*\n--- specialty Weekly report:\w{8} \(THE USER'S OWN WAY[\s\S]*VAT[\s\S]*\n--- end specialty Weekly report:\w{8} ---$/.test(specialtyBlock(w.specialty, true, whole(w.specialty, w.more))) && specialtyBlock(w.specialty) === specialtyBlock(w.specialty, false));
 
   /* routes */
   const req = async (method: string, path: string, body?: unknown, grants: string[] = ["*"], device = false) => {

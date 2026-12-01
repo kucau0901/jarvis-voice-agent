@@ -42,6 +42,7 @@ import { dayOf, type UsageEntry } from "./usage.ts";
  *   theirs (lib/specialty-more.ts), and never touched again.
  * A way it learned is labelled so where it is followed, read as if from
  * outside (lib/router.ts), and never given to a routine, a tile or a bot.
+ * One nobody follows for a month is put away after a look (lib/curator.ts).
  */
 
 /** Hermes's defaults: its memory review every ten user turns, its skill review every ten rounds of tools. */
@@ -587,6 +588,8 @@ export interface LearnDeps {
   tools: { all: ReadonlySet<string>; never: ReadonlySet<string> };
   /** As many specialties as anyone may have. */
   most: number;
+  /** Those it learned and nobody used for a month, put away (lib/curator.ts): their names. */
+  curate(): Promise<string[]>;
 }
 
 /** Why a review: a job just over, or something they or Jarvis asked to learn. Neither: it is time. */
@@ -666,6 +669,9 @@ export async function learnFor(d: LearnDeps, person: string, cause: Cause, now: 
     await memory.save();
     how = done.parked ? "parked" : "read";
     if (done.dropped.length) console.log("learning left out:", done.dropped.join("; "));
+    // Read, as Hermes's curator does after its reviews: what it learned and nobody followed for a month is put away, and said.
+    const away = done.parked ? [] : await d.curate();
+    if (away.length) await d.tell(`Put away, not used for a month: ${away.join(", ")}. Memory → Specialties → Archived puts one back.`);
     return done;
   } finally {
     await d.learning.end(person, how, now, begun);

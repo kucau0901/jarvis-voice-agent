@@ -11,6 +11,7 @@ import type { StoredImage } from "./images.ts";
 import type { Specialty } from "./specialties.ts";
 import type { Turn as LearnedTurn } from "./learning.ts";
 import type { More, MoreInput, Source, Way } from "./specialty-more.ts";
+import type { Archived } from "./curator.ts";
 import type { Learned } from "./learn.ts";
 import type { Pair } from "./true-now.ts";
 import type { Project } from "./projects.ts";
@@ -706,6 +707,9 @@ interface RecallApi {
   specialtyWhole(person: string, id: string): Promise<{ specialty: Specialty; more: More } | null>;
   specialtyKeep(person: string, input: MoreInput, source: Source, mayFiles: boolean, now: number): Promise<Specialty | string>;
   specialtyPutBack(person: string, id: string, at: number, now: number): Promise<Specialty | string>;
+  specialtiesArchived(person: string): Promise<Archived[]>;
+  specialtyUnarchive(person: string, id: string, now: number): Promise<Specialty | string>;
+  specialtyRead(person: string, name: string, alone: boolean, now: number): Promise<string | null>;
   specialtyFile(person: string, id: string, n: number): Promise<{ name: string; bytes: Uint8Array } | null>;
   specialtyExport(person: string, id: string): Promise<{ name: string; bytes: Uint8Array } | null>;
   specialtyNamed(person: string, texts: readonly string[]): Promise<Specialty | null>;
@@ -713,7 +717,7 @@ interface RecallApi {
   episodesOf(person: string, now: number): Promise<Episode[]>;
   episodeAdd(person: string, e: Omit<Episode, "at" | "keys" | "seen">, now: number): Promise<void>;
   episodeForget(person: string, id: string): Promise<boolean>;
-  recallFor(person: string, ask: string, whole: boolean, alone: boolean): Promise<{ specialty: Specialty | null; past: Episode[]; more?: true; whole?: string; learned?: true }>;
+  recallFor(person: string, ask: string, whole: boolean, alone: boolean): Promise<{ specialty: Specialty | null; past: Episode[]; more?: true; whole?: string; learned?: true; index?: { name: string; when: string[]; learned: boolean }[] }>;
   /** A turn that used tools, for learning to read (lib/learning.ts); it starts a look back when enough rounds have gone by. */
   learnNote(person: string, turn: LearnedTurn, rounds: number, remembered: boolean, now: number): Promise<void>;
   /** Look back now ("learn this"): "learning", or why not. */

@@ -68,6 +68,13 @@ of every release, and in the [README](README.md#updating).
   browser or the workshop. One look is one model call, at most twelve a day for each
   person, counted in Settings → Usage; on the ChatGPT plan it waits at the plan's limit
   and never spends the key. A guest is never looked back on.
+- **Your specialties, by name, with every question.** Jarvis is given the names of your
+  specialties and what each is for, and reads the one that fits whole before doing it, even
+  when you ask in other words. Specialties Jarvis learned that nobody used for a month are
+  put away, said so in Chat: **Memory → Specialties → Archived** puts one back.
+- **"What do you know about me?"** Jarvis can reason over what it keeps of you and what you
+  said before to answer a question about you that its notes do not settle ("would I rather
+  drive or take the train?"): one model call each time, about you only.
 
 ### Changed
 
@@ -81,6 +88,9 @@ of every release, and in the [README](README.md#updating).
 
 ### Fixed
 
+- **On the ChatGPT plan, a page watch's look, a brief's opening and the other one-line asks
+  now use the model chosen for the plan in Settings**, as answers and jobs do. They used the
+  key's default model.
 - **A Build job told not to publish without your OK now still files its Publish card.**
   It used to take that as a reason to file nothing, and gave you only the zip.
 - **The browser now reads what a person can reach: the window open over a page, and the

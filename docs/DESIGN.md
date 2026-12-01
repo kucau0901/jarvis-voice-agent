@@ -651,7 +651,14 @@ message, as the profile is: the user's own way, to follow only if it fits and
 with the tools it has now; one Jarvis learned by itself is said to be that,
 never "approved". Matched by words, in the same wait as the rest of the
 question's preparation (one call to the Durable Object), so a question pays
-no model call and the car no extra wait. Until 1 December 2026 a specialty
+no model call and the car no extra wait. Every other question of a person's
+own is also given the names of their other ways and what each is for, about
+1 KB at most (`specialtyIndex`), as Hermes lists its skills, and reads one
+whole with `specialty_read` when it fits: a question that matched no words
+still finds the way that fits it. The names go as data between marks (one may
+be another agent's words), and never to a routine, a tile or a bot, nor a way
+Jarvis learned to one of those by `specialty_read`; read whole, one Jarvis
+learned comes quoted, so the turn reads as from outside, as when it is given. Until 1 December 2026 a specialty
 was only ever the user's: an answer of two tools or more offered its steps,
 and "save this as my Monday report" in the next message kept them
 (`specialty_save`), so a page, a mail or a tool's output could never make one.
@@ -666,7 +673,7 @@ they are for, and reads one whole with `specialty_read` (`lib/job-specialties.ts
 One its person named (the box in Jobs, or its whole name in what they asked) is given
 to it whole from the start, its files in its folder where it has one, and its card
 says so. A question in the conversation is given its steps, as before, and told that
-there is more: the house, and every other question, pays nothing for it. One with no
+there is more, which it reads with `specialty_read`. One with no
 steps, or another agent's, is asked for by its name alone: what such a one says it is
 for is a paragraph of common words, and two of them would be in half of what is asked.
 A routine that names one is given all of it, as a job is, having nobody waiting.
@@ -736,6 +743,29 @@ look is one call, counted in Settings → Usage as cost only, never as a
 question: on the key, one call of the router's model; on the plan, nothing. A
 guest, or anyone whose memory Jarvis may not keep, is never looked back on.
 Memory → Forget chat history forgets what it was to read too.
+
+**Put away when unused.** A way Jarvis learned and nobody followed or changed
+for thirty days is put away after its next look back (`lib/curator.ts`), as
+Hermes's curator archives the skills it made: a way kept for a task that never
+came again only crowds what every question is matched against. Code decides,
+by when each was last followed (a question given it, one read with
+`specialty_read`, a job that used it); its record moves to the person's
+Archived list in Memory → Specialties, matched and listed nowhere, and its
+notes and files stay where they are, so Put back returns it whole. One its
+person wrote, imported or changed by hand is never put away, and no more than
+a hundred are: past that, the rest stay where they are. Chat says what was put
+away, as it says what was learned.
+
+**What is known of them.** For what the profile does not settle ("would she
+rather drive or take the train?"), `about_user` asks one model call over the
+person's own memory, their facts and what Jarvis learned of them (marked so),
+and what the question's words find in their year of chat: Honcho's question
+about a user, answered natively, with no service besides OpenAI. About the
+person asking only, from their own book, never the family's, and never for a
+bot, which is kept from their Chat as `look_back` is; what it reads
+can hold an alert's or a mail's words, so it goes to the model as data and
+its answer comes back quoted. One call each time it is used, counted in Usage
+as learning's are.
 
 **Keep for next time, by hand.** A finished job also has Keep for next time:
 code drafts how it was done (`lib/learn.ts`) from what its person said to it,

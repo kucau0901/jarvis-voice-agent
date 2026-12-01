@@ -1,8 +1,9 @@
 // Specialties (lib/specialties.ts, tools/specialties.ts): a way of doing
 // something, saved by the user or learned by Jarvis (lib/learning.ts), found
 // again by name or by what asking sounds like.
-import { MAX_SPECIALTIES, Specialties, specialtyBlock, type Specialty } from "../src/worker/lib/specialties.ts";
-import { learnNow, specialtyForget } from "../src/worker/tools/specialties.ts";
+import { INDEX_MAX, MAX_SPECIALTIES, Specialties, specialtyBlock, specialtyIndex, type Specialty } from "../src/worker/lib/specialties.ts";
+import { learnNow, specialtyForget, specialtyRead } from "../src/worker/tools/specialties.ts";
+import { ARCHIVE_MAX, Curator, UNUSED_MS } from "../src/worker/lib/curator.ts";
 import { requiredScope } from "../src/worker/lib/scopes.ts";
 import { ownWords } from "../src/worker/lib/router.ts";
 
@@ -69,6 +70,60 @@ console.log("\nfound by a question");
   // One Jarvis learned by itself (lib/learning.ts) is never given as the user's: its own label, to follow only if it fits.
   const self = specialtyBlock((await s.match("u_sara", "Monday report"))!, false, undefined, true);
   check("one learned by itself: labelled so, never as approved", /A WAY JARVIS LEARNED BY ITSELF/.test(self) && !/SAVED AND APPROVED/.test(self) && /only if it fits/.test(self), self);
+}
+
+console.log("\nput away when nobody uses them (lib/curator.ts)");
+{
+  const st = fakeStorage();
+  const s = new Specialties(st);
+  const c = new Curator(st);
+  const keep = async (name: string, at: number) => (await s.keep("u_sara", { name, when: [], steps: ["Do it"] }, at)) as Specialty;
+  const stale = await keep("Old learned", T);
+  const followed = await keep("Followed learned", T);
+  const theirs = await keep("Theirs", T);
+  const fresh = await keep("New learned", T + UNUSED_MS);
+  await c.used("u_sara", followed.id, T + UNUSED_MS - 1000);
+  const learned = new Set([stale.id, followed.id, fresh.id]);
+  const now = T + UNUSED_MS + 1;
+  const away = await c.curate("u_sara", learned, now);
+  check("one it learned, unused and unchanged for a month: put away, and named", away.join() === "Old learned" && !(await s.of("u_sara")).some((x) => x.id === stale.id), away);
+  check("…not one followed lately, one changed lately, nor one of theirs, however old", (await s.of("u_sara")).map((x) => x.name).sort().join() === "Followed learned,New learned,Theirs");
+  check("…nor anything, a second time", (await c.curate("u_sara", learned, now + 1)).length === 0);
+  const [a] = await c.archived("u_sara");
+  check("listed as put away, when, with all it was", a?.id === stale.id && a.archivedAt === now && a.steps.join() === "Do it");
+  check("never matched by a question while it is put away", (await s.match("u_sara", "run my Old learned")) === null);
+  await keep("old LEARNED", now + 2);
+  check("put back refused over another of its name now", /another is called/.test(String(await c.putBack("u_sara", stale.id, now + 3))));
+  await s.forget("u_sara", "old LEARNED");
+  const back = await c.putBack("u_sara", stale.id, now + 4);
+  check("put back: as it was, matched again, and not put away again at once", typeof back !== "string" && back.id === stale.id && (await s.match("u_sara", "run my Old learned"))?.id === stale.id &&
+    (await c.archived("u_sara")).length === 0 && (await c.curate("u_sara", learned, now + 5)).length === 0);
+  check("nothing put away to put back: said so", /not put away/.test(String(await c.putBack("u_sara", "snope", now))));
+  await c.curate("u_sara", learned, now + 5 + UNUSED_MS);
+  check("forgotten from there by its name, and only that", (await c.drop("u_sara", "followed learned")) === followed.id && (await c.drop("u_sara", "followed learned")) === null);
+  // At most ARCHIVE_MAX put away: past it, the rest stay where they are.
+  st._m.set("specialty-archive:u_full", Array.from({ length: ARCHIVE_MAX }, (_, i) => ({ id: `sa${i}`, name: `Old ${i}`, when: [], steps: ["x"], keys: [], createdAt: T, updatedAt: T, archivedAt: T })));
+  const late = (await s.keep("u_full", { name: "Late one", when: [], steps: ["Do it"] }, T)) as Specialty;
+  check(`at most ${ARCHIVE_MAX} put away: one more stays where it is`, (await c.curate("u_full", new Set([late.id]), T + UNUSED_MS + 1)).length === 0 && (await s.of("u_full")).length === 1);
+  await c.clear("u_sara");
+  check("gone when they leave", !st._m.has("specialty-archive:u_sara") && !st._m.has("specialty-used:u_sara"));
+}
+
+console.log("\nthe names a question is given, and one read whole (specialty_read)");
+{
+  const index = specialtyIndex([{ name: "Weekly report", when: ["what we spent"], learned: false }, { name: "School run", when: [], learned: true }]);
+  check("each by name and what it is for, the learned marked, between marks as data, how to read one", /- Weekly report: what we spent/.test(index) && /- School run \(learned by Jarvis\)/.test(index) && /NAMES AND WHAT THEY ARE FOR/.test(index) && /specialty_read/.test(index), index);
+  const many = specialtyIndex(Array.from({ length: 100 }, (_, i) => ({ name: `Way number ${i}`, when: ["something to do with it, at some length"], learned: false })));
+  check(`at most ${INDEX_MAX} characters of names`, many.split("\n").filter((l) => l.startsWith("- ")).join("\n").length <= INDEX_MAX && many.includes("Way number 0"), many.length);
+  check("none: nothing", specialtyIndex([]) === "");
+  const reads: unknown[][] = [];
+  const stub = new Proxy({}, { get: (_t, m) => (m === "then" ? undefined : async (...a: unknown[]) => (m === "specialtyRead" ? (reads.push(a), a[1] === "Weekly report" ? "--- specialty Weekly report ---" : null) : undefined)) });
+  const ctx = (asked?: string) => ({ env: { JARVIS_PERSON: "u_sara", STATE: { idFromName: () => "j", get: () => stub } }, asked, signal: new AbortController().signal, progress() {}, display() {}, grants: ["*"] }) as never;
+  check("read by its name, for the person asking, their own question not alone", (await specialtyRead.run({ name: " Weekly report " }, ctx("do my weekly report"))) === "--- specialty Weekly report ---" && reads[0]?.[0] === "u_sara" && reads[0]?.[2] === false, reads);
+  await specialtyRead.run({ name: "Weekly report" }, ctx());
+  check("a routine, a bot or a relayed question: alone, so never one Jarvis learned", reads[1]?.[2] === true, reads);
+  check("one not kept: said so", /No specialty is called "Nope"/.test(String(await specialtyRead.run({ name: "Nope" }, ctx("x")))));
+  check("for whoever may read their memory; never a Home tile's reading", specialtyRead.scope === "memory.read" && !specialtyRead.reads);
 }
 
 console.log("\nlearn_now: a look back now, from a person's own words (lib/learning.ts)");

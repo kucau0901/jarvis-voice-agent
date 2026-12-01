@@ -12,11 +12,12 @@ import { WorkshopError, fileHeaders, workshopAsk, workshopConfig, workshopGiven 
  * Each person's own specialties, as Memory → Specialties keeps them
  * (lib/specialty-more.ts). A device only reads here (routes/memory.ts).
  *
- *   GET    /api/memory/specialties              {specialties}: yours
+ *   GET    /api/memory/specialties              {specialties, archived}: yours, and those Jarvis put away unused (lib/curator.ts)
  *   GET    /api/memory/specialties?id=          {specialty, source, text?, files, before}: one, whole
  *   POST   /api/memory/specialties              {id?, name, when, steps, why?, text?, files?, source?}: written, or changed
  *   DELETE /api/memory/specialties?id=          one forgotten
  *   POST   /api/memory/specialties/back         {id, at}: as it was before a change of it
+ *   POST   /api/memory/specialties/unarchive    {id}: one put away, back
  *   POST   /api/memory/specialties/import       {name, data}: a SKILL.md or a zip with one, as a draft to read over; keeps nothing. Admins
  *   GET    /api/memory/specialties/export?id=   one as a zip other agents take
  *   GET    /api/memory/specialties/file?id=&n=  a file of one, to save
@@ -44,7 +45,7 @@ export async function handleSpecialties(req: Request, env: Env, url: URL, grants
   const now = Date.now();
 
   if (p === "" && req.method === "GET") {
-    if (!id) return json({ specialties: await state.specialtiesAll(person) });
+    if (!id) return json({ specialties: await state.specialtiesAll(person), archived: await state.specialtiesArchived(person) });
     const w = await state.specialtyWhole(person, id);
     return w ? json({ specialty: w.specialty, source: w.more.source, ...(w.more.text ? { text: w.more.text } : {}), files: w.more.files, before: w.more.before }) : err(404, "no such specialty");
   }
@@ -56,6 +57,12 @@ export async function handleSpecialties(req: Request, env: Env, url: URL, grants
     const source = b.source === "learned" ? "learned" : b.source === "imported" && grants.includes(WILDCARD) ? "imported" : "written";
     const s = await state.specialtyKeep(person, b, source, allows(grants, "workshop"), now);
     return typeof s === "string" ? err(400, s) : json({ ok: true, specialty: s }, { status: b.id ? 200 : 201 });
+  }
+
+  if (p === "/unarchive" && req.method === "POST") {
+    const b = await readObject(req, 4_000);
+    const s = await state.specialtyUnarchive(person, typeof b?.id === "string" ? b.id : "", now);
+    return typeof s === "string" ? err(409, s) : json({ ok: true, specialty: s });
   }
 
   if (p === "/back" && req.method === "POST") {

@@ -73,4 +73,30 @@ export const specialtyForget: Tool = {
   },
 };
 
-export const specialtyTools = [learnNow, specialtyForget];
+/**
+ * One read whole in chat, by its name in the list a question is given
+ * (lib/specialties.ts specialtyIndex), as Hermes's agent reads a skill it was
+ * told the name of. Only in a person's own question: a routine, a bot or a
+ * relayed question (no ctx.asked) never reads one Jarvis learned by itself,
+ * which nobody approved. Not `reads`: no Home tile runs it with nobody there.
+ */
+export const specialtyRead: Tool = {
+  name: "specialty_read",
+  scope: "memory.read",
+  pace: "fast",
+  description: "Read one of the user's specialties whole, by its name as listed: its steps, notes and why. When one listed fits what they ask, before doing it.",
+  parameters: {
+    type: "object",
+    properties: { name: { type: "string", description: "Its name, as listed." } },
+    required: ["name"],
+    additionalProperties: false,
+  },
+  async run(args, ctx) {
+    const state = stateStub(ctx.env);
+    if (!state) return "Specialties cannot be kept on this deployment: it has no state object.";
+    const name = typeof args.name === "string" ? args.name.trim() : "";
+    return (await state.specialtyRead(ctx.env.JARVIS_PERSON || OWNER, name, !ctx.asked, Date.now())) ?? `No specialty is called "${name}".`;
+  },
+};
+
+export const specialtyTools = [learnNow, specialtyRead, specialtyForget];
