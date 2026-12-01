@@ -1246,11 +1246,16 @@ then deleted by code, a batch at a time as the next message is kept: about
 as memory and specialties, which learning keeps long before the year is up.
 What is searched is built from the words alone (each the start of a word
 said), so nothing a person or a model types is read by FTS5 as its own
-syntax. Clear chat only empties the screen: what was said is still found,
-for its year. Memory → Forget chat history deletes all of it, as leaving the
-family does. Settings → Usage says how many messages are kept and how much
-all Jarvis keeps takes. The conversation that was one record per person is
-copied in the first time it is touched, and never read again.
+syntax. A year means everyone's: what is older goes whoever is talking, so a
+person who has gone quiet does not keep theirs for ever. Clear chat only
+empties the screen: what was said is still found, for its year. Memory →
+Forget chat history deletes all of it, as leaving the family does; for one
+who may not read memory (a guest), who cannot open Memory, Clear chat deletes
+it as it always did. Moving Jarvis to another place (`lib/move.ts`) carries
+the rows after the entries, as entries of their own. Settings → Usage says how
+many messages are kept and how much all Jarvis keeps takes. The conversation
+that was one record per person is copied in the first time it is touched,
+then deleted.
 
 Kept is not what the model reads. A question carries only the last twenty
 turns of the past three hours (`src/app/history.ts`); sending a year of chat

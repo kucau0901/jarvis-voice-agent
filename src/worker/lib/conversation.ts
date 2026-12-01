@@ -3,6 +3,7 @@ import type { Alert } from "./alerts.ts";
 import { tidy } from "./quote.ts";
 import { PAGE_ID } from "./pages.ts";
 import { asked, HOLD_MS, Transcript, type Sql } from "./transcript.ts";
+import { dayBegins } from "./routines.ts";
 
 /**
  * Each person's conversation with Jarvis, kept so it is still there when the
@@ -224,10 +225,16 @@ export interface Days {
   to: string | null;
 }
 
-/** The times a day range can hold, whatever the time zone (from 14 hours ahead of UTC to 12 behind); the days themselves are checked after. */
-function bounds(days: Days, now: number): [number, number] {
-  const day = (d: string) => Date.parse(`${d}T00:00:00Z`);
-  return [days.from ? day(days.from) - 14 * 3_600_000 : now - HOLD_MS, days.to ? day(days.to) + 38 * 3_600_000 : Number.MAX_SAFE_INTEGER];
+/** When a YYYY-MM-DD day begins in a time zone, and (`after`) when the one after it does. */
+function begins(day: string, timeZone: string, after = false): number {
+  const [y, mo, d] = day.split("-").map(Number) as [number, number, number];
+  const at = new Date(Date.UTC(y, mo - 1, d + (after ? 1 : 0)));
+  return dayBegins(at.getUTCFullYear(), at.getUTCMonth() + 1, at.getUTCDate(), timeZone);
+}
+
+/** The times the days asked for run between, in the family's time zone: from the first's start to the last's end. */
+function bounds(days: Days, timeZone: string, now: number): [number, number] {
+  return [days.from ? begins(days.from, timeZone) : now - HOLD_MS, days.to ? begins(days.to, timeZone, true) : Number.MAX_SAFE_INTEGER];
 }
 
 const movedKey = (person: string) => `conversation-moved:${person}`;
@@ -244,13 +251,14 @@ export class Conversation {
     this.rows = new Transcript(sql);
   }
 
-  /** The record a person's conversation was (`key`), copied into the rows the first time theirs is touched, then never read again. */
+  /** The record a person's conversation was (`key`), copied into the rows the first time theirs is touched, then deleted: the rows keep it a year. */
   private async ready(person: string, now: number): Promise<void> {
     if (this.moved.has(person)) return;
     if (!(await this.storage.get<boolean>(movedKey(person)))) {
       const old = (await this.storage.get<Said[]>(key(person))) ?? [];
       if (old.length) this.rows.add(person, old, now);
       await this.storage.put(movedKey(person), true);
+      await this.storage.delete(key(person));
     }
     this.moved.add(person);
   }
@@ -296,15 +304,14 @@ export class Conversation {
    * or, with `around`, that message and AROUND either side of it. Oldest
    * first, each shortened. The whole year kept, Clear chat or not.
    */
-  async lookBack(person: string, words: string, days: Days, around: string | null, dayOf: (at: number) => string, now: number): Promise<Said[]> {
+  async lookBack(person: string, words: string, days: Days, around: string | null, timeZone: string, now: number): Promise<Said[]> {
     await this.ready(person, now);
     if (around) return this.rows.around(person, around, AROUND).map((r) => cut(r.s));
     if (words.trim() && !asked(words).length) return [];
-    const [from, to] = bounds(days, now);
-    const inDays = (s: Said) => (!days.from || dayOf(s.at) >= days.from) && (!days.to || dayOf(s.at) <= days.to);
+    const [from, to] = bounds(days, timeZone, now);
     const found = asked(words).length ? this.rows.find(person, words, from, to, FOUND * 3) : this.rows.between(person, from, to, FOUND * 3);
     const picked = new Map<number, Said>();
-    for (const r of found.filter((x) => inDays(x.s))) {
+    for (const r of found) {
       if (picked.size >= FOUND) break;
       picked.set(r.n, r.s);
       const pair = this.rows.beside(person, r.n, r.s.role === "user" ? 1 : -1);

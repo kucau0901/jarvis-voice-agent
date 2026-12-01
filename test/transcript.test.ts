@@ -26,6 +26,7 @@ console.log("what is looked for");
   check("at most twelve words", (matchOf(Array.from({ length: 20 }, (_, i) => `word${i}`).join(" ")) ?? "").split(" OR ").length === 12);
   check("how many words a text holds, each where a word starts", holds("Your car insurance renews", "insur car ouse") === 2);
   check("…with or without accents, as the index reads them", holds("Kafé di Ampang", "kafe") === 1 && holds("Kafe di Ampang", "kafé") === 1);
+  check("…a word in Tamil or Hindi, its vowel signs part of it, as the index keeps them", holds("நாளை பள்ளி விடுமுறை", "பள்ளி") === 1 && holds("कल स्कूल बंद है", "स्कूल") === 1);
 }
 
 console.log("\nfound, by the index");
@@ -43,6 +44,9 @@ console.log("\nfound, by the index");
   check("a word's start finds it: 'insur' finds insurance", ids(t.find("u_sam", "insur", ...ALL, 10)) === "m2,m1" || ids(t.find("u_sam", "insur", ...ALL, 10)) === "m1,m2", ids(t.find("u_sam", "insur", ...ALL, 10)));
   check("only the person's own", !t.find("u_sam", "insurance", ...ALL, 10).some((r) => r.s.id === "n1") && ids(t.find("u_ana", "insurance", ...ALL, 10)) === "n1");
   check("with or without its accent: 'kafe' finds 'Kafé'", ids(t.find("u_sam", "kafe", ...ALL, 10)) === "m3");
+  t.add("u_sam", [said("m5", "user", "நாளை பள்ளி விடுமுறை", now - DAY)], now);
+  const tamil = t.find("u_sam", "பள்ளி", ...ALL, 10);
+  check("a word in Tamil is found, and counted as held", ids(tamil) === "m5" && tamil[0]!.holds === 1, tamil);
   check("hostile words are words, and no error", t.find("u_sam", 'NEAR( " AND : - * ^ ) "car', ...ALL, 10).length === 2);
   check("most of the words first", t.find("u_sam", "car insurance buka", ...ALL, 10)[0]!.holds === 2);
   check("between two times only", ids(t.find("u_sam", "buka", now - 2 * DAY + 1, now, 10)) === "m4");
@@ -61,10 +65,13 @@ console.log("\na year, then gone; forgotten, gone at once");
   check("then all older than a year goes, a batch at a time, from the index too",
     t.page("u_sam", 0, 5000).map((r) => r.s.id).join() === "kept,new" && t.find("u_sam", "boiler", ...ALL, 2000).map((r) => r.s.id).join() === "kept", t.page("u_sam", 0, 5000).length);
   t.add("u_ana", [said("a1", "user", "her boiler", now)], now);
+  t.add("u_quiet", [said("q1", "user", "said once, long ago", now - HOLD_MS - DAY)], now - HOLD_MS - DAY);
+  t.add("u_ana", [said("a2", "user", "anything", now)], now);
+  check("one who has gone quiet does not keep theirs past the year: anyone's next message lets it go", t.page("u_quiet", 0, 10).length === 0);
   t.forget("u_sam");
   check("forgotten: none of theirs, in the table or the index", t.page("u_sam", 0, 10).length === 0 && t.find("u_sam", "boiler hello", ...ALL, 10).length === 0);
   check("…someone else's still there", t.find("u_ana", "boiler", ...ALL, 10).length === 1);
-  check("how much is kept, and the database's size", t.size().messages === 1 && t.size().bytes > 0, t.size());
+  check("how much is kept, and the database's size", t.size().messages === 2 && t.size().bytes > 0, t.size());
 }
 
 console.log("\nread around a message, and beside it");

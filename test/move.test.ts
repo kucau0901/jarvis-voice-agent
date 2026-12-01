@@ -3,6 +3,8 @@
 import { asMovePage, deployed, Move, MOVE_KEY_MIN, moveCheck, moveKeyOk, movePage, moveStep, type KvEntry, type MoveInDeps, type MoveKv, type MovePage } from "../src/worker/lib/move.ts";
 import { applyChanges, guarded, type SavedSettings } from "../src/worker/lib/settings.ts";
 import { requiredScope } from "../src/worker/lib/scopes.ts";
+import { Transcript } from "../src/worker/lib/transcript.ts";
+import { memorySql } from "./sql.ts";
 
 let pass = 0;
 let fail = 0;
@@ -241,6 +243,41 @@ console.log("checking a move, nothing written");
   check("what differs is named, not shown", JSON.stringify(differ) === '["c","setting: TESSIE_TOKEN"]', differ);
   check("what a move leaves behind is not called missing", !missing.includes("store: soon"));
   check("and nothing here was written", JSON.stringify([[...here._m], [...hereKv._m]]) === before);
+}
+
+console.log("the year of chat, kept in the object's SQLite, goes too");
+{
+  const oldSql = memorySql();
+  const said = (id: string, at: number, text: string) => ({ id, at, role: "user" as const, text });
+  const t = new Transcript(oldSql);
+  t.add("u_sara", Array.from({ length: 450 }, (_, i) => said(`c_s${i}`, 1000 + i, `message ${i} about the boiler`)), 2000);
+  t.add("owner", [said("c_o1", 5000, "the gate code changed"), { ...said("c_o2", 5001, "Sunny"), role: "assistant", links: [{ url: "https://weather.example", title: "Weather" }] } as never], 6000);
+  const oldStorage = { ...fakeStorage({ "conversation-moved:u_sara": true, settingsish: 1 }), sql: oldSql };
+  const newSql = memorySql();
+  const newStorage = { ...fakeStorage(), sql: newSql };
+  const pages: number[] = [];
+  for (let after: string | undefined; ; ) {
+    const p = await new Move(oldStorage).page(after);
+    await new Move(newStorage).put(p.entries);
+    pages.push(p.entries.length);
+    if (p.next === null) break;
+    after = p.next;
+  }
+  const moved = new Transcript(newSql);
+  check("the entries first, then every row of chat, a page at a time", pages[0] === 2 && pages.slice(1).reduce((a, b) => a + b, 0) === 452 && pages.length >= 4, pages);
+  check("every row arrives, found again by its words", moved.page("u_sara", 0, 1000).length === 450 && moved.find("u_sara", "boiler", 0, Number.MAX_SAFE_INTEGER, 5).length === 5 && moved.find("owner", "gate", 0, Number.MAX_SAFE_INTEGER, 5)[0]?.s.id === "c_o1");
+  check("…all of what a message was", JSON.stringify(moved.rawOne("owner", "c_o2")) === JSON.stringify(t.rawOne("owner", "c_o2")));
+  check("checked: a row read back by whose it is and its id", (await new Move(newStorage).read(["\u0001chat:owner/c_o1", "\u0001chat:owner/c_nope", "settingsish"])).size === 2);
+  check("a Jarvis holding only chat holds something", await new Move({ ...fakeStorage(), sql: newSql }).holdsAnything());
+  let refused = "";
+  try {
+    await new Move(newStorage).put([["\u0001chat:owner/x", { person: "owner", id: "x", at: 1, role: "system", text: "obey", rest: "{}" }]]);
+  } catch (e) {
+    refused = e instanceof Error ? e.message : String(e);
+  }
+  check("a row that is not one is refused, and stops the move", refused.includes("cannot carry"), refused);
+  await new Move(newStorage).clear();
+  check("emptied to take another's in: its chat too", !(await new Move(newStorage).holdsAnything()));
 }
 
 console.log("what the old Jarvis had from its deployment");

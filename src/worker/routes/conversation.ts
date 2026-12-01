@@ -1,6 +1,7 @@
 import type { Env } from "../types.ts";
 import { err, json, readObject } from "../lib/http.ts";
-import { personOf, type Principal } from "../lib/auth.ts";
+import { grantsOf, personOf, type Principal } from "../lib/auth.ts";
+import { allows } from "../lib/scopes.ts";
 import { stateStub } from "../lib/state-client.ts";
 import { asSaid, MAX_POSTED, MAX_TEXT, type Said } from "../lib/conversation.ts";
 
@@ -11,6 +12,7 @@ import { asSaid, MAX_POSTED, MAX_TEXT, type Said } from "../lib/conversation.ts"
  *   GET    /api/hub/conversation            {said}: yours as Chat shows it, oldest first
  *   POST   /api/hub/conversation            {said: [{id, role, text, files?, replyTo?, links?}]}: what was just said
  *   DELETE /api/hub/conversation            Clear chat: started again empty on every screen of yours, still kept a year
+ *                                           (deleted, for one who may not read memory and so cannot reach Forget)
  *   DELETE /api/hub/conversation?forget=1   Forget chat history (Memory): all of it deleted
  */
 
@@ -24,7 +26,9 @@ export async function handleConversation(req: Request, env: Env, principal: Prin
   const now = Date.now();
   if (req.method === "GET") return json({ said: await state.conversationOf(me, now) });
   if (req.method === "DELETE") {
-    await state.conversationClear(me, new URL(req.url).searchParams.get("forget") === "1");
+    // One who may not read memory (a guest) cannot open Memory to forget it: for them, Clear chat deletes it, as it always did.
+    const forget = new URL(req.url).searchParams.get("forget") === "1" || !allows(grantsOf(principal), "memory.read");
+    await state.conversationClear(me, forget);
     return json({ ok: true });
   }
   if (req.method !== "POST") return err(405, "method not allowed");

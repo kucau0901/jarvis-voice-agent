@@ -1476,7 +1476,7 @@ export class JarvisState extends DurableObject<Env> {
 
   /** What look_back finds in the year kept (tools/conversation.ts), its days read in `timeZone`. */
   conversationLookBack(person: string, words: string, days: Days, around: string | null, timeZone: string, now: number) {
-    return this.conversation.lookBack(person, words, days, around, (at) => dayOf(at, timeZone), now);
+    return this.conversation.lookBack(person, words, days, around, timeZone, now);
   }
 
   /** Chat's search (lib/search.ts). */

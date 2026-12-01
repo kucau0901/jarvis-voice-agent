@@ -22,6 +22,7 @@
  */
 import { safeEqual } from "./auth.ts";
 import { SETTINGS, type SavedSettings } from "./settings.ts";
+import { isRawRow, Transcript, type Sql } from "./transcript.ts";
 
 /** Shorter than this and MOVE_KEY is treated as not set: it guards every secret Jarvis has. */
 export const MOVE_KEY_MIN = 24;
@@ -33,13 +34,24 @@ const KV_LIMIT = 40;
 /** KV refuses an expiry nearer than a minute away. */
 const KV_SOONEST_S = 60;
 
-/** What of the state object's storage a move uses. */
+/** What of the state object's storage a move uses: its entries, and its SQLite, where the year of chat is kept (lib/transcript.ts). */
 export interface MoveStorage {
   get(keys: string[]): Promise<Map<string, unknown>>;
   list(options: { startAfter?: string; limit?: number }): Promise<Map<string, unknown>>;
   put(entries: Record<string, unknown>): Promise<void>;
   deleteAll(): Promise<void>;
+  sql?: Sql;
 }
+
+/**
+ * The year of chat goes after the entries, as entries a move carries like
+ * any other: each row under a name no entry has (`CHAT`, then whose and its
+ * id), a page at a time from a place of their own (`CHAT_AT`, then the last
+ * row's number), and put back as rows where it arrives.
+ */
+const CHAT = "\u0001chat:";
+const CHAT_AT = "\u0001chat-at:";
+const ROWS_LIMIT = 200;
 
 export interface KvEntry {
   key: string;
@@ -107,8 +119,26 @@ export class Move {
     this.storage = storage;
   }
 
-  /** Entries after `after`, in key order; `next` is the last one's key while there may be more. */
+  private get rows(): Transcript | null {
+    return this.storage.sql ? new Transcript(this.storage.sql) : null;
+  }
+
+  /** Entries after `after`, in key order, then the chat's rows; `next` is where to go on from while there may be more. */
   async page(after?: string): Promise<{ entries: [string, unknown][]; next: string | null }> {
+    const rows = this.rows;
+    if (rows && after?.startsWith(CHAT_AT)) {
+      const got = rows.rawAfter(Number(after.slice(CHAT_AT.length)) || 0, ROWS_LIMIT);
+      const entries: [string, unknown][] = [];
+      let bytes = 0;
+      let last = 0;
+      for (const { n, ...row } of got) {
+        entries.push([`${CHAT}${row.person}/${row.id}`, row]);
+        last = n;
+        bytes += JSON.stringify(row).length;
+        if (bytes >= PAGE_BYTES) break;
+      }
+      return { entries, next: got.length === ROWS_LIMIT || entries.length < got.length ? `${CHAT_AT}${last}` : null };
+    }
     const got = [...(await this.storage.list({ ...(after !== undefined ? { startAfter: after } : {}), limit: STATE_LIMIT }))];
     const entries: [string, unknown][] = [];
     let bytes = 0;
@@ -119,24 +149,41 @@ export class Move {
       if (bytes >= PAGE_BYTES) break;
     }
     const more = got.length === STATE_LIMIT || entries.length < got.length;
-    return { entries, next: more && entries.length ? entries[entries.length - 1]![0] : null };
+    if (more && entries.length) return { entries, next: entries[entries.length - 1]![0] };
+    // The entries done: the chat's rows, where there are any.
+    return { entries, next: rows && rows.rawAfter(0, 1).length ? `${CHAT_AT}0` : null };
   }
 
   async put(entries: [string, unknown][]): Promise<void> {
-    if (entries.length) await this.storage.put(Object.fromEntries(entries));
+    const chat = entries.filter(([k]) => k.startsWith(CHAT)).map(([, v]) => v);
+    const rest = entries.filter(([k]) => !k.startsWith(CHAT));
+    if (rest.length) await this.storage.put(Object.fromEntries(rest));
+    if (!chat.length) return;
+    if (!chat.every(isRawRow)) throw new Error("a row of chat a move cannot carry");
+    const rows = this.rows;
+    if (!rows) throw new Error("this Jarvis keeps no chat to put it in");
+    rows.putRaw(chat);
   }
 
-  /** What is kept here under these keys: for checking a move, never for sending. */
-  read(keys: string[]): Promise<Map<string, unknown>> {
-    return keys.length ? this.storage.get(keys) : Promise.resolve(new Map());
+  /** What is kept here under these keys: for checking a move, never for sending. A chat row's by whose it is and its id. */
+  async read(keys: string[]): Promise<Map<string, unknown>> {
+    const out = new Map<string, unknown>(keys.some((k) => !k.startsWith(CHAT)) ? await this.storage.get(keys.filter((k) => !k.startsWith(CHAT))) : []);
+    const rows = this.rows;
+    for (const k of keys.filter((x) => x.startsWith(CHAT))) {
+      const at = k.lastIndexOf("/");
+      const row = rows?.rawOne(k.slice(CHAT.length, at), k.slice(at + 1));
+      if (row) out.set(k, row);
+    }
+    return out;
   }
 
   /** Whether anything is kept here at all. */
   async holdsAnything(): Promise<boolean> {
-    return (await this.storage.list({ limit: 1 })).size > 0;
+    return (await this.storage.list({ limit: 1 })).size > 0 || !!this.rows?.rawAfter(0, 1).length;
   }
 
   async clear(): Promise<void> {
+    this.rows?.forgetAll();
     await this.storage.deleteAll();
   }
 }

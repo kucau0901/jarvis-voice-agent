@@ -79,11 +79,11 @@ console.log("\nwhat is kept");
   const dayOf = (at: number) => new Date(at).toISOString().slice(0, 10);
   await c.clear("u_sam", now);
   check("Clear chat: Chat starts again empty", (await c.list("u_sam", now)).length === 0);
-  check("…what was said is still found, for its year", (await c.lookBack("u_sam", "gate", days, null, dayOf, now)).some((s) => s.id === "c_q1"));
+  check("…what was said is still found, for its year", (await c.lookBack("u_sam", "gate", days, null, "UTC", now)).some((s) => s.id === "c_q1"));
   await c.add("u_sam", [said("q3", "user", "And the garage?", now + 1)], now + 1);
   check("…and what is said after it shows", (await c.list("u_sam", now + 1)).map((s) => s.id).join() === "c_q3");
   await c.forget("u_sam");
-  check("Forget chat history: none of it is found any more", (await c.list("u_sam", now + 1)).length === 0 && (await c.lookBack("u_sam", "gate garage", days, null, dayOf, now + 1)).length === 0);
+  check("Forget chat history: none of it is found any more", (await c.list("u_sam", now + 1)).length === 0 && (await c.lookBack("u_sam", "gate garage", days, null, "UTC", now + 1)).length === 0);
   await c.add("u_sam", [said("q4", "user", "Hello again", now + 2)], now + 2);
   check("…and what is said after it is kept, from nothing", (await c.list("u_sam", now + 2)).map((s) => s.id).join() === "c_q4");
 }
@@ -94,7 +94,7 @@ console.log("\nkept a year, then gone");
   const now = 800 * DAY;
   await c.add("u_sam", [said("old", "user", "the old boiler", now - HOLD_MS - DAY), said("mid", "user", "the boiler last spring", now - HOLD_MS + DAY)], now - HOLD_MS + DAY);
   await c.add("u_sam", [said("new", "user", "the boiler today", now)], now);
-  const found = await c.lookBack("u_sam", "boiler", { from: null, to: null }, null, (at) => new Date(at).toISOString().slice(0, 10), now);
+  const found = await c.lookBack("u_sam", "boiler", { from: null, to: null }, null, "UTC", now);
   check("older than a year is deleted as the next message is kept", HOLD_MS === 365 * DAY && found.map((s) => s.id).join() === "c_mid,c_new", found.map((s) => s.id));
 }
 
@@ -105,10 +105,11 @@ console.log("\nthe conversation as it was kept before, moved in once");
   await store.put("conversation:u_sam", [said("o1", "user", "the spare key is under the mat", now - DAY), said("o2", "assistant", "Noted.", now - DAY + 1)]);
   const c = new Conversation(store, memorySql());
   check("what was kept as one record is there", (await c.list("u_sam", now)).map((s) => s.id).join() === "c_o1,c_o2");
-  check("…and found by its words", (await c.lookBack("u_sam", "spare key", { from: null, to: null }, null, () => "", now)).length === 2);
+  check("…and found by its words", (await c.lookBack("u_sam", "spare key", { from: null, to: null }, null, "UTC", now)).length === 2);
+  check("…and the record deleted: the rows keep it, for its year only", !store.m.has("conversation:u_sam"));
   await store.put("conversation:u_sam", [said("o3", "user", "written there after the move", now)]);
   const c2 = new Conversation(store, memorySql());
-  check("moved once: the record is never read again", (await c2.list("u_sam", now)).length === 0);
+  check("moved once: a record is never read again", (await c2.list("u_sam", now)).length === 0);
 }
 
 console.log("\nwhat a routine said");
@@ -218,22 +219,22 @@ console.log("\nlooking back");
   ], t(1) + 1);
   await c.add("u_ana", [said("x1", "user", "My insurance is with another company", t(0))], t(0));
   const ids = (s: Said[]) => s.map((x) => x.id).join();
-  const found = await c.lookBack("u_sam", "insurance renewal", any, null, dayOf, now);
+  const found = await c.lookBack("u_sam", "insurance renewal", any, null, "UTC", now);
   check("finds what has the words, with its question or its answer, oldest first", ids(found) === "c_q1,c_a1", ids(found));
   check("…only in the asker's own", !found.some((s) => s.id === "c_x1"));
-  const day = await c.lookBack("u_sam", "", { from: dayOf(t(1)), to: dayOf(t(1)) }, null, dayOf, now);
+  const day = await c.lookBack("u_sam", "", { from: dayOf(t(1)), to: dayOf(t(1)) }, null, "UTC", now);
   check("no words and a day: that day's", ids(day) === "c_q3,c_a3", ids(day));
-  check("words on a day: only that day's", (await c.lookBack("u_sam", "insurance", { from: dayOf(t(1)), to: dayOf(t(1)) }, null, dayOf, now)).length === 0);
-  check("between days: only those days', each with its question", ids(await c.lookBack("u_sam", "renew", { from: dayOf(t(0)), to: dayOf(t(0)) }, null, dayOf, now)) === "c_q1,c_a1,c_q2,c_a2");
+  check("words on a day: only that day's", (await c.lookBack("u_sam", "insurance", { from: dayOf(t(1)), to: dayOf(t(1)) }, null, "UTC", now)).length === 0);
+  check("between days: only those days', each with its question", ids(await c.lookBack("u_sam", "renew", { from: dayOf(t(0)), to: dayOf(t(0)) }, null, "UTC", now)) === "c_q1,c_a1,c_q2,c_a2");
   check("a word is found where a word starts: 'insur' finds insurance, 'ouse' not house",
-    (await c.lookBack("u_sam", "insur", any, null, dayOf, now)).length === 2 && (await c.lookBack("u_sam", "ouse", any, null, dayOf, now)).length === 0);
+    (await c.lookBack("u_sam", "insur", any, null, "UTC", now)).length === 2 && (await c.lookBack("u_sam", "ouse", any, null, "UTC", now)).length === 0);
   check("nothing to look for, or nothing found, finds nothing",
-    (await c.lookBack("u_sam", "a ?", any, null, dayOf, now)).length === 0 && (await c.lookBack("u_sam", "dentist", any, null, dayOf, now)).length === 0);
-  const around = await c.lookBack("u_sam", "", any, "c_q2", dayOf, now);
+    (await c.lookBack("u_sam", "a ?", any, null, "UTC", now)).length === 0 && (await c.lookBack("u_sam", "dentist", any, null, "UTC", now)).length === 0);
+  const around = await c.lookBack("u_sam", "", any, "c_q2", "UTC", now);
   check(`around a line: it, and ${AROUND} either side`, AROUND === 5 && ids(around) === "c_q1,c_a1,c_q2,c_a2,c_q3,c_a3", ids(around));
-  check("…of the asker's own only", (await c.lookBack("u_ana", "", any, "c_q2", dayOf, now)).length === 0);
+  check("…of the asker's own only", (await c.lookBack("u_ana", "", any, "c_q2", "UTC", now)).length === 0);
   await c.add("u_sam", Array.from({ length: 40 }, (_, i) => said(`b${i}`, i % 2 ? "assistant" : "user", `budget item ${i} ${"y".repeat(900)}`, t(2) + i)), t(3));
-  const most = await c.lookBack("u_sam", "budget", any, null, dayOf, now);
+  const most = await c.lookBack("u_sam", "budget", any, null, "UTC", now);
   check("at most FOUND or so, each shortened", most.length <= FOUND + 1 && most.every((s) => s.text.length <= 601), [most.length, most[0]?.text.length]);
   const m = await c.search("u_sam", "car insurance", 8, now);
   check("Chat's search: most words first, then by rank, each with how many words it holds, no answers paired in",
@@ -241,6 +242,13 @@ console.log("\nlooking back");
   const linked = asSaid({ id: "c_abcdef1", role: "assistant", text: "Sunny", links: [{ url: "https://weather.example/kl", title: "Weather\u0007 in KL" }, { url: "javascript:alert(1)", title: "x" }, { url: "https://" + "x".repeat(600) + ".example", title: "long" }, { url: "http://old.example/", title: "old" }] }, 5);
   check("an answer's cited pages are kept: https only, short, their titles tidied", linked?.links?.length === 1 && linked.links[0]!.title === "Weather in KL", linked);
   check("…never on a question", !asSaid({ id: "c_abcdef2", role: "user", text: "hi", links: [{ url: "https://a.example", title: "a" }] }, 5)?.links);
+  // A day in the family's time zone, with a busy evening after it: the evening never crowds the day out.
+  const kl = new Conversation(fakeStorage(), memorySql());
+  const ten = Date.UTC(2026, 9, 9, 16, 30); // 00:30 on 10 Oct in Kuala Lumpur, still 9 Oct in UTC
+  await kl.add("u_sam", [said("tyre01", "user", "The tyres were changed today", ten)], ten);
+  await kl.add("u_sam", Array.from({ length: 60 }, (_, i) => said(`late${i}`, "user", `chat ${i}`, Date.UTC(2026, 9, 10, 17, 0) + i)), Date.UTC(2026, 9, 11));
+  const oct10 = await kl.lookBack("u_sam", "", { from: "2026-10-10", to: "2026-10-10" }, null, "Asia/Kuala_Lumpur", Date.UTC(2026, 9, 12));
+  check("a day is the family's day, from its first minute to its last, whatever was said after it", oct10.map((s) => s.id).join() === "c_tyre01", oct10.map((s) => s.id));
   const page1 = await c.page("u_sam", 0, 4, now);
   const page2 = await c.page("u_sam", page1.at(-1)!.n, 100, now);
   check("the year, a page at a time, for the export: every row once, in order", page1.length === 4 && page1.length + page2.length === 46 && ids(page1.map((r) => r.s)) === "c_q1,c_a1,c_q2,c_a2", [page1.length, page2.length]);
@@ -256,7 +264,7 @@ console.log("\nthe tool");
     idFromName: () => "j",
     get: () => ({
       conversationLookBack: async (...a: [string, string, { from: string | null; to: string | null }, string | null, string, number]) => (
-        asked.push(a), c.lookBack(a[0], a[1], a[2], a[3], (x) => new Date(x).toISOString().slice(0, 10), a[5])
+        asked.push(a), c.lookBack(a[0], a[1], a[2], a[3], a[4], a[5])
       ),
     }),
   };
@@ -284,7 +292,7 @@ console.log("\nthe route");
     conversationClear: async (...a: unknown[]) => void calls.push(["clear", ...a]),
   };
   const env = { STATE: { idFromName: () => "j", get: () => stub } } as never;
-  const sam = { kind: "member", id: "u_sam", role: "adult", scopes: ["ask"], session: "s1" } as never;
+  const sam = { kind: "member", id: "u_sam", role: "adult", scopes: ["ask", "memory.read"], session: "s1" } as never;
   const req = (method: string, body?: unknown) => new Request("https://j.test/api/hub/conversation", { method, ...(body ? { body: JSON.stringify(body) } : {}) });
 
   const got = await handleConversation(req("GET"), env, sam);
@@ -298,6 +306,9 @@ console.log("\nthe route");
   check("DELETE clears yours: the screen only", cleared.status === 200 && calls.at(-1)?.[0] === "clear" && calls.at(-1)?.[1] === "u_sam" && calls.at(-1)?.[2] === false);
   const forgot = await handleConversation(new Request("https://j.test/api/hub/conversation?forget=1", { method: "DELETE" }), env, sam);
   check("…with forget=1, all of it", forgot.status === 200 && calls.at(-1)?.[0] === "clear" && calls.at(-1)?.[1] === "u_sam" && calls.at(-1)?.[2] === true);
+  const guest = { kind: "member", id: "u_guest", role: "guest", scopes: ["ask"], session: "s2" } as never;
+  await handleConversation(req("DELETE"), env, guest);
+  check("…and for one who may not read memory, so cannot reach Forget: Clear chat deletes it, as it always did", calls.at(-1)?.[1] === "u_guest" && calls.at(-1)?.[2] === true);
   check("the owner key's is the first person's", (await handleConversation(req("GET"), env, { kind: "owner" } as never)).status === 200 && calls.at(-1)?.[1] === "owner");
   check("nothing else", (await handleConversation(req("PUT"), env, sam)).status === 405);
 }

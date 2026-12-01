@@ -45,11 +45,25 @@ const SCHEMA = [
      UNIQUE (person, id)
    )`,
   `CREATE INDEX IF NOT EXISTS chat_said_person_at ON chat_said (person, at)`,
+  // Older than a year goes for everyone, whoever is talking: by time alone.
+  `CREATE INDEX IF NOT EXISTS chat_said_at ON chat_said (at)`,
   `CREATE VIRTUAL TABLE IF NOT EXISTS chat_said_fts USING fts5 (text, content='chat_said', content_rowid='n', tokenize='unicode61 remove_diacritics 2')`,
 ];
 
-/** Words as the index reads them: lower case, without their accents ("Kafé" is "kafe"), as unicode61 remove_diacritics does. */
-const wordsOf = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+/**
+ * Words as the index reads them: lower case, a Latin letter without its
+ * accent ("Kafé" is "kafe"), as unicode61 remove_diacritics does. Only a
+ * Latin letter's: in Tamil, Hindi or Arabic a mark is part of the word, and
+ * the index keeps it so.
+ */
+const wordsOf = (text: string) =>
+  text
+    .normalize("NFD")
+    .replace(/(\p{Script=Latin})\p{M}+/gu, "$1")
+    .normalize("NFC")
+    .toLowerCase()
+    .split(/[^\p{L}\p{M}\p{N}]+/u)
+    .filter(Boolean);
 
 /** The words looked for: two letters at least, each once. */
 export const asked = (words: string) => [...new Set(wordsOf(words).filter((w) => w.length >= 2))];
@@ -115,17 +129,24 @@ export class Transcript {
     return this.q(query, ...bindings).map((r) => ({ n: Number(r.n), s: saidOf(r) }));
   }
 
-  /** Kept, each once: one sent again is not kept twice. How many were new. Rows over a year old go, a batch at a time. */
+  /**
+   * Kept, each once: one sent again is not kept twice. How many were new.
+   * Rows over a year old go, anyone's, a batch at a time: a person who has
+   * gone quiet does not keep theirs past the year because they said nothing.
+   */
   add(person: string, said: readonly Said[], now: number): number {
     let fresh = 0;
-    for (const s of said) {
-      const [made] = this.q(`INSERT OR IGNORE INTO chat_said (person, id, at, role, text, rest) VALUES (?, ?, ?, ?, ?, ?) RETURNING n`, ...rowOf(person, s));
-      if (!made) continue;
-      this.q(`INSERT INTO chat_said_fts (rowid, text) VALUES (?, ?)`, Number(made.n), s.text);
-      fresh += 1;
-    }
-    this.drop(person, `at < ?`, now - HOLD_MS);
+    for (const s of said) if (this.keep(rowOf(person, s))) fresh += 1;
+    this.drop(null, `at < ?`, now - HOLD_MS);
     return fresh;
+  }
+
+  /** One row in, and its words in the index; false when one of that person and id is there already. */
+  private keep(row: (string | number)[]): boolean {
+    const [made] = this.q(`INSERT OR IGNORE INTO chat_said (person, id, at, role, text, rest) VALUES (?, ?, ?, ?, ?, ?) RETURNING n`, ...row);
+    if (!made) return false;
+    this.q(`INSERT INTO chat_said_fts (rowid, text) VALUES (?, ?)`, Number(made.n), String(row[4]));
+    return true;
   }
 
   /** Whether one with this id is kept. */
@@ -196,20 +217,60 @@ export class Transcript {
     this.drop(person, `1 = 1`);
   }
 
+  /** Everyone's rows, gone: a Jarvis emptied to take another's in (lib/move.ts). */
+  forgetAll(): void {
+    this.drop(null, `1 = 1`);
+  }
+
   /** How many rows are kept for everyone, and the database's size in bytes (Settings → Usage). */
   size(): { messages: number; bytes: number } {
     const [r] = this.q(`SELECT COUNT(*) AS c FROM chat_said`);
     return { messages: Number(r?.c ?? 0), bytes: this.sql.databaseSize };
   }
 
-  /** A person's rows matching `where`, out of the index and then the table, a batch at a time until none is left. */
-  private drop(person: string, where: string, ...bindings: number[]): void {
+  /** Everyone's rows after the row at `after`, as they are kept, `limit` at a time: what a move carries (lib/move.ts). */
+  rawAfter(after: number, limit: number): (RawRow & { n: number })[] {
+    return this.q(`SELECT n, person, id, at, role, text, rest FROM chat_said WHERE n > ? ORDER BY n LIMIT ?`, after, limit).map((r) => ({ n: Number(r.n), ...rawOf(r) }));
+  }
+
+  /** One person's row by its id, as rawAfter gives it; null when there is none. */
+  rawOne(person: string, id: string): RawRow | null {
+    const [r] = this.q(`SELECT person, id, at, role, text, rest FROM chat_said WHERE person = ? AND id = ?`, person, id);
+    return r ? rawOf(r) : null;
+  }
+
+  /** Rows a move brought, kept as they were, each once. */
+  putRaw(rows: readonly RawRow[]): void {
+    for (const r of rows) this.keep([r.person, r.id, r.at, r.role, r.text, r.rest]);
+  }
+
+  /** Rows `where`, of one person or (null) of anyone's, out of the index and then the table, a batch at a time until none is left. */
+  private drop(person: string | null, where: string, ...bindings: number[]): void {
+    const whose = person === null ? [] : [person];
+    const batch = `SELECT n FROM chat_said WHERE ${person === null ? "" : "person = ? AND "}${where} ORDER BY n LIMIT ${BATCH}`;
     for (;;) {
-      const batch = `SELECT n FROM chat_said WHERE person = ? AND ${where} ORDER BY n LIMIT ${BATCH}`;
-      const gone = this.q(`SELECT COUNT(*) AS c FROM (${batch})`, person, ...bindings)[0];
+      const gone = this.q(`SELECT COUNT(*) AS c FROM (${batch})`, ...whose, ...bindings)[0];
       if (!Number(gone?.c)) return;
-      this.q(`INSERT INTO chat_said_fts (chat_said_fts, rowid, text) SELECT 'delete', n, text FROM chat_said WHERE n IN (${batch})`, person, ...bindings);
-      this.q(`DELETE FROM chat_said WHERE n IN (${batch})`, person, ...bindings);
+      this.q(`INSERT INTO chat_said_fts (chat_said_fts, rowid, text) SELECT 'delete', n, text FROM chat_said WHERE n IN (${batch})`, ...whose, ...bindings);
+      this.q(`DELETE FROM chat_said WHERE n IN (${batch})`, ...whose, ...bindings);
     }
   }
+}
+
+/** A row as it is kept, whoever's: what a move carries. */
+export interface RawRow {
+  person: string;
+  id: string;
+  at: number;
+  role: string;
+  text: string;
+  rest: string;
+}
+
+const rawOf = (r: Record<string, unknown>): RawRow => ({ person: String(r.person), id: String(r.id), at: Number(r.at), role: String(r.role), text: String(r.text), rest: String(r.rest) });
+
+/** Whether a value is a row as rawAfter gives it: a move takes in nothing else as one. */
+export function isRawRow(v: unknown): v is RawRow {
+  const r = v as Partial<RawRow> | null;
+  return !!r && typeof r === "object" && typeof r.person === "string" && typeof r.id === "string" && typeof r.at === "number" && (r.role === "user" || r.role === "assistant") && typeof r.text === "string" && typeof r.rest === "string";
 }
