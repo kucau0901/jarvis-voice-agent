@@ -161,6 +161,66 @@ export async function planRespond(client: OpenAI, params: PlanParams, signal?: A
   return { ...last, output, output_text: text };
 }
 
+/** A strict tool a model must answer with, as respondWithTool sends it. */
+export interface OneTool {
+  name: string;
+  description: string;
+  parameters: Record<string, unknown>;
+}
+
+/**
+ * One answer that must be a call of `tool`, for work nobody is waiting on
+ * (lib/learning.ts): on the owner's ChatGPT plan first; at its limit it waits
+ * ("parked"), as a background job does, and never goes on with the key by
+ * itself; with only a key, on the key, not stored. The call's arguments as
+ * JSON, or null when the model answered in words; and what it cost.
+ */
+export async function respondWithTool(
+  env: Env,
+  req: { model: string; instructions: string; input: string; tool: OneTool },
+  signal: AbortSignal,
+  now: number,
+): Promise<"parked" | { args: unknown; input: number; output: number; model: string }> {
+  // At the plan's limit its token is withheld (ChatGptPlan.accessToken), so modelAuth would answer "the key": asked
+  // first, as a background job asks (routes/jobs.ts), so the key is never spent for it.
+  if (await planLimitedUntil(env, now)) return "parked";
+  const auth = await modelAuth(env);
+  if (!auth) throw new Error("no ChatGPT plan or OpenAI key is set");
+  const params = {
+    instructions: req.instructions,
+    input: [{ role: "user" as const, content: req.input }],
+    tools: [{ type: "function" as const, name: req.tool.name, description: req.tool.description, parameters: req.tool.parameters, strict: true }],
+    tool_choice: { type: "function" as const, name: req.tool.name },
+  };
+  const argsOf = (r: OpenAI.Responses.Response): unknown => {
+    const call = r.output.find((o): o is OpenAI.Responses.ResponseFunctionToolCall => o.type === "function_call" && o.name === req.tool.name);
+    if (!call) return null;
+    try {
+      return JSON.parse(call.arguments);
+    } catch {
+      return null;
+    }
+  };
+  if (auth.kind === "plan") {
+    const model = auth.model ?? req.model;
+    try {
+      const r = await planRespond(clientFor(env, auth), { ...params, model }, signal);
+      return { args: argsOf(r), input: r.usage?.input_tokens ?? 0, output: r.usage?.output_tokens ?? 0, model: `chatgpt:${model}` };
+    } catch (e) {
+      const refused = refusalOf(e);
+      if (!refused) throw e;
+      try {
+        if (!(await planFailedWorking(env, refused, now))) throw refused;
+      } catch (p) {
+        if (p instanceof PlanParked) return "parked";
+        throw p;
+      }
+    }
+  }
+  const r = await clientFor(env, { kind: "key" }).responses.create({ ...params, model: req.model, store: false }, { signal });
+  return { args: argsOf(r), input: r.usage?.input_tokens ?? 0, output: r.usage?.output_tokens ?? 0, model: req.model };
+}
+
 /**
  * One answer with no tools: on the owner's ChatGPT plan first, else the key,
  * when the plan refuses and the owner allows it (planFailed). A page watch's

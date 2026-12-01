@@ -52,6 +52,17 @@ export async function handleMemory(req: Request, env: Env, grants: readonly Gran
 
   if (url.pathname === "/api/memory/true") return trueNow(req, env, family ? store : new MemoryStore(env), family ? (env.JARVIS_FAMILY ?? "") : bookOf(env.JARVIS_PERSON));
 
+  // One from Recently forgotten, put back as it was: what Jarvis learned by itself and replaced, or what they forgot.
+  if (url.pathname === "/api/memory/back") {
+    if (req.method !== "POST") return err(405, "POST {id}");
+    const b = await body(req);
+    const id = typeof b?.id === "string" ? b.id : "";
+    const back = id ? store.restore(id) : undefined;
+    if (!back) return err(404, "nothing forgotten has that id");
+    await store.save();
+    return json({ ok: true, fact: back });
+  }
+
   // Where they work, as their calendar suggests: only offered (ui/Profile.ts), never saved here.
   if (url.pathname === "/api/memory/work") {
     if (req.method !== "GET" || family) return err(405, "GET, for your own");

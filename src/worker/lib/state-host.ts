@@ -8,7 +8,8 @@ import {
   type SavedSettings,
 } from "./settings.ts";
 import type { StoredImage } from "./images.ts";
-import type { Procedure, Specialty } from "./specialties.ts";
+import type { Specialty } from "./specialties.ts";
+import type { Turn as LearnedTurn } from "./learning.ts";
 import type { More, MoreInput, Source, Way } from "./specialty-more.ts";
 import type { Learned } from "./learn.ts";
 import type { Pair } from "./true-now.ts";
@@ -700,7 +701,6 @@ interface RecallApi {
   memoryPairs(put: readonly { id: string; hash: string; v: string }[], ids: readonly string[], book: string): Promise<Pair[]>;
   trueKept(book: string): Promise<string[]>;
   trueKeep(book: string, what: string): Promise<void>;
-  specialtySave(person: string, input: { name: unknown; when: unknown; steps: unknown; why?: unknown }, now: number): Promise<Specialty | string>;
   specialtyForget(person: string, which: string): Promise<boolean>;
   specialtiesAll(person: string): Promise<Way[]>;
   specialtyWhole(person: string, id: string): Promise<{ specialty: Specialty; more: More } | null>;
@@ -709,13 +709,15 @@ interface RecallApi {
   specialtyFile(person: string, id: string, n: number): Promise<{ name: string; bytes: Uint8Array } | null>;
   specialtyExport(person: string, id: string): Promise<{ name: string; bytes: Uint8Array } | null>;
   specialtyNamed(person: string, texts: readonly string[]): Promise<Specialty | null>;
-  specialtyLearn(person: string, now: number): Promise<{ title: string; card: string } | string>;
   specialtyDraft(person: string, id: string, now: number): Promise<{ draft: Learned | null; scripts: string[]; title: string } | null>;
-  specialtyOffer(person: string, p: Procedure, now: number, said: boolean): Promise<void>;
   episodesOf(person: string, now: number): Promise<Episode[]>;
   episodeAdd(person: string, e: Omit<Episode, "at" | "keys" | "seen">, now: number): Promise<void>;
   episodeForget(person: string, id: string): Promise<boolean>;
-  recallFor(person: string, ask: string, take: boolean, whole?: boolean): Promise<{ specialty: Specialty | null; past: Episode[]; procedure: Procedure | null; offerSaid: number; more?: true; whole?: string }>;
+  recallFor(person: string, ask: string, whole: boolean, alone: boolean): Promise<{ specialty: Specialty | null; past: Episode[]; more?: true; whole?: string; learned?: true }>;
+  /** A turn that used tools, for learning to read (lib/learning.ts); it starts a look back when enough rounds have gone by. */
+  learnNote(person: string, turn: LearnedTurn, rounds: number, remembered: boolean, now: number): Promise<void>;
+  /** Look back now ("learn this"): "learning", or why not. */
+  learnNow(person: string, hint: { text: string; theirs: boolean } | null, turn: LearnedTurn | null, now: number): Promise<string>;
 }
 
 /** The family's skills (lib/skills.ts): added in chat, keys set in Settings → Skills. */

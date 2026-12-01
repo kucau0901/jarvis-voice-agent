@@ -640,32 +640,23 @@ the slow path. Memory is now local: one document in the Durable Object, plus a
 second for reference material, and retrieval by words (BM25-lite) and by
 meaning (embeddings), merged.
 
-**Specialties: the user's own way, saved.** An answer that took two tools or
-more, to a question asked from a screen or device, has its steps kept for the
-person's next message, as Hark offers after a solved problem. It ends by
-saying how to keep them only when it took three tools or more, and once a
-day for each person: said after every answer of two tools it trailed most of
-what was asked, which was the first thing the owner noticed with two mail
-accounts. "Save this as my Monday
-report" in the next message keeps them (`lib/specialties.ts`), and a later
-question that names it, or shares two words with it, gets them beside the
-profile. Steps are followed, so they are a standing instruction of the
-user's, and only the user can make one: by asking in words, by their own hand in
-Memory → Specialties, or by approving a card that shows it whole (a tap, or their yes
-once Jarvis has read it to them). `specialty_save`
-takes their own words asking for it, which must be in their latest message, so a
-page, a mail or a tool's output cannot save one, and jobs are never offered it. Nor
-does the model write the steps: Jarvis keeps them itself when it offers,
-each tool in order with only the values the person said, so nothing a tool
-found (a code read from mail) or the answer said is kept, nor any character
-they did not type; their next question takes them, saving them or not, and a
-reply to an earlier answer saves nothing. No offer for a routine, a Home
-tile, a bot, glasses, an answer that started a background job, or one a
-specialty already does. They go to the router as a user message, as the
-profile does, worded as a procedure the user approved, to follow only if it
-fits and with the tools it has now. Matched by words, in the same wait as the rest of the question's
-preparation (one call to the Durable Object), so a question pays no model call
-and the car no extra wait.
+**Specialties: a way of doing something, done the same way again.** A
+specialty is a kind of task done the way its person likes it: steps, the
+words that ask for it, why (`lib/specialties.ts`). One is written by its
+person's own hand in Memory → Specialties or kept from a finished job with
+the Jobs panel's Keep for next time, imported by an admin from another agent's
+skill, or learned by Jarvis by itself (below). A later question that names it,
+or shares two words with it, gets its steps beside the profile, as a user
+message, as the profile is: the user's own way, to follow only if it fits and
+with the tools it has now; one Jarvis learned by itself is said to be that,
+never "approved". Matched by words, in the same wait as the rest of the
+question's preparation (one call to the Durable Object), so a question pays
+no model call and the car no extra wait. Until 1 December 2026 a specialty
+was only ever the user's: an answer of two tools or more offered its steps,
+and "save this as my Monday report" in the next message kept them
+(`specialty_save`), so a page, a mail or a tool's output could never make one.
+The owner chose to have Jarvis learn by itself instead, as Hermes does; the
+offer and the card after a job went with it.
 
 **More than its steps, for background jobs.** A specialty may have notes at length
 (pitfalls, examples) and small files, kept beside its record under keys of their own
@@ -690,19 +681,67 @@ job's helpers have none: what their part needs, the job puts in its brief. It is
 a user's message, between marks it cannot write, as a way to follow as far as it fits
 the task.
 
-**Learned, by their OK.** When a job ends well, Jarvis drafts how it was done and puts
-a card with the result, in three cases only: its person corrected it as it worked; one
-like it failed within a month (Past attempts says so); or they say "learn this" of a
-job within a day. Code drafts it (`lib/learn.ts`) from what they said to the job, each
-word of it, and how it was run ("As a thorough job."), never from what it read, found or
-wrote: a page that talked one job round would otherwise be followed every time after.
-Their answers to its questions are left out, and what they changed on its card, both
-being to the job's own words. Where it used a specialty, the card is a change of that
-one, and shows what it was beside what it would be; if they changed it by hand
-meanwhile, the tap does nothing. Scripts that ran in the workshop and worked may go with
-it, but only through the form, where each is shown whole. Nothing is kept without their
-OK or Save, there is no library that grows by itself, and the last five versions of
-each can be put back.
+**Learned by itself.** Jarvis learns from what is said and done, with nobody
+asking and nothing waiting for anyone's OK, as Hermes's own agent does: the
+owner's choice, 1 Dec 2026, to leave no gap with it. Now and then one model
+call (`lib/learning.ts`) reads what was said and done since it last looked,
+and keeps what will help next time: facts about the person (their
+preferences, routines and notes: the model Jarvis has of them, kept with the
+rest of their memory and marked "learned by Jarvis"), and specialties, ways of
+doing a kind of task for them, new, or made better where one it was given
+proved wrong or missing a step. When, as Hermes counts: after ten of the
+person's own messages with nothing remembered (live voice too, counted in the
+chat's own database), or ten rounds of tools with no specialty kept; after a
+background job that was long, was corrected, used a specialty, or followed
+one like it that failed (a routine's own job only when its person corrected
+it: it runs the same each time, with nobody there); and at once when they say
+"learn this", or when the router has worked out a way worth keeping
+(`learn_now`), with what that turn has done so far. One at a time for each
+person, at most twelve a day, on the router's model: on the ChatGPT plan it
+waits at the plan's limit, as jobs do, and never goes on with the key by
+itself; one that waited or failed is tried again half an hour on, not on
+every message. What a look back read is read: the turns noted while it ran
+wait for the next. One call, not Hermes's sixteen-step fork: everything it needs (what
+is kept already, the specialties it may change, whole) is in what it is
+given, and it answers with one strict call of `keep`.
+
+It reads everything, as Hermes's does, mail and pages included, quoted as
+data, and a job's brief too, which the router wrote and which can carry what
+a mail said: only what the person told the job is theirs. So what it may keep
+is held by code, never by its prompt alone, the line Chat shows included:
+facts only of three kinds (a preference, a routine, a note), never a place, a
+person or the family's book; nothing holding an address, a link, a number, an
+account or a handle the person never gave in their own words
+(`lib/memory-guard.ts` strangers), a secret, or an instruction's shape; at
+most three facts and two ways a look. It replaces only a fact it learned
+itself, or one of theirs in their own words, and the one replaced goes to
+Recently forgotten, where Put back undoes it; one of theirs that already says
+the same stays theirs. A way it learned may name only the tools used in what
+it read (an MCP server's or a component's, `label__tool`, included), and
+never one that reaches a shell, a Mac, the family's signed-in browser or the
+workshop, or makes something that runs by itself; its phrases for when to use
+it must be in words of what was read. It changes only the ways it learned,
+and only one it was shown whole: one its person changes by hand is theirs
+from then on, even mid-look. Where a learned way is followed it is said to be that, "not
+approved by the user"; its turn is read as if from outside, so the code gates
+for remember, the Mac and Hermes apply; and it is never given to a routine, a
+Home tile (pressed, or read with nobody pressing) or a bot, which run with
+nobody there, nor learned from an MCP client's questions. The person is told in a quiet
+row in Chat ("Learned: …", never pushed, and never read back to the model as
+Jarvis's words), and every specialty keeps its last five versions.
+
+Most of it is the person's own, so most is what they would have kept
+themselves; what a page said is held by the code above, not by trust. Each
+look is one call, counted in Settings → Usage as cost only, never as a
+question: on the key, one call of the router's model; on the plan, nothing. A
+guest, or anyone whose memory Jarvis may not keep, is never looked back on.
+Memory → Forget chat history forgets what it was to read too.
+
+**Keep for next time, by hand.** A finished job also has Keep for next time:
+code drafts how it was done (`lib/learn.ts`) from what its person said to it,
+each word of it, and how it was run ("As a thorough job."), never from what it
+read, found or wrote, and they change it or keep it in the form. Scripts that
+ran in the workshop and worked may go with it, each shown whole first.
 
 **Another agent's skill** (a `SKILL.md`, or a zip of a folder with one, as
 agentskills.io describes) is read by an admin from a file they choose, never from an
@@ -731,7 +770,9 @@ they are in the export, and gone when the person leaves.
 **Which is true now?** A memory that only grows comes to hold what is no longer so: two
 gate codes, a villa booked for last August. Rewriting it overnight with a model was
 measured worse than the raw records (43% against 77% of questions right, in one study),
-so nothing here is rewritten. When its person presses the button, code looks
+so nothing here is rewritten by a model reading the whole of it: learning replaces only a
+fact it learned itself, or one its person restated in their own words, and keeps the old
+in Recently forgotten (Learned by itself, above). When its person presses the button, code looks
 (`lib/true-now.ts`): pairs of facts close in meaning (0.7 and above, where restatements
 measure 0.8 and facts that merely sound alike 0.6), or in words without a key, less those
 about two different people; and facts whose day began after the day they were saved, in
@@ -807,6 +848,13 @@ does not count as theirs, and a routine goes by its maker's words. Cards, keys
 and one-time codes are refused where Jarvis adds a fact, never in `sanitise()`:
 every read of the document goes through that, and a rule there would silently
 drop what people already have.
+
+What Jarvis learns by itself reads mail and pages too, with nobody there to
+ask, so it is held another way: a fact or a way of it may hold no address,
+link, number, account or handle its person never said in their own words, or
+gave in a fact of their own (`strangers` in `lib/memory-guard.ts`); it is
+only a preference, a routine or a note; and it is shown, as learned by Jarvis,
+below the person's own (Learned by itself, above).
 
 Places are typed (`slug` + `address`) and upserted by name, so two contradicting
 copies of "home" are structurally impossible — and so `directions` can resolve

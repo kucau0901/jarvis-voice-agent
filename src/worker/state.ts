@@ -27,15 +27,16 @@ import { HUB_METHODS, HubHost, liveSessionIds } from "./lib/hub.ts";
 import { Relays, type Relay, type RelayDeps, type RelayKind } from "./lib/relays.ts";
 import { Chat, dmId, talksAbout, type ChatMessage } from "./lib/chat.ts";
 import { Panels, type PanelItem, type PanelRefreshDeps, type Reading } from "./lib/panels.ts";
-import { alertSaid, Conversation, type Days, type Said } from "./lib/conversation.ts";
+import { alertSaid, Conversation, learnedSaid, type Days, type Said } from "./lib/conversation.ts";
 import { Images, type StoredImage } from "./lib/images.ts";
-import { Specialties, type Procedure, type Specialty } from "./lib/specialties.ts";
+import { MAX_SPECIALTIES, Specialties, type Specialty } from "./lib/specialties.ts";
 import { SpecialtyMore, type MoreInput, type Source } from "./lib/specialty-more.ts";
 import { TrueNow } from "./lib/true-now.ts";
 import { Projects } from "./lib/projects.ts";
-import { ASKED_MS, FAILED_MS, learned, learnedBody, scriptsOf, type Learned } from "./lib/learn.ts";
+import { ASKED_MS, FAILED_MS, learned, scriptsOf, type Learned } from "./lib/learn.ts";
 import { whole as wholeWay } from "./lib/job-specialties.ts";
-import { specialtyKeep } from "./tools/specialties.ts";
+import { Learning, learnFor, MEMORY_EVERY, NEVER_NAMED_SCOPES, NEVER_NAMED_TOOLS, SPECIALTY_EVERY, wayText, WORKSHOP_TOOLS, type Cause, type JobRead, type LearnDeps, type Turn as LearnedTurn } from "./lib/learning.ts";
+import { toolAvailability } from "./tools/registry.ts";
 import { heldToRelease, Skills } from "./lib/skills.ts";
 import { Components, didAlert, type Listed } from "./lib/components.ts";
 import { sealed, takeReport, type ReportDeps } from "./lib/component-reports.ts";
@@ -106,6 +107,8 @@ export class JarvisState extends DurableObject<Env> {
   private panels: Panels;
   /** Each person's conversation with Jarvis, kept (lib/conversation.ts). */
   private conversation: Conversation;
+  /** Jarvis learning by itself (lib/learning.ts): when each person is next looked back on, and what was done meanwhile. */
+  private learning: Learning;
   private images: Images;
   private specialties: Specialties;
   private ways: SpecialtyMore;
@@ -134,6 +137,7 @@ export class JarvisState extends DurableObject<Env> {
     this.chat = new Chat(ctx.storage);
     this.panels = new Panels(ctx.storage);
     this.conversation = new Conversation(ctx.storage, ctx.storage.sql);
+    this.learning = new Learning(ctx.storage);
     this.images = new Images(ctx.storage);
     this.specialties = new Specialties(ctx.storage);
     this.ways = new SpecialtyMore(ctx.storage);
@@ -156,8 +160,8 @@ export class JarvisState extends DurableObject<Env> {
       // Its storage, for steps run on the owner's ChatGPT plan (routes/jobs.ts).
       // What the job proposed goes with its result: one alert, its cards in the conversation (lib/proposals.ts).
       const deliverJob = async (given: Alert) => {
-        // What it could be done the same way by, next time: one more card, where there is anything to keep (lib/learn.ts).
-        if (given.job) await this.learnFrom(given.job, Date.now()).catch((e) => console.warn("job", given.job, "nothing learned:", e instanceof Error ? e.message : String(e)));
+        // A job worth looking back on, looked back on by itself, after it is delivered (lib/learning.ts).
+        if (given.job) await this.learnFromJob(given.job).catch((e) => console.warn("job", given.job, "not looked back on:", e instanceof Error ? e.message : String(e)));
         return deliver(env, this, await this.proposals.attach(given, given.for ?? OWNER, Date.now(), localeOf(env).timeZone));
       };
       // How it went, for the next question like it (lib/episodes.ts).
@@ -417,6 +421,7 @@ export class JarvisState extends DurableObject<Env> {
     await new Vault(this.ctx.storage).forget(person);
     await new Spots(this.ctx.storage).forget(person);
     await this.conversation.forget(person);
+    await this.learning.forget(person);
     await this.images.clear(person);
     await this.pages.clear(person);
     await this.specialties.clear(person);
@@ -1093,15 +1098,6 @@ export class JarvisState extends DurableObject<Env> {
     return this.pages.open(id, token, now);
   }
 
-  // Saved by asking, over one of that name: what that was is kept, as a change of it in Memory is.
-  async specialtySave(person: string, input: { name: unknown; when: unknown; steps: unknown; why?: unknown }, now: number) {
-    const was = await this.specialties.of(person);
-    const s = await this.specialties.save(person, input, now);
-    const before = typeof s === "string" ? undefined : was.find((x) => x.id === s.id);
-    if (before) await this.ways.changed(person, before, now);
-    return s;
-  }
-
   async specialtyForget(person: string, which: string) {
     const was = await this.specialties.of(person);
     const gone = await this.specialties.forget(person, which);
@@ -1158,38 +1154,116 @@ export class JarvisState extends DurableObject<Env> {
     return j.using ? ((await this.specialties.of(person)).find((s) => s.id === j.using!.id) ?? null) : null;
   }
 
-  /**
-   * A card to keep how a finished job was done (lib/learn.ts), for its person's
-   * tap: when they corrected it, when one like it failed lately, or when they
-   * asked (`asked`). Filed as what a job proposes is. Null when there is nothing to keep.
-   */
-  private async learnFrom(id: string, now: number, asked = false): Promise<Proposal | string | null> {
-    const j = await this.jobs.get(id);
-    if (!j || !allows(j.grants, "memory.write")) return null;
-    const person = personOfWho(j.createdBy);
-    const used = await this.usedBy(person, j);
-    const failed = await this.episodes.failedLike(person, j.title || j.task, now - FAILED_MS, now);
-    const draft = learned(j, { used, failed, asked });
-    if (!draft) return null;
-    const args = { ...draft, job: id };
-    const weighed = specialtyKeep.propose!(args, this.env);
-    if (!weighed) return null;
-    return this.proposals.add({ who: j.createdBy, person, from: { kind: "job", id, title: j.title }, action: { tool: specialtyKeep.name, args }, weighed, body: learnedBody(draft, used), grants: ["ask", "memory.write"] }, now);
+  /* ---------- Jarvis learning by itself (lib/learning.ts) ------------------------ */
+
+  /** A job, as a look back reads it: what it was asked, its checklist, what its person told it, what it ran and found. */
+  private jobRead(j: Job): JobRead {
+    return {
+      title: j.title,
+      task: j.task,
+      todo: (j.todo ?? []).map((t) => `${t.text} (${t.state})`),
+      told: (j.told ?? []).filter((t) => !t.by && !t.to && !t.card).map((t) => t.text),
+      ran: (j.ran ?? []).filter((r) => !r.by).slice(-20).map((r) => `${r.cmd}${r.code ? ` (exit ${r.code})` : ""}`),
+      result: j.result ?? j.summary ?? j.error ?? "",
+      failed: j.status !== "done",
+    };
   }
 
-  /** "Learn this": of the job of theirs that ended last, within a day; why not, in words. */
-  async specialtyLearn(person: string, now: number): Promise<{ title: string; card: string } | string> {
+  /**
+   * A job just delivered, looked back on by itself when it is worth it, as
+   * Hermes looks back after many rounds of tools: one long enough, one its
+   * person corrected as it worked, one that used a specialty, or one like it
+   * that failed lately. Jarvis's own jobs, for one who may keep their memory.
+   */
+  private async learnFromJob(id: string): Promise<void> {
+    const j = await this.jobs.get(id);
+    if (!j || j.engine !== "jarvis" || !allows(j.grants, "memory.write")) return;
+    const person = personOfWho(j.createdBy);
+    const now = Date.now();
+    const read = this.jobRead(j);
+    // A routine's job runs the same each time, with nobody there: looked back on only when its person put it right.
+    if (j.routine && !read.told.length) return;
+    const failedBefore = await this.episodes.failedLike(person, j.title || j.task, now - FAILED_MS, now);
+    if ((j.steps ?? 0) < SPECIALTY_EVERY && !read.told.length && !j.using && !failedBefore) return;
+    if (await this.mayLearn(person, now)) await this.learnLater(person, { job: read });
+  }
+
+  /** A turn of theirs that used tools (lib/router.ts record): kept to be read, and a look back begun once enough rounds have gone by. */
+  async learnNote(person: string, turn: LearnedTurn, rounds: number, remembered: boolean, now: number) {
+    if ((await this.learning.note(person, turn, rounds, remembered, now)) && (await this.mayLearn(person, now))) await this.learnLater(person, {});
+  }
+
+  /**
+   * "Learn this" (tools/specialties.ts learn_now): a look back now, with what the turn asking did so far (`turn`, noted
+   * first, so the tools it just used are read) and the job of theirs that just ended if one did. "learning", or why not.
+   */
+  async learnNow(person: string, hint: { text: string; theirs: boolean } | null, turn: LearnedTurn | null, now: number): Promise<string> {
+    const why = await this.learning.mayBegin(person, dayOf(now, localeOf(await this.localEnv()).timeZone), now);
+    if (why) return why;
+    if (turn) await this.learning.note(person, turn, 0, false, now);
     const last = (await this.jobs.list())
-      .filter((j) => personOfWho(j.createdBy) === person && j.engine === "jarvis" && j.status === "done" && now - (j.finishedAt ?? 0) < ASKED_MS)
+      .filter((j) => personOfWho(j.createdBy) === person && j.engine === "jarvis" && j.finishedAt && now - j.finishedAt < ASKED_MS)
       .sort((a, b) => (b.finishedAt ?? 0) - (a.finishedAt ?? 0))[0];
-    if (!last) return "no background job of theirs has finished in the last day";
-    const p = await this.learnFrom(last.id, now, true);
-    if (p === null) return `there is nothing to keep from "${last.title}": they told it nothing as it worked, and it was run as any other`;
-    if (typeof p === "string") return p;
+    await this.learnLater(person, { ...(hint ? { hint } : {}), ...(last ? { job: this.jobRead(last) } : {}) });
+    return "learning";
+  }
+
+  /**
+   * Whether a look back could run for them now: one whose memory Jarvis may read and keep, with none going, today's
+   * not used up, and none just parked or failed (Learning.mayBegin). Asked before one is prepared, so a guest's every
+   * message, or every message while one waits, costs no more than this.
+   */
+  private async mayLearn(person: string, now: number): Promise<boolean> {
+    const scopes = (await this.people.personView(person).catch(() => null))?.scopes ?? [];
+    if (!allows(scopes, "memory.read") || !allows(scopes, "memory.write")) return false;
+    return !(await this.learning.mayBegin(person, dayOf(now, localeOf(await this.localEnv()).timeZone), now));
+  }
+
+  /** A look back for one person, off the alarm as a routine's question is, and the object kept awake for it. */
+  private async learnLater(person: string, cause: Cause): Promise<void> {
+    this.goesOn(
+      this.learnDeps(person).then(
+        (d) => learnFor(d, person, cause, Date.now()).then(() => undefined),
+        (e) => console.warn("learning:", e instanceof Error ? e.message : String(e)),
+      ),
+    );
+    await this.rearm();
+  }
+
+  /** What a look back needs of the object, for one person: their environment, what they may reach now, their chat and ways. */
+  private async learnDeps(person: string): Promise<LearnDeps> {
     const env = await this.localEnv();
-    const alert = makeAlert({ title: "Keep how that was done?", text: p.says, speak: false }, "job", now, person);
-    if (alert && p.state === "pending") await deliver(env, this, { ...alert, proposals: [cardOf(p)] });
-    return { title: last.title, card: p.state };
+    const view = await this.people.personView(person).catch(() => null);
+    const timeZone = localeOf(env).timeZone;
+    const tools = toolAvailability(env);
+    const scoped = new Set<string>(NEVER_NAMED_SCOPES);
+    return {
+      learning: this.learning,
+      env: await this.personEnv(env, person),
+      grants: view?.scopes ?? null,
+      name: view?.name ?? "",
+      timeZone,
+      rows: async (since) => this.conversation.since(person, since, Date.now()),
+      ways: async () => (await this.ways.all(person)).map((w) => ({ id: w.id, name: w.name, when: w.when, self: w.source === "self" })),
+      whole: async (id) => {
+        const w = await this.ways.whole(person, id);
+        return w ? wayText(w.specialty, w.more) : null;
+      },
+      like: async (words) => (await this.specialties.match(person, words))?.id ?? null,
+      saveWay: async (w) => {
+        // Changed by its id: what it had and the review left out (null) stays, rather than being erased.
+        const had = w.id ? await this.ways.whole(person, w.id) : null;
+        const s = await this.ways.save(person, { ...(w.id ? { id: w.id } : {}), name: w.name, when: w.when, steps: w.steps, why: w.why ?? had?.specialty.why ?? "", text: w.notes ?? had?.more.text ?? "" }, "self", false, Date.now());
+        return typeof s === "string" ? null : s.name;
+      },
+      tell: (text) => this.conversationAdd(person, [learnedSaid(text, Date.now())], Date.now()),
+      record: (e) => this.recordUsage(e, dayOf(e.at, timeZone)),
+      tools: {
+        all: new Set([...tools.map((t) => t.name), ...WORKSHOP_TOOLS]),
+        never: new Set([...tools.filter((t) => scoped.has(t.scope)).map((t) => t.name), ...NEVER_NAMED_TOOLS, ...WORKSHOP_TOOLS]),
+      },
+      most: MAX_SPECIALTIES,
+    };
   }
 
   /** What a finished job of theirs could be kept as, for the form (routes/memory.ts): its draft, and the scripts it ran that worked. */
@@ -1198,10 +1272,6 @@ export class JarvisState extends DurableObject<Env> {
     if (!j || personOfWho(j.createdBy) !== person || j.engine !== "jarvis" || j.status !== "done") return null;
     const used = await this.usedBy(person, j);
     return { draft: learned(j, { used, failed: await this.episodes.failedLike(person, j.title || j.task, now - FAILED_MS, now), asked: true }), scripts: scriptsOf(j), title: j.title };
-  }
-
-  specialtyOffer(person: string, p: Procedure, now: number, said: boolean) {
-    return this.specialties.offer(person, p, now, said);
   }
 
   skillsList() {
@@ -1451,23 +1521,21 @@ export class JarvisState extends DurableObject<Env> {
   }
 
   /**
-   * What the router is given beside the question (lib/router.ts): the specialty it asks for, past attempts like it,
-   * and, taken by a question the person asked themselves, the steps their last answer offered to save. One call, so
-   * the question waits on one.
+   * What goes with a question of theirs (lib/router.ts): the specialty it asks for, and past attempts like it, in
+   * one call, so the question waits on one. `whole`: all of it, for a routine that names it, as a job is given one.
+   * `alone`: nobody is there to see it followed (a routine, a tile, a bot), so never one Jarvis learned by itself,
+   * which nobody approved.
    */
-  async recallFor(person: string, ask: string, take: boolean, whole = false) {
+  async recallFor(person: string, ask: string, whole = false, alone = false) {
     const now = Date.now();
-    const [specialty, past, procedure, offerSaid] = await Promise.all([
-      this.specialties.match(person, ask),
-      this.episodes.match(person, ask, now),
-      take ? this.specialties.take(person, now) : null,
-      this.specialties.offerSaid(person),
-    ]);
+    const [specialty, past] = await Promise.all([this.specialties.match(person, ask), this.episodes.match(person, ask, now)]);
     // More than its steps, which a background job reads; and all of it, for a routine that names it (lib/router.ts), as a job is given one.
     const named = whole ? await this.specialties.named(person, [ask]) : null;
     const of = named ?? specialty;
     const more = of ? (await this.ways.whole(person, of.id))?.more : undefined;
-    return { specialty: of, past, procedure, offerSaid, ...(more?.text || more?.files.length ? { more: true as const } : {}), ...(named && more ? { whole: wholeWay(named, more) } : {}) };
+    const learned = more?.source === "self";
+    if (of && learned && alone) return { specialty: null, past };
+    return { specialty: of, past, ...(more?.text || more?.files.length ? { more: true as const } : {}), ...(named && more ? { whole: wholeWay(named, more) } : {}), ...(learned ? { learned: true as const } : {}) };
   }
 
   conversationOf(person: string, now: number) {
@@ -1610,12 +1678,16 @@ export class JarvisState extends DurableObject<Env> {
   }
 
   async conversationAdd(person: string, said: Said[], now: number) {
-    await this.conversation.add(person, said, now);
-    // A bot's exchange with Jarvis (routes/v1.ts), which no screen of theirs sent: shown on those open now.
-    if (said.some((s) => s.skill)) this.hub.tell(this.sockets(), person, { type: "conversation.said", said });
+    const fresh = await this.conversation.add(person, said, now);
+    // Enough of their own words since memory was last kept (live voice's too): a look back (lib/learning.ts), counted where the chat is kept.
+    if (fresh && said.some((s) => s.role === "user") && (await this.mayLearn(person, now)) && this.conversation.ownSince(person, await this.learning.memorySince(person, now)) >= MEMORY_EVERY) {
+      await this.learnLater(person, {});
+    }
+    // A bot's exchange with Jarvis (routes/v1.ts), or what Jarvis learned by itself, which no screen of theirs sent: shown on those open now.
+    if (said.some((s) => s.skill || s.learned)) this.hub.tell(this.sockets(), person, { type: "conversation.said", said });
     // A skill's answer held for Jarvis's own reply (lib/skills.ts SETTLE_MS) follows it now: the alarm delivers it.
     // A bot's exchange with Jarvis (lib/conversation.ts skillExchangeSaid) is not a reply to the person.
-    if (!said.some((s) => s.role === "assistant" && !s.skill)) return;
+    if (!said.some((s) => s.role === "assistant" && !s.skill && !s.learned)) return;
     const due = heldToRelease(await this.ctx.storage.list({ prefix: HELD }), person, now);
     for (const [k, h] of due) await this.ctx.storage.put(k, h);
     if (due.length) await this.rearm();
@@ -1626,7 +1698,8 @@ export class JarvisState extends DurableObject<Env> {
    * What was said is still kept for its year, for look_back and Search; `forget` (Memory → Forget chat history) deletes it.
    */
   async conversationClear(person: string, forget = false) {
-    if (forget) await this.conversation.forget(person);
+    // Forgotten, what learning kept of it to read goes too (lib/learning.ts); what it already learned stays, in Memory, to forget there.
+    if (forget) await Promise.all([this.conversation.forget(person), this.learning.forget(person)]);
     else await this.conversation.clear(person, Date.now());
     // What they asked goes with it, so no routine is offered from it (lib/habits.ts); what was offered stays offered.
     await this.habits.clearAsked(person);

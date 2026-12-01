@@ -13,14 +13,19 @@ import { wellFormed } from "./quote.ts";
  * alone (lib/job-specialties.ts): a question in the conversation is given its
  * steps, as before.
  *
- * Kept only by its person's own hand: typed in Memory → Specialties, chosen
- * from a file there, or a tap on a card (tools/specialties.ts
- * specialty_keep). So what it says is theirs to say, instructions included;
- * what nobody can see is taken out of it, since nobody approved that.
+ * Kept by its person's own hand (typed in Memory → Specialties, chosen from a
+ * file there), so what it says is theirs to say, instructions included; or by
+ * Jarvis itself (lib/learning.ts), which code holds to what it may keep, and
+ * which is labelled so wherever it is followed. What nobody can see is taken
+ * out of it, since nobody approved that.
  */
 
-/** An answer's steps, what a job was told, typed, or chosen from a file. */
-export type Source = "answer" | "learned" | "written" | "imported";
+/**
+ * An answer's steps, what a job was told, typed, chosen from a file; or
+ * learned by Jarvis itself (lib/learning.ts), which only Jarvis changes,
+ * until its person changes it by hand and it is theirs.
+ */
+export type Source = "answer" | "learned" | "written" | "imported" | "self";
 
 export interface MoreFile {
   n: number;
@@ -217,6 +222,8 @@ export class SpecialtyMore {
     const was = id ? (await this.records.of(person)).find((s) => s.id === id) : undefined;
     if (id && !was) return "it is not kept any more";
     const had = was ? await this.get(person, was.id) : null;
+    // Jarvis changes only what it learned: one its person took as theirs meanwhile (a hand edit as it looked back) is left as they made it.
+    if (source === "self" && had && had.source !== "self") return "it is theirs now";
 
     // Which files it has now: those kept already, and new ones, each by its name.
     const files: MoreFile[] = [];
@@ -253,7 +260,8 @@ export class SpecialtyMore {
     }
 
     // Where it came from stays, whoever changes it since: an import changed by hand is still someone else's at heart.
-    const from = had && was ? had.source : source;
+    // But one Jarvis learned by itself, changed by its person's hand, is theirs from then on (lib/learning.ts never touches it).
+    const from = had && was ? (had.source === "self" && source !== "self" ? "written" : had.source) : source;
     const s = await this.records.keep(person, { ...(was ? { id: was.id } : { fresh: true }), name, when, steps, ...(why ? { why } : {}), byName: from === "imported" }, now);
     if (typeof s === "string") return s;
     const before = was && had ? [asWas(was, had, now), ...had.before].slice(0, MAX_BEFORE) : [];
@@ -278,12 +286,6 @@ export class SpecialtyMore {
     if (typeof s === "string") return s;
     await this.put(person, id, { source: w.more.source, ...(b.text ? { text: b.text } : {}), files: b.files, before: [asWas(w.specialty, w.more, now), ...w.more.before.filter((x) => x !== b)], next: w.more.next });
     return s;
-  }
-
-  /** Changed by asking, by its name (Specialties.save): what it was is kept here too. */
-  async changed(person: string, was: Specialty, now: number): Promise<void> {
-    const had = await this.get(person, was.id);
-    await this.put(person, was.id, { ...had, before: [asWas(was, had, now), ...had.before].slice(0, MAX_BEFORE) });
   }
 
   /** As a zip other agents take (agentskills.io). */

@@ -48,6 +48,8 @@ export interface Said {
   page?: { id: string; title: string };
   /** What the job it is the result of proposed, by id (proposal.ts). */
   proposals?: string[];
+  /** What Jarvis learned by itself, said quietly: shown, never put in the history the model reads. */
+  learned?: boolean;
 }
 
 const PATH = "/api/hub/conversation";
@@ -118,6 +120,8 @@ export function restore(all: Said[], rows: Rows, history: History): void {
     row.dataset.said = s.id;
     shown.set(s.id, { row, text });
     if (s.role === "assistant") {
+      // What Jarvis learned by itself is shown, never read back to the model as what it said (src/worker/lib/learning.ts).
+      if (s.learned) continue;
       // Jarvis's answer to a bot ends the line its question began (history.ts skillHistory).
       history.add("assistant", s.alert ? alertHistory(s.alert.title, s.text, s.alert.source) : s.skill?.answered ? `${text}\n` : text, s.at);
       continue;

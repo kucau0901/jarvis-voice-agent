@@ -33,10 +33,11 @@ enough) or run it yourself with **Docker**.
   fact or forget one. *Which is true now?* there finds facts that may disagree,
   or whose day has passed, for you to choose between; or ask Jarvis which facts
   disagree, and say which still hold.
-- **It does things your way** — a *specialty* is how you like something done: "save
-  this as my Monday report", and it is done that way next time. Jarvis offers to
-  keep what you put right in a job, with a card and never without your tap; or
-  write one in a form, or bring in a skill made for another agent (`SKILL.md`).
+- **It learns by itself** — now and then Jarvis looks back over what was said and
+  done, and keeps what will help: facts about you, and *specialties*, how you like
+  something done, so it is done that way next time; or say "learn this". Nothing
+  waits for your OK: each shows as learned by Jarvis, and can be put back. Write
+  one in a form too, or bring in a skill made for another agent (`SKILL.md`).
 - **It speaks first** — alerts reach an open Jarvis screen and are said aloud
   there without opening a paid voice session, or arrive as a notification on
   your phone. Telegram, ntfy, a signed webhook and Home Assistant are optional

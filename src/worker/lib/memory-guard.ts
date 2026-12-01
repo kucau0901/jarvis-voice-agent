@@ -58,3 +58,43 @@ export function saidByThem(said: string | undefined, fact: string): boolean {
   const theirs = new Set(tokenise(said));
   return words.size > 0 && [...words].filter((w) => theirs.has(w)).length * 2 >= words.size;
 }
+
+/**
+ * What in a text names something someone could be sent to, paid or reached:
+ * an address, a link or a host, a handle, a phone or account number (any run
+ * of three digits or more), an IBAN or a wallet. Each as it is written, to be
+ * looked for in what the person said (strangers).
+ */
+const IDENTIFIERS = [
+  /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g,
+  /\bhttps?:\/\/[^\s<>"')]+/gi,
+  // Any host: a list of endings missed bit.ly, .ai, .ru and the rest. Two letters at least after the dot, so "e.g." is none.
+  /\b(?:[a-z0-9-]+\.)+[a-z]{2,24}\b(?:\/[^\s<>"')]*)?/gi,
+  // A handle after anything but a word or an address's own characters: in quotes or brackets too.
+  /(?<![\w.+-])@[\w.]{2,}/g,
+  /\b[A-Z]{2}\d{2}[A-Z0-9]{10,30}\b/g,
+  /\b(?:0x[0-9a-fA-F]{20,}|[13][a-km-zA-HJ-NP-Z1-9]{25,34}|bc1[a-z0-9]{20,})\b/g,
+  /\+?\d(?:[\d\s().-]*\d){2,}/g,
+];
+
+/** The same identifier however it is spaced or cased: "+60 12-345 6789" is "60123456789". */
+const bare = (s: string) => s.toLowerCase().replace(/^\s*@/, "@").replace(/[\s().-]/g, "").replace(/^\+/, "").replace(/\/+$/, "");
+
+/**
+ * The identifiers in a text that its person never gave: none in `own` (their
+ * own words, and the facts they keep themselves). What Jarvis learns by
+ * itself may come from a page or a mail it read; a number, an address or a
+ * link it carries would then be followed later, every time (lib/learning.ts).
+ * So an item holding one the person never said is not kept at all. Empty when
+ * there is none.
+ */
+export function strangers(text: string, own: string): string[] {
+  // Full-width digits, letters and "＠" are the same as ASCII ones (NFKC), so "０１２ ３４５" is found as "012 345".
+  const said = text.normalize("NFKC");
+  const theirs = bare(own.normalize("NFKC"));
+  // A year is a date, not somewhere to send anything.
+  const found = IDENTIFIERS.flatMap((re) => [...said.matchAll(re)].map((m) => m[0].trim())).filter((f) => !/^(?:19|20)\d\d$/.test(f));
+  // Each once, as written: not again as the host inside an address or a link already found.
+  const whole = [...new Set(found)].filter((f, _, all) => !all.some((g) => g !== f && g.includes(f)));
+  return whole.filter((f) => !theirs.includes(bare(f)));
+}

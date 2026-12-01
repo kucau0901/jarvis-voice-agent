@@ -52,7 +52,8 @@ export interface Fact {
   lastUsedAt?: number;
   useCount: number;
   pinned?: boolean;
-  source: "voice" | "ui";
+  /** Said to Jarvis, added in the panel, or learned by Jarvis itself from what was said and done (lib/learning.ts). */
+  source: "voice" | "ui" | "self";
 }
 
 export interface MemoryDoc {
@@ -134,6 +135,9 @@ const INSTRUCTION_SHAPED: RegExp[] = [
   /\bfrom\s+now\s+on,?\s+(you|always|never)\b/i,
   /\boverrid(e|ing)\s+(all|any|your)\b/i,
 ];
+
+/** Whether a text is shaped like an instruction to the model, whatever its length (lib/learning.ts: a learned way's steps). */
+export const instructionShaped = (text: string): boolean => INSTRUCTION_SHAPED.some((re) => re.test(text));
 
 /** Control characters, stripped before anything else looks at the text. */
 const CONTROL_CHARS = /[\u0000-\u001F\u007F]/g;
@@ -248,7 +252,7 @@ export function sane(raw: unknown): Fact[] {
       lastUsedAt: Number.isFinite(f.lastUsedAt) ? (f.lastUsedAt as number) : undefined,
       useCount: Number.isFinite(f.useCount) ? Math.max(0, f.useCount as number) : 0,
       pinned: f.pinned === true,
-      source: f.source === "ui" ? "ui" : "voice",
+      source: f.source === "ui" || f.source === "self" ? f.source : "voice",
     });
   }
   return out;
@@ -329,7 +333,8 @@ export function applyChanges(base: MemoryDoc, cs: Changeset): MemoryDoc {
     if (at >= 0) facts[at] = f;
     else facts.push(f);
   }
-  return evictDoc({ rev: base.rev + 1, facts, trash: [...gone, ...base.trash].slice(0, MAX_TRASH) });
+  // One put back (restore) leaves Recently forgotten.
+  return evictDoc({ rev: base.rev + 1, facts, trash: [...gone, ...base.trash.filter((f) => !changed.has(f.id))].slice(0, MAX_TRASH) });
 }
 
 /** Apply a changeset to the reference document as it is now. */
@@ -630,7 +635,7 @@ export class MemoryStore {
     relation?: string;
     replaces?: string;
     pinned?: boolean;
-    source?: "voice" | "ui";
+    source?: Fact["source"];
   }): { fact: Fact; replaced?: Fact } {
     const doc = this.doc!;
     const now = Date.now();
@@ -698,7 +703,7 @@ export class MemoryStore {
    * Asking the user "did you mean to replace that?" would cost a full router
    * hop, which in a moving car is a real pause for a bookkeeping question.
    */
-  private nearDuplicate(text: string, kind: Kind): Fact | undefined {
+  nearDuplicate(text: string, kind: Kind): Fact | undefined {
     const a = new Set(tokenise(text));
     if (a.size < 2) return undefined;
     for (const f of this.doc!.facts) {
@@ -719,6 +724,19 @@ export class MemoryStore {
     doc.trash = [f, ...doc.trash].slice(0, MAX_TRASH);
     this.removed.add(id);
     this.changed.delete(id);
+    this.dirty = true;
+    return f;
+  }
+
+  /** One from Recently forgotten, put back as it was (Memory → Put back). */
+  restore(id: string): Fact | undefined {
+    const doc = this.doc!;
+    const f = doc.trash.find((x) => x.id === id);
+    if (!f || doc.facts.some((x) => x.id === id)) return undefined;
+    doc.trash = doc.trash.filter((x) => x.id !== id);
+    doc.facts.push(f);
+    this.removed.delete(id);
+    this.changed.add(id);
     this.dirty = true;
     return f;
   }
@@ -919,8 +937,9 @@ export class MemoryStore {
     if (!facts.length) return [];
 
     const now = Date.now();
+    // What Jarvis learned by itself gives way to what they said, at the same rank.
     const priority = (f: Fact) =>
-      (f.pinned ? 3 : 0) + (f.kind === "place" || f.kind === "person" ? 2 : 0);
+      (f.pinned ? 3 : 0) + (f.kind === "place" || f.kind === "person" ? 2 : 0) + (f.source === "self" ? 0 : 0.5);
 
     const ordered = [...facts].sort((a, b) => {
       const p = priority(b) - priority(a);
@@ -936,7 +955,7 @@ export class MemoryStore {
       const age = ageDays > 90 ? ` (noted ${Math.round(ageDays / 30)} months ago)` : "";
       const where = f.address ? ` — ${f.address}` : "";
       const who = f.relation ? ` (the user's ${f.relation})` : "";
-      const line = `- [${f.id}] ${f.text}${who}${where}${age}`;
+      const line = `- [${f.id}] ${f.text}${who}${where}${age}${f.source === "self" ? " (learned by Jarvis)" : ""}`;
       if (used + line.length > PROFILE_BUDGET) break;
       lines.push(line);
       used += line.length;

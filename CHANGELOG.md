@@ -57,12 +57,27 @@ of every release, and in the [README](README.md#updating).
   Chat's Search too. Older than a year is deleted by itself, so it stays small (about
   64 MB for a busy family of five, however long it runs). Settings → Usage says how much
   is kept. What you had kept is moved over the first time it is used.
+- **Jarvis learns by itself.** Now and then (after about ten of your messages, or ten
+  rounds of tools, or a background job worth learning from) it looks back over what was
+  said and done and keeps what will help next time: facts about you, and specialties, how
+  to do a kind of task your way, new or made better. Say "learn this" and it looks back at
+  once. Nothing waits for your OK: each shows in Chat as a quiet **Learned** row and in
+  Memory as *learned by Jarvis*, and Recently forgotten (**Put back**) and a specialty's
+  **Earlier** undo it. What it keeps is checked by code: never a number, an address, a link
+  or an account you did not say yourself, nor a tool that reaches a shell, a Mac, the
+  browser or the workshop. One look is one model call, at most twelve a day for each
+  person, counted in Settings → Usage; on the ChatGPT plan it waits at the plan's limit
+  and never spends the key. A guest is never looked back on.
 
 ### Changed
 
 - **Clear chat empties the screen; it no longer deletes what was said**, which Jarvis can
   still find for a year. To delete it all, use **Memory → Chat history → Forget chat
   history**.
+- **Jarvis no longer offers to save an answer's steps, nor puts a card after a job to keep
+  how it was done**: it learns those by itself. "Save this as my Monday report" now has it
+  look back at once. A card of that kind already waiting says it can no longer be used;
+  **Keep for next time** on a finished job still keeps one by hand.
 
 ### Fixed
 

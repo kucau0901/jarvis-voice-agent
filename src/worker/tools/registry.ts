@@ -1,9 +1,9 @@
+import type { Turn as LearnedTurn } from "../lib/learning.ts";
 import { houseWatch } from "./house.ts";
 import type { Env } from "../types.ts";
 import type { DraftCard } from "../lib/mail-draft.ts";
 import type { Weighed } from "../lib/proposals.ts";
 import type { MemoryStore } from "../lib/memory.ts";
-import type { Procedure } from "../lib/specialties.ts";
 import { allows, type Grant, type Scope } from "../lib/scopes.ts";
 import * as hermes from "./hermes.ts";
 import { memoryTools } from "./memory.ts";
@@ -90,6 +90,11 @@ export interface ToolContext {
   /** The user's latest message, as they said it: what only they can ask for must be in it (tools/specialties.ts). */
   asked?: string;
   /**
+   * This turn so far, where learning may read it (lib/router.ts learnable): what learn_now hands a look back it begins
+   * before the turn ends, so the tools just used are read (lib/learning.ts).
+   */
+  soFar?: () => LearnedTurn;
+  /**
    * Words of theirs that may have named what only they may name (ask_hermes): their latest, even where Jarvis has said
    * more since, or a pressed tile's sentence; and what they said before it, where Jarvis's words between were a
    * question. Nothing of a bot's, a routine's or another program's.
@@ -109,8 +114,6 @@ export interface ToolContext {
    * it (tools/computer.ts).
    */
   overheard?: true;
-  /** The steps the answer before this question offered to save (lib/specialties.ts): all specialty_save may keep. */
-  procedure?: Procedure;
   /**
    * Told that the call did what was asked: a tool a job may propose says so
    * on success, since it says failure in words, not by throwing. Only what

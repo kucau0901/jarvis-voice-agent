@@ -6,7 +6,6 @@ import { mailArchiveMany, mailInboxMany } from "./mail-bulk.ts";
 import { calendarRsvp } from "../tools/calendar.ts";
 import { routineMake } from "../tools/routines.ts";
 import { houseDo } from "../tools/house.ts";
-import { specialtyKeep } from "../tools/specialties.ts";
 import { PUBLISHING, repoPull, sitePublishTool, sitePutBack } from "../tools/publish.ts";
 import { macBuildStart } from "./mac-build.ts";
 import { WILDCARD, covers, type Grant } from "./scopes.ts";
@@ -20,7 +19,7 @@ import { baseTools, outputText } from "../tools/registry.ts";
  */
 
 /** What only an approval runs: never offered to the router, nor to a job (the router may approve a card, as its person says, never make its call). */
-export const APPROVED_ONLY = [mailDraftSend, calendarRsvp, mailArchiveMany, mailInboxMany, routineMake, houseDo, specialtyKeep, ...PUBLISHING, macBuildStart];
+export const APPROVED_ONLY = [mailDraftSend, calendarRsvp, mailArchiveMany, mailInboxMany, routineMake, houseDo, ...PUBLISHING, macBuildStart];
 
 /**
  * What a tap's person, and whoever taps, must still have for a call that

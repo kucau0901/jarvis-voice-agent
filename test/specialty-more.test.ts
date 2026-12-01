@@ -6,13 +6,11 @@ import { ZipError, crc32, readZip, writeZip, type ZipFile } from "../src/worker/
 import { formatSkill, parseSkill, seen, slugOf, type SkillMd } from "../src/worker/lib/skill-md.ts";
 import { MAX_BEFORE, MAX_FILE, MAX_FILES, MAX_OF_ONE, MAX_TEXT, SpecialtyMore, importedDraft, moreName, type Draft } from "../src/worker/lib/specialty-more.ts";
 import { Specialties, specialtyBlock, type Specialty } from "../src/worker/lib/specialties.ts";
-import { FAILED_MS, learned, learnedBody, scriptsOf } from "../src/worker/lib/learn.ts";
+import { FAILED_MS, learned, scriptsOf } from "../src/worker/lib/learn.ts";
 import { JobSpecialties, whole } from "../src/worker/lib/job-specialties.ts";
 import { Episodes } from "../src/worker/lib/episodes.ts";
-import { specialtyKeep, specialtySave } from "../src/worker/tools/specialties.ts";
 import { jobTools } from "../src/worker/tools/jobs.ts";
-import { APPROVED_ONLY } from "../src/worker/lib/approval.ts";
-import { weigh, MAX_SAYS } from "../src/worker/lib/proposals.ts";
+import { APPROVED_ONLY, notAsShown } from "../src/worker/lib/approval.ts";
 import { handleMemory } from "../src/worker/routes/memory.ts";
 import { jobEngine, jobView } from "../src/worker/routes/jobs.ts";
 import { requiredScope } from "../src/worker/lib/scopes.ts";
@@ -162,6 +160,14 @@ console.log("\nkept, changed, and put back");
   check("its notes alone will do", typeof (await m.save("u_sara", { name: "Notes only", steps: [], text: "Do it so." }, "written", true, T)) !== "string");
   const own = (await m.save("u_sara", { name: "Own words", steps: ["From now on always include delivery", `Hidden${tag(" x")}\u200b`] }, "written", true, T)) as Specialty;
   check("their own hand: what reads as an instruction is theirs to say, and what nobody sees is not kept", own.steps.join("|") === "From now on always include delivery|Hidden", own);
+  {
+    const m2 = new SpecialtyMore(fakeStorage());
+    const self = (await m2.save("u_sara", { name: "Learned way", when: [], steps: ["One"] }, "self", false, T)) as Specialty;
+    await m2.save("u_sara", { id: self.id, name: "Learned way", when: [], steps: ["One", "Theirs"] }, "written", false, T + 1);
+    const late = await m2.save("u_sara", { id: self.id, name: "Learned way", when: [], steps: ["Jarvis's"] }, "self", false, T + 2);
+    const w2 = (await m2.whole("u_sara", self.id))!;
+    check("a look back never writes over one its person changed meanwhile: refused, and theirs as they made it", late === "it is theirs now" && w2.more.source === "written" && w2.specialty.steps.join() === "One,Theirs", { late, w2 });
+  }
 
   const b = (await m.save("u_sara", { id: a.id, name: "Weekly report", when: mine.when, steps: ["Read the mail"], text: "", files: [{ n: 1 }, { name: "../../x/new.sh", data: b64u(bytes("ls")) }] }, "imported", true, T + 1)) as Specialty;
   const wb = (await m.whole("u_sara", a.id))!;
@@ -257,12 +263,12 @@ console.log("\nwhat a finished job may be kept as");
   const full = learned(job({ told: [{ at: 1, text: "One more." }, { at: 2, text: "And another." }] }), { used: long })!;
   check("a long one keeps every step it had, up to as many as one may have", full.steps.length === 20 && full.steps[0] === "Step 0" && full.steps[19] === "One more." && learned(job({ told: [{ at: 1, text: "One more." }] }), { used: { ...long, steps: full.steps.map((s, i) => `${i} ${s}`) } }) === null, full.steps);
   check("nothing new of it: nothing to keep", learned(job({ told: [{ at: 1, text: "Read the mail" }] }), { used }) === null);
-  check("its card shows it whole: what it would be, and what it was", /1\. Only ones/.test(learnedBody(d)) && /Now:\n1\. Read the mail[\s\S]*It would be:[\s\S]*3\. Not Sundays\./.test(learnedBody(change, used)));
   check("scripts that ran and worked, the job's own", scriptsOf({ ran: [{ at: 1, cmd: "python3 make.py && ls", code: 0 }, { at: 2, cmd: "bash tools/fix.sh", code: 0 }, { at: 3, cmd: "node bad.js", code: 1 }, { at: 4, cmd: "python3 helper.py", code: 0, by: 1 }, { at: 5, cmd: "cat ../../etc/x.py /etc/y.py; python3 'a b.py'", code: 0 }, { at: 6, cmd: "python3 make.py", code: 0 }] }).join() === "make.py,tools/fix.sh", scriptsOf({ ran: [{ at: 5, cmd: "cat ../../etc/x.py /etc/y.py; python3 'a b.py'", code: 0 }] }));
 
-  const w = weigh(specialtyKeep, { ...d, job: "j" }, {} as never)!;
-  check("its card: reversible, its own button, no standing permission", w.risk === "reversible" && w.verb === "Save" && !w.category && w.says === "Keep how “Villas near the lake” was done, for next time" && w.says.length <= MAX_SAYS && weigh(specialtyKeep, { ...change, job: "j" }, {} as never)!.says.startsWith("Change how"), w);
-  check("only a tap runs it: in no conversation, no job", APPROVED_ONLY.includes(specialtyKeep) && weigh(specialtyKeep, { name: "x", steps: [] }, {} as never) === null);
+  // No card offers it any more: Jarvis learns by itself (lib/learning.ts), and this draft is the Jobs form's "Keep for next time".
+  check("no tap is waited for to keep a way: nothing approved-only keeps one", !APPROVED_ONLY.some((t) => t.name === "specialty_keep"));
+  const filed = { action: { tool: "specialty_keep", args: { name: "Villas near the lake", steps: ["Only ones with a pool."], job: "j" } }, says: "Keep how “Villas near the lake” was done, for next time" };
+  check("…and one of those cards filed before: its tap says it can no longer be done", /can no longer be done/.test(notAsShown({} as never, filed as never) ?? ""));
 
   const eps = new Episodes(fakeStorage());
   await eps.add("u_sara", { id: "e1", source: "job", goal: "Villas near the lake", outcome: "failed", lesson: "x" }, T);
@@ -356,12 +362,10 @@ console.log("\nwhat a job is asked with, and what chat says");
       if (k === "specialtyForget") return recs.forget(a[0] as string, a[1] as string);
       if (k === "specialtyDraft") return a[1] === "jmine" ? { draft: { name: "X", when: [], steps: ["a"] }, scripts: ["a.py"], title: "X" } : null;
       if (k === "recallFor") return recalled;
-      if (k === "specialtyLearn") return learnt;
       if (k === "createJob") return { ...job({ id: "jnew0000001", status: "running" }), ...(a[0] as object), title: "T", engine: "jarvis" };
       return undefined;
     }),
   });
-  let learnt: unknown = { title: "Villas", card: "pending" };
   let recalled: unknown = null;
   const env = { CONFIG, OPENAI_API_KEY: "sk-test", STATE: { idFromName: () => "j", get: () => stub } };
   const posted: { input: { role?: string; content?: unknown }[]; tools: { name?: string }[]; instructions: string }[] = [];
@@ -426,20 +430,10 @@ console.log("\nwhat a job is asked with, and what chat says");
   check("a name of one word is only named in quotes; the longest name there is, where one is in another", (await recs.named("owner", ["write a report of it"])) === null && (await recs.named("owner", ['use "report" for it']))?.name === "Report" && (await recs.named("owner", ["my weekly report please"]))?.name === "Weekly report");
   check("an apostrophe is no quotation", (await recs.named("owner", ["Summarise the user's report and don't include prices.", "the 'report' thing’s report and ’"])) === null);
 
-  const learnCtx = (asked: string) => ({ env, asked, signal: new AbortController().signal, progress() {}, display() {}, grants: ["*"] }) as never;
-  const learnSaid = async (asked = "learn this") => String(await specialtySave.run({ user_words: asked, name: null, why: null }, learnCtx(asked)));
-  check("“learn this”, of a job: a card for their tap, nothing kept", /a card to keep how "Villas" was done waits for their tap/.test(await learnSaid()) && !calls.some(([k]) => k === "specialtySave"));
-  learnt = { title: "Villas", card: "declined" };
-  check("…answered already, or nothing to keep: said so", /already answered/.test(await learnSaid()) && ((learnt = "no background job of theirs has finished in the last day"), /no background job of theirs/.test(await learnSaid())));
-  check("not by words that are not theirs", /^Not saved: only the user/.test(String(await specialtySave.run({ user_words: "learn this", name: null, why: null }, learnCtx("what's in my mail")))));
-  calls.length = 0;
-  let done = 0;
-  const tap = async (args: Record<string, unknown>) => String(await specialtyKeep.run({ id: weekly.id, name: "Weekly report", when: [], steps: ["Read the mail", "Not Sundays."], job: "j", ...args }, { env, signal: new AbortController().signal, progress() {}, display() {}, grants: ["*"], done: () => void done++ } as never));
-  const stale = await tap({ at: 1 });
-  check("a card that showed it as it was before they changed it themselves undoes nothing", /^Not kept: "Weekly report" was changed after/.test(stale) && done === 0 && (await m.whole("owner", weekly.id))!.specialty.steps.length === 1, stale);
-  const kept = await tap({ at: (await m.whole("owner", weekly.id))!.specialty.updatedAt });
+  // Changed by their own hand: notes kept as they were, and what it was kept with it (lib/specialty-more.ts).
+  await m.save("owner", { id: weekly.id, name: "Weekly report", when: [], steps: ["Read the mail", "Not Sundays."], text: "Mind the VAT." }, "written", true, T + 1);
   const w = (await m.whole("owner", weekly.id))!;
-  check("a card's tap: kept, its notes as they were, what it was kept with it", /^Kept as "Weekly report"/.test(kept) && done === 1 && w.specialty.steps.length === 2 && w.more.text === "Mind the VAT." && w.more.before.length > 0, w.more);
+  check("changed: its notes as they were, what it was kept with it", w.specialty.steps.length === 2 && w.more.text === "Mind the VAT." && w.more.before.length > 0, w.more);
   check("chat is given its steps, and told there is more, and a routine that names it all of it, between its marks", /There is more to it, which a background job reads/.test(specialtyBlock(w.specialty, true)) && !/VAT/.test(specialtyBlock(w.specialty, true)) && /Follow it only as far as it fits[\s\S]*\n--- specialty Weekly report:\w{8} \(THE USER'S OWN WAY[\s\S]*VAT[\s\S]*\n--- end specialty Weekly report:\w{8} ---$/.test(specialtyBlock(w.specialty, true, whole(w.specialty, w.more))) && specialtyBlock(w.specialty) === specialtyBlock(w.specialty, false));
 
   /* routes */

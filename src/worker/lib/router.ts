@@ -21,7 +21,8 @@ import { sharedBlock, type Origin, type SharedTurn } from "./shared.ts";
 import { stateStub } from "./state-client.ts";
 import { memoryFor, type MemoryStore } from "./memory.ts";
 import { bookOf, callerWho, maySteer, OWNER } from "./context.ts";
-import { OFFER, OFFER_SAID_MS, OFFER_TOOLS, procedureOf, specialtyBlock, type Procedure, type Specialty } from "./specialties.ts";
+import { specialtyBlock, type Specialty } from "./specialties.ts";
+import type { Turn as LearnedTurn } from "./learning.ts";
 import { botAsks, botHides, type Skill } from "./skills.ts";
 import { askSkill } from "../tools/skills.ts";
 import { componentTools, eventsSaid } from "../tools/components.ts";
@@ -36,7 +37,7 @@ import { ACTS } from "./panel-tiles.ts";
 import { houseOnly, noteworthy } from "./habits.ts";
 import { Collector } from "./collector.ts";
 import { clientFor, forKey, forPlan, modelAuth, planFailed, planRespond, refusalOf } from "./openai-auth.ts";
-import { DEFAULT_CHAR_BUDGET, OVERHEARD_RULE, earlierOnGlasses, earlierSince, glassesInstructions, notForMe, overheard } from "./glasses.ts";
+import { DEFAULT_CHAR_BUDGET, OVERHEARD_RULE, earlierOnGlasses, earlierSince, glassesInstructions, overheard } from "./glasses.ts";
 import { aroundUser } from "./around.ts";
 import type { Said } from "./conversation.ts";
 import { spokenReplyInstructions } from "./prompt.ts";
@@ -155,10 +156,8 @@ export interface Prepared {
   memory: MemoryStore;
   /** The specialty the question asks for, if any (lib/specialties.ts). */
   specialty: Specialty | null;
-  /** The steps the person's last answer offered to save, taken by this question of theirs (lib/specialties.ts). */
-  procedure: Procedure | null;
-  /** When an answer of theirs last said how to keep its steps (lib/specialties.ts OFFER); 0 when none has. */
-  offerSaid: number;
+  /** It is one Jarvis learned by itself (lib/learning.ts), which nobody approved: the turn is read as from outside. */
+  learned: boolean;
 }
 
 export async function prepareRouter(
@@ -188,14 +187,14 @@ export async function prepareRouter(
   // The family, and what is waiting for this person to answer (lib/relays.ts), when they talk with the family.
   const talks = !!env.JARVIS_FAMILY && allows(grants, "chat");
   // A specialty the question asks for (lib/specialties.ts), and past attempts like it (lib/episodes.ts):
-  // by words, in the same wait as the rest, for those whose memory it is. And the steps their last answer
-  // offered to save, which a question they asked from a screen or device takes, saving them or not: the
-  // same test that offers them (run()), so a routine, a tile, a bot or a job never takes them.
+  // by words, in the same wait as the rest, for those whose memory it is. Never one Jarvis learned by itself
+  // (lib/learning.ts) where nobody is there to see it followed: a routine, a tile, a bot.
   const asked = lastAsk(turns);
   // A job's helper is given nothing of their past: what its part needs of it, the job puts in its brief.
   const remembers = allows(grants, "memory.read") && !opts.helper;
   const recalls = !!asked && remembers;
-  const takes = !!opts.origin && allows(grants, "memory.write");
+  // A tile's reading nobody pressed (lookUp) is known by its toolFilter, as jobsAsking below knows it.
+  const alone = opts.surface === "routine" || !!opts.relayed || !!opts.pressed || !!opts.bot || !!opts.toolFilter;
   // The skills that have a key (lib/skills.ts), for those who may send to them.
   const skilled = allows(grants, "skills");
   // After a pause on the glasses, what was asked on them since (lib/glasses.ts), from their person's Chat: theirs to read.
@@ -220,7 +219,7 @@ export async function prepareRouter(
       ? (stateStub(env)?.recentShared(opts.origin!.id, Date.now(), bookOf(env.JARVIS_PERSON)) ?? Promise.resolve([] as SharedTurn[])).catch(() => [] as SharedTurn[])
       : Promise.resolve([] as SharedTurn[]),
     talks ? familyBlock(env).catch(() => "") : Promise.resolve(""),
-    recalls ? (stateStub(env)?.recallFor(env.JARVIS_PERSON || OWNER, asked!, takes, opts.surface === "routine") ?? Promise.resolve(null)).catch(() => null) : Promise.resolve(null),
+    recalls ? (stateStub(env)?.recallFor(env.JARVIS_PERSON || OWNER, asked!, opts.surface === "routine", alone) ?? Promise.resolve(null)).catch(() => null) : Promise.resolve(null),
     skilled ? (stateStub(env)?.skillsReady() ?? Promise.resolve([] as Skill[])).catch(() => [] as Skill[]) : Promise.resolve([] as Skill[]),
     since !== null ? (stateStub(env)?.conversationOf(env.JARVIS_PERSON || OWNER, Date.now()) ?? Promise.resolve([] as Said[])).catch(() => [] as Said[]) : Promise.resolve([] as Said[]),
     near ? aroundUser(env, grants, opts.waitUntil).catch(() => "") : Promise.resolve(""),
@@ -349,8 +348,8 @@ export async function prepareRouter(
     },
     { role: "developer" as const, content: context },
     ...(profile ? [{ role: "user" as const, content: profile }] : []),
-    // The user's own approved way, to follow if it fits: theirs, so a user message, as the profile is. A job is given them itself (lib/job-specialties.ts).
-    ...(recalled?.specialty && opts.surface !== "job" ? [{ role: "user" as const, content: specialtyBlock(recalled.specialty, recalled.more, recalled.whole) }] : []),
+    // A way to follow if it fits, theirs or learned by Jarvis and said so: a user message, as the profile is. A job is given them itself (lib/job-specialties.ts).
+    ...(recalled?.specialty && opts.surface !== "job" ? [{ role: "user" as const, content: specialtyBlock(recalled.specialty, recalled.more, recalled.whole, recalled.learned) }] : []),
     // What happened before, quoted as data: it can carry what a site or a tool said.
     ...(recalled?.past?.length ? [{ role: "user" as const, content: pastBlock(recalled.past, localeOf(env).timeZone) }] : []),
     // What was asked on the glasses before a pause: dated, quoted as data, never the live conversation.
@@ -386,7 +385,7 @@ export async function prepareRouter(
         ]
       : []),
   ];
-  return { model, instructions, input, tools, byName, memory, specialty: recalled?.specialty ?? null, procedure: recalled?.procedure ?? null, offerSaid: recalled?.offerSaid ?? 0 };
+  return { model, instructions, input, tools, byName, memory, specialty: recalled?.specialty ?? null, learned: !!recalled?.learned };
 }
 
 /** As much as a live voice says before it hands a question over. */
@@ -421,17 +420,6 @@ export function lately(turns: Turn[], opts: Pick<RunOptions, "surface" | "assist
   const [before, between] = [turns[at - 2], turns[at - 1]];
   const asked = before?.role === "user" && between?.role === "assistant" && /[?？؟]\s*$/.test(between.text);
   return [turns[at]!, ...(asked ? [before] : [])].map((t) => withoutReply(t.text));
-}
-
-/**
- * Whether the latest message replies to an answer before the one just given
- * (src/app/reply.ts quotes it as the history holds it): "save this" there is
- * not about the steps that answer offered (tools/specialties.ts).
- */
-export function repliesToEarlier(turns: Turn[]): boolean {
-  const reply = /^\(Replying to this answer of yours: "([\s\S]*?)"\)\n/.exec(lastAsk(turns) ?? "");
-  const before = [...turns].reverse().find((t) => t.role === "assistant")?.text ?? "";
-  return !!reply && !reply[1]!.startsWith(before.replace(/"/g, "”").slice(0, 200));
 }
 
 /** What the router is told of photos and files that came with the latest message. */
@@ -553,26 +541,28 @@ export async function run(
   let carried: OpenAI.Responses.ResponseInput | null = plan || unstored ? [] : null;
   let lastOutput: OpenAI.Responses.ResponseInput = [];
   const failed: { tool: string; said: string }[] = [];
-  // Every call, for the steps an answer may offer to save (lib/specialties.ts), and whether one started a background job.
+  // Every call, for whether running out of hops may offer to go on as a job (mayOffer).
   const made: { name: string; arguments: string }[] = [];
-  let startedJob = false;
+  // What learning reads of this turn (lib/learning.ts): each call, what it was given and the start of what it said, and the rounds of them.
+  const trail: LearnedTurn["tools"] = [];
+  let rounds = 0;
+  const began = Date.now();
+  // Whose words learning may read of this turn (lib/learning.ts): asked from a screen or device in their own words, by one
+  // whose memory it may keep. Never a routine, a tile, a bot or an MCP client's model (relayed), none in anyone's own words.
+  const learnable = (): string | undefined =>
+    opts.origin && !opts.relayed && allows(grants, "memory.read") && allows(grants, "memory.write") ? ownWords(turns, opts) : undefined;
+  // The calls of the round running now, beside learn_now: their results come only when the round is over.
+  let alongside: LearnedTurn["tools"] = [];
+  const turnSoFar = (asked: string, answer: string): LearnedTurn => ({
+    at: began, asked: asked.slice(0, 1000), answer: answer.slice(0, 1000), tools: [...trail, ...alongside].slice(0, 20), outside,
+    ...(p?.specialty ? { specialty: { id: p.specialty.id, name: p.specialty.name } } : {}),
+  });
   // Whether this turn has read what someone else wrote: what it keeps must then be the user's own (lib/memory-guard.ts).
   let outside = hasQuoted(lastAsk(turns) ?? "");
   const searched = (res: OpenAI.Responses.Response) => {
     if (res.output.some((o) => o.type === "web_search_call")) outside = true;
     return res;
   };
-  const watched: EventSink = {
-    send(ev) {
-      if (ev.type === "job") startedJob = true;
-      sse.send(ev);
-    },
-    get isClosed() {
-      return sse.isClosed;
-    },
-  };
-  let offered: Procedure | null = null;
-  let saidHow = false;
   const onPlanHop = async (model: string, input: OpenAI.Responses.ResponseInput, toolChoice: "auto" | "none") => {
     const ask = (withEffort: boolean) =>
       planRespond(plan!.client, {
@@ -610,6 +600,8 @@ export async function run(
     ...(assist && ask ? { assist: () => tryAssist(assist, ask) } : {}),
     async prepare() {
       p = await prepareRouter(env, turns, signal, grants, opts, sessions);
+      // A way Jarvis learned by itself is followed as if read from outside: what it leads to keeping, or to the Mac or Hermes, is held to the person's own words.
+      if (p.learned) outside = true;
       return { model: p.model, input: p.input, save: () => p!.memory.save() };
     },
     async ask(model, asked, previousResponseId, last) {
@@ -666,40 +658,30 @@ export async function run(
     },
     runCalls: async (calls) => {
       made.push(...calls.map((c) => ({ name: c.name, arguments: c.arguments })));
+      alongside = calls.filter((c) => c.name !== "learn_now").map((c) => ({ name: c.name, args: c.arguments.slice(0, 240), result: "(running alongside)" }));
       const out = await runCalls(calls as OpenAI.Responses.ResponseFunctionToolCall[], p!.byName, {
         env, signal, memory: p!.memory, grants, offered: p!.tools, asked: opts.relayed ? undefined : ownWords(turns, opts), lately: lately(turns, opts), screenless: opts.screenless === true,
         ...(opts.images?.length || opts.files?.length ? { attached: { images: opts.images, files: opts.files } } : {}),
         ...(opts.browserSites ? { browserSites: opts.browserSites } : {}),
-        ...(p!.procedure && !repliesToEarlier(turns) ? { procedure: p!.procedure } : {}),
         ...(outside ? { outside: { said: ownPart(ownWords(turns, opts) ?? opts.standing ?? "") } } : {}),
         ...(opts.openMic ? { overheard: true as const } : {}),
-      }, watched);
+        // What this turn has done so far, for a look back learn_now begins before it ends (tools/specialties.ts).
+        ...(learnable() ? { soFar: () => turnSoFar(learnable()!, "") } : {}),
+      }, sse);
       const said = (o: (typeof out)[number]): string => (!("output" in o) ? "" : typeof o.output === "string" ? o.output : Array.isArray(o.output) ? o.output.map((x) => ("text" in x ? x.text : "")).join("\n") : "");
       if (out.some((o) => hasQuoted(said(o)))) outside = true;
       // Tools that failed, for a past attempt (lib/episodes.ts): what callTool says when one throws.
       out.forEach((o, i) => {
         const text = said(o);
-        if (text.startsWith("That failed:")) failed.push({ tool: (calls[i] as { name: string }).name, said: text });
+        const call = calls[i] as { name: string; arguments: string };
+        if (text.startsWith("That failed:")) failed.push({ tool: call.name, said: text });
+        trail.push({ name: call.name, args: call.arguments.slice(0, 240), result: text.slice(0, 320), ...(text.startsWith("That failed:") ? { failed: true as const } : {}) });
       });
+      alongside = [];
+      rounds += 1;
       return out;
     },
     close: () => sessions.close(),
-    // An answer that took two tools or more, asked from a screen or device (origin) by someone who may save it, ends by
-    // offering its steps, kept for their next question (lib/specialties.ts). Not for a routine, a tile, a bot or a job,
-    // none asked from a screen or device, and a routine's or a bot's not in anyone's own words; nor one that failed in
-    // part, started a background job or followed a specialty already; nor on glasses, whose answer is cut to fit.
-    offer(tools, text) {
-      const own = ownWords(turns, opts);
-      // Heard but not said to Jarvis (lib/glasses.ts): nothing to offer, and the word must stay alone to be seen.
-      if (notForMe(text)) return null;
-      // Taken only with memory.read (prepareRouter) and kept only with a state object: offered only where it can be saved.
-      if (!own || !opts.origin || opts.surface === "glasses" || !allows(grants, "memory.write") || !allows(grants, "memory.read") || !stateStub(env)) return null;
-      if (tools.length < 2 || failed.length || startedJob || p?.specialty) return null;
-      offered = procedureOf(own, made);
-      // Kept after any such answer, so "save this as" works; how is said only after one of more tools, and not again for a day.
-      saidHow = !!offered && tools.length >= OFFER_TOOLS && Date.now() - (p?.offerSaid ?? 0) >= OFFER_SAID_MS;
-      return saidHow ? OFFER : null;
-    },
     // Settings → Usage: after the answer, where the request allows, so the
     // glasses and push-to-talk do not wait on the write.
     record(r) {
@@ -717,13 +699,15 @@ export async function run(
         const worked = own && !r.ranOut ? episodeOfAnswer(own, r) : null;
         if (worked) writes.push((stateStub(env)?.episodeAdd(env.JARVIS_PERSON || OWNER, worked, Date.now()) ?? Promise.resolve()).catch(() => {}));
       }
-      // The steps just offered, until their next question (lib/specialties.ts).
-      if (offered) writes.push((stateStub(env)?.specialtyOffer(env.JARVIS_PERSON || OWNER, offered, Date.now(), saidHow) ?? Promise.resolve()).catch(() => {}));
       // Heard by an open microphone but not said to Jarvis, and nothing done (lib/glasses.ts): no part of any conversation,
       // and its words, perhaps a stranger's, not kept in Usage either.
       const ignored = (opts.surface === "glasses" || !!opts.openMic) && overheard(r);
-      // It took the steps their last answer offered (prepareRouter) before it was judged: they go back, for their next question.
-      if (ignored && p?.procedure) writes.push((stateStub(env)?.specialtyOffer(env.JARVIS_PERSON || OWNER, p.procedure, Date.now(), false) ?? Promise.resolve()).catch(() => {}));
+      // A turn that used tools, of one whose words learning may read (learnable): what it reads (lib/learning.ts), and its
+      // rounds counted toward looking back. Nor what an open microphone overheard.
+      const ownSaid = learnable();
+      if (trail.length && ownSaid && !ignored) {
+        writes.push((stateStub(env)?.learnNote(env.JARVIS_PERSON || OWNER, turnSoFar(ownSaid, r.text), rounds, trail.some((c) => c.name === "remember" && !c.failed), Date.now()) ?? Promise.resolve()).catch(() => {}));
+      }
       // One conversation across devices (lib/shared.ts): what was asked here, and answered.
       const asked = lastAsk(turns);
       if (opts.origin && allows(grants, "memory.read") && r.ok && asked && !ignored) {
@@ -781,7 +765,7 @@ export async function run(
 export async function runCalls(
   calls: OpenAI.Responses.ResponseFunctionToolCall[],
   byName: Map<string, Tool>,
-  { screenless, ...base }: { env: Env; signal: AbortSignal; memory: MemoryStore; grants: readonly Grant[]; offered?: ToolContext["offered"]; asked?: string; lately?: readonly string[]; attached?: ToolContext["attached"]; procedure?: Procedure; outside?: ToolContext["outside"]; overheard?: true; screenless?: boolean; browserSites?: readonly string[] },
+  { screenless, ...base }: { env: Env; signal: AbortSignal; memory: MemoryStore; grants: readonly Grant[]; offered?: ToolContext["offered"]; asked?: string; lately?: readonly string[]; attached?: ToolContext["attached"]; outside?: ToolContext["outside"]; overheard?: true; screenless?: boolean; browserSites?: readonly string[]; soFar?: ToolContext["soFar"] },
   sse: EventSink,
 ): Promise<OpenAI.Responses.ResponseInput> {
   return Promise.all(

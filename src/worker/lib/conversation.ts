@@ -58,6 +58,8 @@ export interface Said {
   page?: { id: string; title: string };
   /** What the job it is the result of proposed (lib/proposals.ts): their cards, drawn under it. Only the server says this. */
   proposals?: string[];
+  /** What Jarvis learned by itself, said quietly (lib/learning.ts): shown, never read back to the model as its words. Only the server says this. */
+  learned?: true;
 }
 
 export const KEEP = 200;
@@ -151,6 +153,16 @@ export function skillExchangeSaid(id: string, skill: { id: string; name: string 
 export function botNoteSaid(alertId: string, skill: { id: string; name: string }, text: string, at: number): Said | null {
   const s = asSaid({ id: `${alertId}_n`, role: "assistant", text }, at);
   return s && { ...s, skill: { id: skill.id, name: skill.name, answered: true } };
+}
+
+/**
+ * What Jarvis learned by itself (lib/learning.ts), as a quiet row in their
+ * Chat: under "Learned", as a note's alert is (so a screen that does not know
+ * it still shows it), never pushed, never read back to the model.
+ */
+export function learnedSaid(text: string, at: number): Said {
+  const id = `l_${at.toString(36)}${crypto.getRandomValues(new Uint32Array(1))[0]!.toString(36)}`;
+  return { id, at, role: "assistant", text: text.slice(0, MAX_TEXT), alert: { source: "note", title: "Learned" }, learned: true };
 }
 
 /** What one message takes of the person's MAX_CHARS: its words, and its links. */
@@ -318,6 +330,17 @@ export class Conversation {
       if (pair && pair.s.role !== r.s.role) picked.set(pair.n, pair.s);
     }
     return [...picked.entries()].sort((a, b) => a[0] - b[0]).map(([, s]) => cut(s));
+  }
+
+  /** What was said since `since`, the newest within what a look back reads, oldest first (lib/learning.ts). The whole year's, Clear chat or not. */
+  async since(person: string, since: number, now: number): Promise<Said[]> {
+    await this.ready(person, now);
+    return this.rows.recent(person, since + 1, 200).map((r) => r.s);
+  }
+
+  /** How many messages of their own they have said since `since`: what counts toward learning's next look (lib/learning.ts). */
+  ownSince(person: string, since: number): number {
+    return this.rows.count(person, "user", since);
   }
 
   /** Chat's search (lib/search.ts): the year's messages with most of the words, each with how many of them it holds. */

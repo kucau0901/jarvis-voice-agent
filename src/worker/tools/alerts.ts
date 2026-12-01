@@ -8,7 +8,7 @@ import { OWNER } from "../lib/context.ts";
  * in Chat: their own choice, as in Family → You (hub.ts prefs alertTalk).
  *
  * Alerts carry other people's words (mail, pages, the house), so changing it
- * takes the user's own latest message asking about it, as specialty_save does
+ * takes the user's own latest message asking about it, as learn_now does
  * (tools/specialties.ts): a routine has none (lib/router.ts ownWords), and a
  * mail read aloud cannot switch it. Jobs are never offered it (lib/jobs.ts
  * READ_TOOLS). Only a person signed in has the choice; a device or the owner

@@ -167,11 +167,16 @@ live. What its earlier jobs found never goes.
 A specialty is how you like something done, kept to be done the same way again. They
 are in **Memory → Specialties**, and they come four ways:
 
-- After an answer of several steps, say "save this as my Monday report".
-- When you put a job right as it worked, or one like it had failed before, its
-  result offers to keep that: **Save**, **Change it first** or **Not now**. Or press
-  **Keep for next time** on a finished job, or say "learn this". What is kept is what
-  you told it and how it was run, never what it read.
+- Jarvis learns them by itself, with nothing to approve: now and then it looks back
+  over what was said and done, a job when it ends (a long one, one you put right,
+  one that used a specialty, or one like a job that failed), and keeps how to do it
+  for you next time, or makes one it was given better. Say "learn this" and it
+  looks back at once. Each says **learned by Jarvis**, Chat shows a quiet
+  **Learned** row, and **Earlier** puts back what it changed. One you change by hand
+  is yours from then on, and Jarvis leaves it be. It does the same for facts about
+  you, in Memory.
+- Press **Keep for next time** on a finished job: what you told it and how it was
+  run, never what it read, in a form to change before you keep it.
 - **New** writes one in a form: when to use it, its steps, longer notes, and, for
   whoever may use the workshop, small files.
 - **Import a file…** (an admin) takes a skill made for another agent, a `SKILL.md` or
