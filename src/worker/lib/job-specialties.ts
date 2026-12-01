@@ -5,6 +5,7 @@ import { personOfWho } from "./context.ts";
 import { tokenise } from "./memory.ts";
 import { fenced } from "./quote.ts";
 import { SpecialtyMore, type Way, type More } from "./specialty-more.ts";
+import { Curator } from "./curator.ts";
 import type { Specialty } from "./specialties.ts";
 import { slugOf, textIn } from "./skill-md.ts";
 import { WorkshopError, workshopBring, type WorkshopConfig } from "./workshop.ts";
@@ -51,12 +52,15 @@ const fileSaid = (more: More, name: string, text: string) =>
 
 export class JobSpecialties {
   private more: SpecialtyMore;
+  /** Read is used: not one to put away (lib/curator.ts). */
+  private curator: Curator;
   private person: string;
   private job: Pick<Job, "id" | "title" | "task" | "engine" | "reach" | "using">;
   /** Whether it may look through them: on its person's own things, whose memory it may read. */
   private any: boolean;
   constructor(storage: Storage, job: Pick<Job, "id" | "title" | "task" | "engine" | "reach" | "using" | "createdBy">, mayRead: boolean) {
     this.more = new SpecialtyMore(storage);
+    this.curator = new Curator(storage);
     this.person = personOfWho(job.createdBy);
     this.job = job;
     this.any = mayRead && reachOf(job) === "private";
@@ -131,6 +135,7 @@ export class JobSpecialties {
         const s = (await this.list()).find((x) => x.name.toLowerCase() === want);
         const w = s ? await this.more.whole(this.person, s.id) : null;
         if (!w) return "There is none of that name to read.";
+        await this.curator.used(this.person, w.specialty.id, Date.now());
         const file = typeof args.file === "string" ? args.file.trim() : "";
         if (!file) return whole(w.specialty, w.more);
         const f = w.more.files.find((x) => x.name === file) ?? w.more.files.find((x) => x.name.toLowerCase() === file.toLowerCase());

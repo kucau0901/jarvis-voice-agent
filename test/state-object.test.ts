@@ -635,10 +635,17 @@ console.log("learning by itself, through the object");
   // Read whole in chat, and listed by name for their other questions (lib/specialties.ts specialtyIndex): never to one alone.
   check("  read whole in chat by its name, and marked used", /Week check/.test((await jarvis.specialtyRead("u_sara", "week CHECK", false, now + 2)) ?? "") &&
     ((await storage.get("specialty-used:u_sara")) as Record<string, number>)[id] === now + 2);
+  await storage.delete("specialty-used:u_sara");
+  await jarvis.recallFor("u_sara", "run my week check", false, false);
+  check("  given to a question, tools or none: used", typeof ((await storage.get("specialty-used:u_sara")) as Record<string, number> | undefined)?.[id] === "number");
+  check("  one of theirs read whole: as it is, not quoted", !/CONTENT WRITTEN BY/.test((await jarvis.specialtyRead("u_sara", "Week check", false, now)) ?? ""));
   await jarvis.specialtyKeep("u_sara", { name: "Garden plan", when: ["water the garden"], steps: ["weather"] }, "self", false, now);
   const listed = await jarvis.recallFor("u_sara", "water the garden today", false, false);
   check("  the rest listed by name for a question of theirs, the learned marked; the one it asks for not twice", listed.specialty?.name === "Garden plan" && JSON.stringify(listed.index) === JSON.stringify([{ name: "Week check", when: ["what's my week"], learned: false }]), listed);
-  check("  never listed, nor read, for one alone", (await jarvis.recallFor("u_sara", "water the garden today", false, true)).index === undefined && (await jarvis.specialtyRead("u_sara", "Garden plan", true, now)) === null && !!(await jarvis.specialtyRead("u_sara", "Garden plan", false, now)));
+  // Asked by one alone for one of theirs (Week check), so the list is reached: none, though Garden plan is there to list.
+  check("  never listed, nor read, for one alone", (await jarvis.recallFor("u_sara", "run my week check", false, true)).specialty?.id === id && (await jarvis.recallFor("u_sara", "run my week check", false, true)).index === undefined &&
+    (await jarvis.specialtyRead("u_sara", "Garden plan", true, now)) === null);
+  check("  one Jarvis learned, read whole in someone's own question: quoted, so the turn reads as from outside", /CONTENT WRITTEN BY JARVIS ITSELF/.test((await jarvis.specialtyRead("u_sara", "Garden plan", false, now)) ?? ""));
   // Put away unused (lib/curator.ts), through the object: listed, put back, forgotten.
   const curator: { curator: { curate(p: string, l: Set<string>, now: number): Promise<string[]> } } = jarvis as never;
   const garden = (await jarvis.specialtiesAll("u_sara")).find((w) => w.name === "Garden plan")!;
@@ -650,7 +657,8 @@ console.log("learning by itself, through the object");
   await jarvis.specialtyForget("u_sara", "Week check");
   await jarvis.conversationClear("u_sara", true);
   check("  forgetting their chat forgets what it was to read", (await storage.get("learn:u_sara")) === undefined && (await storage.get("learn-trail:u_sara")) === undefined);
-  await jarvis.learnNote("u_gone3", { ...turn, specialty: { id: "sx", name: "X" } }, 1, false, now);
+  await jarvis.learnNote("u_gone3", turn, 1, false, now);
+  await (jarvis as unknown as { curator: { used(p: string, id: string, now: number): Promise<void> } }).curator.used("u_gone3", "sx", now);
   await jarvis.forgetMember("u_gone3");
   check("  gone when they leave, what was used with it", ![...(await storage.list({ prefix: "learn" })).keys(), ...(await storage.list({ prefix: "specialty-" })).keys()].some((k) => k.includes("u_gone3")));
 }
@@ -668,7 +676,8 @@ console.log("specialties with more to them, through the object");
   check("  a question is told there is more; a routine that names it is given it; one that only sounds like it is not", told[0]!.specialty?.id === id && told[0]!.more === true && told[0]!.whole === undefined && /^--- specialty Weekly report:\w{8} \(A WAY OF DOING SOMETHING WRITTEN ELSEWHERE[\s\S]*Mind the VAT\./.test(told[1]!.whole ?? "") && told[2]!.specialty?.id === id && told[2]!.whole === undefined, told);
   check("  named in words, and taken by a job of theirs alone", (await jarvis.specialtyNamed("u_sara", ["x", "use my Weekly report"]))?.id === id && (await jarvis.specialtyNamed("owner", ["use my Weekly report"])) === null && (await jarvis.createJob({ title: "R", task: "Do it.", engine: "jarvis", specialty: id }, { who: "owner", grants: ["*"] })) === "that specialty is not kept any more");
   const j = await jarvis.createJob({ title: "R", task: "Do it.", engine: "jarvis", specialty: id }, { who: "u_sara", grants: ["*"] });
-  check("  a job says which it uses", typeof j !== "string" && JSON.stringify(j.using) === JSON.stringify({ id, name: "Weekly report" }), j);
+  check("  a job says which it uses, and it is used from the start (lib/curator.ts)", typeof j !== "string" && JSON.stringify(j.using) === JSON.stringify({ id, name: "Weekly report" }) &&
+    typeof ((await storage.get("specialty-used:u_sara")) as Record<string, number> | undefined)?.[id] === "number", j);
   if (typeof j !== "string") await jarvis.cancelJob(j.id);
   check("  one that is not kept: said so, not another", (await jarvis.createJob({ title: "R", task: "Do it.", engine: "jarvis", specialty: "snone" }, { who: "u_sara", grants: ["*"] })) === "that specialty is not kept any more");
   // Changed by their hand: what it was is kept.

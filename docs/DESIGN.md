@@ -657,7 +657,8 @@ own is also given the names of their other ways and what each is for, about
 whole with `specialty_read` when it fits: a question that matched no words
 still finds the way that fits it. The names go as data between marks (one may
 be another agent's words), and never to a routine, a tile or a bot, nor a way
-Jarvis learned to one of those by `specialty_read`. Until 1 December 2026 a specialty
+Jarvis learned to one of those by `specialty_read`; read whole, one Jarvis
+learned comes quoted, so the turn reads as from outside, as when it is given. Until 1 December 2026 a specialty
 was only ever the user's: an answer of two tools or more offered its steps,
 and "save this as my Monday report" in the next message kept them
 (`specialty_save`), so a page, a mail or a tool's output could never make one.
@@ -751,15 +752,17 @@ by when each was last followed (a question given it, one read with
 `specialty_read`, a job that used it); its record moves to the person's
 Archived list in Memory → Specialties, matched and listed nowhere, and its
 notes and files stay where they are, so Put back returns it whole. One its
-person wrote, imported or changed by hand is never put away. Chat says what
-was put away, as it says what was learned.
+person wrote, imported or changed by hand is never put away, and no more than
+a hundred are: past that, the rest stay where they are. Chat says what was put
+away, as it says what was learned.
 
 **What is known of them.** For what the profile does not settle ("would she
 rather drive or take the train?"), `about_user` asks one model call over the
 person's own memory, their facts and what Jarvis learned of them (marked so),
 and what the question's words find in their year of chat: Honcho's question
 about a user, answered natively, with no service besides OpenAI. About the
-person asking only, from their own book, never the family's; what it reads
+person asking only, from their own book, never the family's, and never for a
+bot, which is kept from their Chat as `look_back` is; what it reads
 can hold an alert's or a mail's words, so it goes to the model as data and
 its answer comes back quoted. One call each time it is used, counted in Usage
 as learning's are.

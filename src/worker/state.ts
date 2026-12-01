@@ -32,6 +32,7 @@ import { Images, type StoredImage } from "./lib/images.ts";
 import { MAX_SPECIALTIES, nameOf, Specialties, type Specialty } from "./lib/specialties.ts";
 import { SpecialtyMore, type MoreInput, type Source } from "./lib/specialty-more.ts";
 import { Curator } from "./lib/curator.ts";
+import { asQuotedData } from "./lib/quote.ts";
 import { TrueNow } from "./lib/true-now.ts";
 import { Projects } from "./lib/projects.ts";
 import { ASKED_MS, FAILED_MS, learned, scriptsOf, type Learned } from "./lib/learn.ts";
@@ -1165,7 +1166,9 @@ export class JarvisState extends DurableObject<Env> {
     const w = s ? await this.ways.whole(person, s.id) : null;
     if (!w || (alone && w.more.source === "self")) return null;
     await this.curator.used(person, w.specialty.id, now);
-    return wholeWay(w.specialty, w.more);
+    // One Jarvis learned, quoted: the turn that reads it is then read as from outside (lib/router.ts hasQuoted), so the gates
+    // for remember, the Mac and Hermes hold, as they do when it is given to a question.
+    return w.more.source === "self" ? asQuotedData("a way Jarvis learned", wholeWay(w.specialty, w.more), "JARVIS ITSELF, FROM EARLIER WORK THE USER HAS NOT APPROVED") : wholeWay(w.specialty, w.more);
   }
 
   specialtyFile(person: string, id: string, n: number) {
@@ -1212,7 +1215,6 @@ export class JarvisState extends DurableObject<Env> {
     if (!j || j.engine !== "jarvis" || !allows(j.grants, "memory.write")) return;
     const person = personOfWho(j.createdBy);
     const now = Date.now();
-    if (j.using) await this.curator.used(person, j.using.id, now);
     const read = this.jobRead(j);
     // A routine's job runs the same each time, with nobody there: looked back on only when its person put it right.
     if (j.routine && !read.told.length) return;
@@ -1223,8 +1225,6 @@ export class JarvisState extends DurableObject<Env> {
 
   /** A turn of theirs that used tools (lib/router.ts record): kept to be read, and a look back begun once enough rounds have gone by. */
   async learnNote(person: string, turn: LearnedTurn, rounds: number, remembered: boolean, now: number) {
-    // The way it was given was followed: not one to put away (lib/curator.ts).
-    if (turn.specialty) await this.curator.used(person, turn.specialty.id, now);
     if ((await this.learning.note(person, turn, rounds, remembered, now)) && (await this.mayLearn(person, now))) await this.learnLater(person, {});
   }
 
@@ -1571,6 +1571,8 @@ export class JarvisState extends DurableObject<Env> {
     const more = of ? (await this.ways.whole(person, of.id))?.more : undefined;
     const learned = more?.source === "self";
     if (of && learned && alone) return { specialty: null, past };
+    // Given to a question: used, not one to put away (lib/curator.ts).
+    if (of) await this.curator.used(person, of.id, now);
     // The names of the rest, for a question of their own (lib/specialties.ts specialtyIndex): those like it first, then the newest.
     const words = new Set(tokenise(ask));
     const index = alone
@@ -1801,6 +1803,7 @@ export class JarvisState extends DurableObject<Env> {
     if (typeof input.specialty === "string" && input.specialty && !using) return "that specialty is not kept any more";
     const project = typeof input.project === "string" && input.project ? await this.projects.get(personOfWho(by.who), input.project) : null;
     if (typeof input.project === "string" && input.project && !project) return "that project is not kept any more";
+    if (using) await this.curator.used(personOfWho(by.who), using.id, Date.now());
     const j = await this.jobs.create(input, { ...by, using, project });
     await this.rearm();
     return j;

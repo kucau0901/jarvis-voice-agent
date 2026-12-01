@@ -575,7 +575,7 @@ console.log("its own address");
   check("  what it may reach now: never skills, whoever made it", !botGrants([...BOT_REACH], ["*"]).includes("skills") && !botGrants(["*", "skills"] as never, ["*"]).length);
   check("  and no further than they may now", JSON.stringify(botGrants(["ask", "home", "mail"], ["ask", "mail", "memory.read"])) === '["ask","mail"]');
   check("  what it is never offered: Chat, jobs, the glasses, and MCP servers added as skills",
-    ["look_back", "start_job", "job_results", "open_on_glasses", "skill-weather__forecast"].every((name) => botHides({ name })) && !botHides({ name: "home-assistant__ha_search" }) && !botHides({ name: "recall" }));
+    ["look_back", "about_user", "start_job", "job_results", "open_on_glasses", "skill-weather__forecast"].every((name) => botHides({ name })) && !botHides({ name: "home-assistant__ha_search" }) && !botHides({ name: "recall" }));
 }
 
 console.log("a bot asking: what the router is told and offered");

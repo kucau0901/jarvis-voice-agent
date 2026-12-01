@@ -54,7 +54,10 @@ export const aboutUser: Tool = {
     const now = Date.now();
     const found = state ? await state.conversationSearch(person, question, FOUND, now).catch(() => []) : [];
     const day = (at: number) => new Date(at).toISOString().slice(0, 10);
-    const said = found.map(({ s }) => `[${day(s.at)}] ${s.role === "user" ? "User" : "Jarvis"}: ${wellFormed(s.text.slice(0, LINE))}`);
+    // Whose words each is: an alert's, a routine's, a job's or a bot's are theirs, never Jarvis's.
+    const who = (s: (typeof found)[number]["s"]) =>
+      s.role === "user" ? "User" : s.routine ? `Routine "${s.routine.name}"` : s.job ? `Job "${s.job.name}"` : s.skill ? `Bot ${s.skill.name}` : s.alert ? `Alert "${s.alert.title}"` : "Jarvis";
+    const said = found.map(({ s }) => `[${day(s.at)}] ${who(s)}: ${wellFormed(s.text.slice(0, LINE))}`);
     if (!facts.length && !said.length) return "Nothing is kept about the user that bears on that.";
     const input = [
       `THE QUESTION ABOUT THE USER: ${question}`,

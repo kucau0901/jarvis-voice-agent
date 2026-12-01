@@ -19,6 +19,8 @@ import { nameOf, Specialties, type Specialty } from "./specialties.ts";
 
 /** Unused this long, one Jarvis learned is put away (Hermes archives at 30 days). */
 export const UNUSED_MS = 30 * 86_400_000;
+/** At most this many put away: past it, the rest stay where they are, for their person to forget. */
+export const ARCHIVE_MAX = 100;
 
 const usedKey = (person: string) => `specialty-used:${person}`;
 const archiveKey = (person: string) => `specialty-archive:${person}`;
@@ -56,10 +58,14 @@ export class Curator {
    */
   async curate(person: string, learned: ReadonlySet<string>, now: number): Promise<string[]> {
     const used = await this.lastUsed(person);
-    const away = (await this.records.of(person)).filter((s) => learned.has(s.id) && now - Math.max(s.updatedAt, used[s.id] ?? 0) >= UNUSED_MS);
+    const had = await this.archived(person);
+    const away = (await this.records.of(person))
+      .filter((s) => learned.has(s.id) && now - Math.max(s.updatedAt, used[s.id] ?? 0) >= UNUSED_MS)
+      .slice(0, Math.max(0, ARCHIVE_MAX - had.length));
     if (!away.length) return [];
+    // Into the archive first, then out of the records: cut short between, one is in both, never in neither.
+    await this.storage.put(archiveKey(person), [...had, ...away.map((s) => ({ ...s, archivedAt: now }))]);
     for (const s of away) await this.records.forget(person, s.id);
-    await this.storage.put(archiveKey(person), [...(await this.archived(person)), ...away.map((s) => ({ ...s, archivedAt: now }))]);
     return away.map((s) => s.name);
   }
 

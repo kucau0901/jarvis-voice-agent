@@ -3,7 +3,7 @@
 // again by name or by what asking sounds like.
 import { INDEX_MAX, MAX_SPECIALTIES, Specialties, specialtyBlock, specialtyIndex, type Specialty } from "../src/worker/lib/specialties.ts";
 import { learnNow, specialtyForget, specialtyRead } from "../src/worker/tools/specialties.ts";
-import { Curator, UNUSED_MS } from "../src/worker/lib/curator.ts";
+import { ARCHIVE_MAX, Curator, UNUSED_MS } from "../src/worker/lib/curator.ts";
 import { requiredScope } from "../src/worker/lib/scopes.ts";
 import { ownWords } from "../src/worker/lib/router.ts";
 
@@ -101,6 +101,10 @@ console.log("\nput away when nobody uses them (lib/curator.ts)");
   check("nothing put away to put back: said so", /not put away/.test(String(await c.putBack("u_sara", "snope", now))));
   await c.curate("u_sara", learned, now + 5 + UNUSED_MS);
   check("forgotten from there by its name, and only that", (await c.drop("u_sara", "followed learned")) === followed.id && (await c.drop("u_sara", "followed learned")) === null);
+  // At most ARCHIVE_MAX put away: past it, the rest stay where they are.
+  st._m.set("specialty-archive:u_full", Array.from({ length: ARCHIVE_MAX }, (_, i) => ({ id: `sa${i}`, name: `Old ${i}`, when: [], steps: ["x"], keys: [], createdAt: T, updatedAt: T, archivedAt: T })));
+  const late = (await s.keep("u_full", { name: "Late one", when: [], steps: ["Do it"] }, T)) as Specialty;
+  check(`at most ${ARCHIVE_MAX} put away: one more stays where it is`, (await c.curate("u_full", new Set([late.id]), T + UNUSED_MS + 1)).length === 0 && (await s.of("u_full")).length === 1);
   await c.clear("u_sara");
   check("gone when they leave", !st._m.has("specialty-archive:u_sara") && !st._m.has("specialty-used:u_sara"));
 }
