@@ -43,6 +43,7 @@ import type { Alert, Delivery, LiveResult, PushTarget } from "./alerts.ts";
 import type { LiveClient } from "./live.ts";
 import type { ComputerRequest, ComputerResult, ProcessRequest } from "./computer.ts";
 import type { MacCommand, MacCommandEnd } from "./mac-commands.ts";
+import type { MacPin, PinInput, PinPatch } from "./mac-pins.ts";
 import type { Routine, RoutineInput, RunEntry } from "./routines.ts";
 import type { Job, MacReport } from "./jobs.ts";
 import type { MacWait } from "./mac-build.ts";
@@ -579,6 +580,13 @@ interface RoutineApi {
   runRoutine(id: string): Promise<Routine | string>;
   routineRuns(id: string): Promise<RunEntry[]>;
   fireEvent(event: string, data?: string, only?: string): Promise<string[]>;
+  /** A person's pinned Mac commands (lib/mac-pins.ts): listed, kept, changed (never their text or Mac), removed. */
+  macPinsOf(person: string): Promise<MacPin[]>;
+  macPinAdd(person: string, input: PinInput, by: string, now: number): Promise<MacPin | string>;
+  macPinChange(person: string, id: string, patch: PinPatch): Promise<MacPin | string>;
+  macPinRemove(person: string, id: string): Promise<boolean>;
+  /** A command put to its person as a card to pin, kept only by their tap (mac_pin_keep): the proposal, or why not. */
+  macPinPropose(input: ProposalInput, now: number): Promise<Proposal | string>;
 }
 
 /** Background jobs, which the object runs from the same alarm (lib/jobs.ts). */

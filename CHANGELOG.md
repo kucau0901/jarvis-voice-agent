@@ -19,6 +19,20 @@ of every release, and in the [README](README.md#updating).
 
 ### Added
 
+- **Say "pin that command for my routines"** and Jarvis puts the exact command to you as a
+  card showing all of it. Only your tap on a signed-in screen keeps it, never a spoken yes or
+  a device. A pin kept this way is never run by a routine until you mark it so by hand in
+  Routines → Mac commands.
+- **Pinned Mac commands.** Routines → Mac commands keeps an exact command for one of your
+  Macs, shown whole, to run later at times you set. You mark it as only reading or as
+  changing things, and choose whether routines may run it. Only you, signed in with the
+  `computer` scope, can pin one; a device never can. A pinned command's text never changes
+  once kept, and text with hidden or direction-changing characters is refused. A routine
+  can now "Run a pinned Mac command". In Memory → Specialties, a skill you wrote or imported
+  offers its command lines to pin, from its **Commands…** button.
+- **Routines can run a pinned Mac command** once, daily or on a cron schedule, with no model
+  involved. Jarvis sends exactly the pinned text to that Mac and tells you only when it
+  fails, unless you ask to hear every time.
 - **Long commands on your Mac run in the background.** Ask Jarvis to run something long on
   your Mac (an update, a backup, a big copy) and it starts it there and comes back at once;
   you are told when it ends, even with every screen closed. Ask to see how it is going, list
@@ -122,6 +136,11 @@ of every release, and in the [README](README.md#updating).
   message box now also shows what it holds.
 
 ### Security
+
+- A routine that runs a pinned Mac command is made, switched on and run now only by its
+  person, signed in with the `computer` scope, never by a device token or Home Assistant.
+  It never runs on an event, a watch or a page, and at most once per the pin's minimum gap.
+  What the command printed is shown as quoted data, never in Jarvis's own words.
 
 - **A Claude Code build is started only by your tap, and is fenced on the Mac.** Its card
   shows all that goes to the Mac, and cannot be approved in words. On the Mac it runs in

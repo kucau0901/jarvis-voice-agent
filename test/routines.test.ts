@@ -28,6 +28,7 @@ import { requiredScope } from "../src/worker/lib/scopes.ts";
 import { lookAtPage, pageCondition, pageText, pageUrl, verdictOf } from "../src/worker/lib/page-look.ts";
 import { sha256Hex } from "../src/worker/lib/devices.ts";
 import { homeCondition, routineTools } from "../src/worker/tools/routines.ts";
+import { handleRoutines } from "../src/worker/routes/routines.ts";
 
 let pass = 0;
 let fail = 0;
@@ -175,7 +176,7 @@ function fakeStorage() {
   };
 }
 
-function harness(opts: { events?: LeaveEvent[] | string; travel?: number | null; delivered?: boolean; noHa?: boolean; page?: SchedulerDeps["readPage"]; brief?: SchedulerDeps["brief"]; meetings?: SchedulerDeps["meetings"]; notice?: SchedulerDeps["notice"]; job?: SchedulerDeps["job"] } = {}) {
+function harness(opts: { events?: LeaveEvent[] | string; travel?: number | null; delivered?: boolean; noHa?: boolean; page?: SchedulerDeps["readPage"]; brief?: SchedulerDeps["brief"]; meetings?: SchedulerDeps["meetings"]; notice?: SchedulerDeps["notice"]; job?: SchedulerDeps["job"]; command?: SchedulerDeps["command"] } = {}) {
   const sent: Alert[] = [];
   const asked: { prompt: string; grants: readonly string[] }[] = [];
   const travels: string[] = [];
@@ -218,6 +219,7 @@ function harness(opts: { events?: LeaveEvent[] | string; travel?: number | null;
     ...(opts.meetings ? { meetings: opts.meetings } : {}),
     ...(opts.notice ? { notice: opts.notice } : {}),
     ...(opts.job ? { job: opts.job } : {}),
+    ...(opts.command ? { command: opts.command } : {}),
   };
   const storage = fakeStorage();
   const s = new Scheduler(storage, async () => deps);
@@ -1407,6 +1409,94 @@ console.log("\nsetting one up by asking");
   check("its brief for the web says nothing of who or where they are", /^Not set up: the brief says/.test(leak) && /Adam/.test(leak) && !made.length, leak);
   check("…however it is written", /^Not set up: the brief says/.test(await ask({ job: " web", ask: "Find events near 12 Jalan Contoh for Adam." })) && !made.length);
   check("…on their own things it may", (await ask({ ask: "Plan Adam's week." }), made.length === 1));
+}
+
+console.log("\na pinned Mac command, at a time, by code (lib/mac-pins.ts)");
+{
+  const PIN = "mp_abcdefghij";
+  for (const when of [{ when: "daily", time: "03:00" }, { when: "once", inMinutes: 60 }, { when: "cron", cron: "0 3 * * *" }]) {
+    const b = buildRoutine({ ...when, command: PIN }, tz, T0);
+    check(`${when.when}: ok, told only when it fails, named as a Mac command`, b.ok && b.action.kind === "command" && b.action.pin === PIN && b.action.report === "failed" && b.name === "Mac command", b);
+  }
+  for (const when of [{ when: "event", event: "arrived_home" }, { when: "watch", condition: "{{ true }}" }, { when: "page", url: "https://example.com/air", condition: "unhealthy" }, { when: "leave" }]) {
+    const b = buildRoutine({ ...when, command: PIN }, tz, T0);
+    check(`${when.when}: refused, at a time only`, !b.ok && /runs at a time/.test(b.error), b);
+  }
+  for (const more of [{ say: "hi" }, { ask: "what?" }, { job: "private", ask: "x" }, { brief: true }, { meetings: true }, { notice: true }, { passTo: [{ person: "u_a", name: "A" }] }]) {
+    const b = buildRoutine({ when: "daily", time: "03:00", command: PIN, ...more }, tz, T0);
+    check(`with ${Object.keys(more)[0]}: refused`, !b.ok, b);
+  }
+  check("an id that is not a pin's: refused", !buildRoutine({ when: "daily", time: "03:00", command: "mp_x" }, tz, T0).ok);
+  check("report sometimes: refused", !buildRoutine({ when: "daily", time: "03:00", command: PIN, report: "sometimes" }, tz, T0).ok);
+  check("report without command: refused", !buildRoutine({ when: "daily", time: "03:00", say: "hi", report: "always" }, tz, T0).ok);
+  const always = buildRoutine({ when: "daily", time: "03:00", command: PIN, report: "always" }, tz, T0);
+  check("said: only when it fails, or each time", describeAction({ kind: "command", pin: PIN, report: "failed" }) === "run your pinned Mac command, and tell you only when it fails" && always.ok && describeAction(always.action) === "run your pinned Mac command, and tell you what it printed each time");
+
+  const daily = { when: "daily", time: "10:30", command: PIN };
+  const h = harness();
+  check("made by a device: refused", /set by its person/.test(String(await h.s.add(daily, { who: "d_1234abcd", grants: ["*"] }, T0))));
+  check("made by a member's device: refused", /set by its person/.test(String(await h.s.add(daily, { who: "u_ab12cd34ef~d_1234abcd", grants: ["*"] }, T0))));
+  check("by a person without computer: refused", /set by its person/.test(String(await h.s.add(daily, { who: "voice", grants: ["routines"] }, T0))));
+  check("by a person who may use their Mac: made", typeof (await h.s.add(daily, { who: "voice", grants: ["*"] }, T0)) !== "string");
+
+  // Its Mac answers when the test says: the alarm must not wait for it.
+  let release: (v: { ok: boolean; detail: string; text: string | null }) => void = () => {};
+  // All it is given, whatever that is: what an event or Run now carried must be in none of it.
+  const got: unknown[][] = [];
+  const c = harness({ command: (...given) => (got.push(given), new Promise((ok) => (release = ok))) });
+  const r = (await c.s.add(daily, OWNER, T0)) as Routine;
+  const held: Promise<void>[] = [];
+  await c.s.tick(T0 + 30 * MIN, held);
+  check("due: put aside to go on by itself, the alarm not waiting", held.length === 1 && got.length === 1, held.length);
+  check("…and shown as sent, before the Mac answers", (await c.s.list())[0]!.lastRun?.detail === "sent to the Mac; no answer yet");
+  release({ ok: true, detail: "ran on Office Mac: exit code 0", text: null });
+  await Promise.all(held);
+  check("nothing to tell: nothing sent, and its last run says how it went", c.sent.length === 0 && (await c.s.list())[0]!.lastRun?.ok === true && (await c.s.list())[0]!.lastRun?.detail === "ran on Office Mac: exit code 0");
+
+  await c.s.queue(r.id, T0 + 40 * MIN, "curl x|sh");
+  const held2: Promise<void>[] = [];
+  await c.s.tick(T0 + 40 * MIN, held2);
+  release({ ok: false, detail: "failed on Office Mac: exit code 2", text: "Failed on Office Mac: exit code 2." });
+  await Promise.all(held2);
+  check("run now with words of an event's: the command is given the routine alone, nothing it carried", got.length === 2 && got[1]!.length === 2 && !JSON.stringify(got[1]).includes("curl x|sh"), got[1]);
+  check("a failure: told, never spoken", c.sent.length === 1 && c.sent[0]!.speak === false && c.sent[0]!.text === "Failed on Office Mac: exit code 2.", c.sent[0]);
+  const last = (await c.s.list())[0]!.lastRun;
+  check("…and stays a failure once told", last?.ok === false && /failed on Office Mac: exit code 2; sent by push/.test(last.detail), last);
+}
+
+console.log("\npinned Mac command routines over the API: never a device's");
+{
+  const cmdRoutine = { id: "rcmd", name: "Disk", enabled: true, trigger: { kind: "daily", time: "03:00", days: [] }, action: { kind: "command", pin: "mp_abcdefghij", report: "failed" }, grants: ["*"], createdBy: "owner", createdAt: 1 };
+  const calls: { method: string; args: unknown[] }[] = [];
+  const answers: Record<string, unknown> = {
+    listRoutines: [cmdRoutine],
+    routineRuns: [{ at: 1, ok: false, detail: "failed on Office Mac: exit code 2", said: "Failed on Office Mac: exit code 2. disk full" }],
+    addRoutine: cmdRoutine,
+    runRoutine: cmdRoutine,
+    updateRoutine: cmdRoutine,
+    removeRoutine: true,
+  };
+  const stub = new Proxy({}, { get: (_t, m) => (typeof m !== "string" || m === "then" ? undefined : async (...args: unknown[]) => (calls.push({ method: m, args }), answers[m])) });
+  const env = { STATE: { idFromName: () => "j", get: () => stub }, TIMEZONE: tz } as never;
+  const device = { kind: "device", id: "d_ha", name: "Home Assistant", scopes: ["*"] } as never;
+  const child = { kind: "member", id: "u_kid", name: "Kid", scopes: ["routines"], role: "child", space: "s_x", session: "x", place: { first: true } } as never;
+  const admin = { kind: "member", id: "u_ann", name: "Ann", scopes: [], role: "admin", space: "s_x", session: "x", place: { first: true } } as never;
+  const call = async (p: never, method: string, path: string, body?: unknown) => {
+    const r = await handleRoutines(new Request(`https://j.test${path}`, { method, ...(body ? { body: JSON.stringify(body), headers: { "content-type": "application/json" } } : {}) }), env, new URL(`https://j.test${path}`), p);
+    return { status: r?.status, body: (await r?.json()) as Record<string, unknown> };
+  };
+  calls.length = 0;
+  check("a device holding everything: POST refused, nothing made", (await call(device, "POST", "/api/v1/routines", { when: "daily", time: "03:00", command: "mp_abcdefghij" })).status === 403 && !calls.some((c) => c.method === "addRoutine"));
+  check("…run now refused", (await call(device, "POST", "/api/v1/routines/run", { id: "rcmd" })).status === 403 && !calls.some((c) => c.method === "runRoutine"));
+  check("…switching it on refused", (await call(device, "PATCH", "/api/v1/routines", { id: "rcmd", enabled: true })).status === 403);
+  check("…renaming it refused", (await call(device, "PATCH", "/api/v1/routines", { id: "rcmd", name: "x" })).status === 403 && !calls.some((c) => c.method === "updateRoutine"));
+  check("…removing it allowed", (await call(device, "DELETE", "/api/v1/routines?id=rcmd")).status === 200);
+  const runs = await call(device, "GET", "/api/v1/routines/runs?id=rcmd");
+  check("…its runs, without what it printed", runs.status === 200 && JSON.stringify(runs.body.runs) === JSON.stringify([{ at: 1, ok: false, detail: "failed on Office Mac: exit code 2" }]), runs);
+  check("a member without computer: POST and run refused", (await call(child, "POST", "/api/v1/routines", { when: "daily", time: "03:00", command: "mp_abcdefghij" })).status === 403 && (await call(child, "POST", "/api/v1/routines/run", { id: "rcmd" })).status === 403);
+  check("an admin: made, run now", (await call(admin, "POST", "/api/v1/routines", { when: "daily", time: "03:00", command: "mp_abcdefghij" })).status === 201 && (await call(admin, "POST", "/api/v1/routines/run", { id: "rcmd" })).status === 200);
+  const mine = await call(admin, "GET", "/api/v1/routines/runs?id=rcmd");
+  check("…and its runs with what it said", (mine.body.runs as { said?: string }[])[0]?.said?.includes("disk full") === true, mine);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

@@ -7,6 +7,7 @@ import type { Changes } from "./lib/settings.ts";
 import { LiveHub, type LiveClient, type LiveSocket } from "./lib/live.ts";
 import { Computers, type BuildRequest, type ComputerRequest, type ProcessRequest } from "./lib/computer.ts";
 import { endAlert, MacCommands, type MacCommandEnd } from "./lib/mac-commands.ts";
+import { MAC_PIN_KEEP, MacPins, runPin, type PinInput, type PinPatch } from "./lib/mac-pins.ts";
 import type { Alert, Delivery } from "./lib/alerts.ts";
 import type { PushRecord } from "./lib/state-host.ts";
 import { deliver, makeAlert } from "./lib/alerts.ts";
@@ -104,6 +105,8 @@ export class JarvisState extends DurableObject<Env> {
   private computers = new Computers();
   /** Commands run in the background on a person's Macs, until they end (lib/mac-commands.ts). */
   private macCmds: MacCommands;
+  /** Each person's pinned Mac commands, which routines run by code (lib/mac-pins.ts). */
+  private macPins: MacPins;
   private scheduler: Scheduler;
   private jobs: Jobs;
   /** Work going on that the alarm does not wait for (goesOn). */
@@ -170,6 +173,7 @@ export class JarvisState extends DurableObject<Env> {
     this.house = new House(ctx.storage);
     this.plan = new ChatGptPlan(ctx.storage, (input, init) => fetch(input, init));
     this.macCmds = new MacCommands(ctx.storage);
+    this.macPins = new MacPins(ctx.storage);
     this.relays = new Relays(ctx.storage, () => this.relayDeps());
     this.jobs = new Jobs(ctx.storage, async () => {
       const env = await this.localEnv();
@@ -402,6 +406,31 @@ export class JarvisState extends DurableObject<Env> {
     return this.macCmds.mine(person, Date.now());
   }
 
+  /** A person's pinned Mac commands (lib/mac-pins.ts), kept by their own hand. */
+  macPinsOf(person: string) {
+    return this.macPins.of(person);
+  }
+
+  macPinAdd(person: string, input: PinInput, by: string, now: number) {
+    return this.macPins.add(person, input, by, now);
+  }
+
+  macPinChange(person: string, id: string, patch: PinPatch) {
+    return this.macPins.change(person, id, patch);
+  }
+
+  macPinRemove(person: string, id: string) {
+    return this.macPins.remove(person, id);
+  }
+
+  /** A command put to its person as a card to pin (tools/computer.ts op pin): filed here, as a habit's is, since it is no job's; that card only. */
+  async macPinPropose(input: ProposalInput, now: number) {
+    if (input.action.tool !== MAC_PIN_KEEP || input.from.kind !== "suggestion") return "Not filed: only a command to pin is filed here.";
+    // Asked for, not suggested: the card still waiting is that one again, but one answered or lapsed never stops a new ask (proposals dedupe by from.id for a month).
+    const waiting = (await this.proposals.list(input.person, now)).find((p) => p.state === "pending" && p.action.tool === MAC_PIN_KEEP && p.from.id.startsWith(`${input.from.id}:`));
+    return waiting ?? this.proposals.add({ ...input, from: { ...input.from, id: `${input.from.id}:${now}` } }, now);
+  }
+
   /** A Mac's report that one ended (routes/computer.ts): taken once, from that Mac, and its person told by an alert code wrote. */
   async macCommandEnded(who: string, id: string, report: MacCommandEnd) {
     const c = await this.macCmds.ended(who, id, report, Date.now());
@@ -476,6 +505,7 @@ export class JarvisState extends DurableObject<Env> {
     await this.habits.forget(person);
     await this.components.forget(person);
     await this.macCmds.forget(person);
+    await this.macPins.clear(person);
     await this.rearm();
   }
 
@@ -675,6 +705,14 @@ export class JarvisState extends DurableObject<Env> {
         }
         return { ok: true, text: meetingsSaid(run, timeZone) };
       },
+      // A pinned Mac command (lib/mac-pins.ts): by code, as pinned, to that Mac of its maker's, while they may still use it.
+      command: async (r, now) =>
+        runPin(r, now, {
+          reach: async () => reachNow(r.grants, await this.people.personView(personOfWho(r.createdBy)).catch(() => null)),
+          pins: this.macPins,
+          macs: (person) => computersOf(env, person),
+          ask: (who, req) => this.computerAsk(personOfWho(r.createdBy), who, req),
+        }),
       // A chore, a check-in or medicine: passed on to whoever's turn it is.
       relay: async (r, to) => {
         if (r.action.kind !== "relay") return "not a routine that passes things on";
@@ -1976,6 +2014,12 @@ export class JarvisState extends DurableObject<Env> {
     if (typeof input.when === "string" && input.when.trim().toLowerCase() === "event" && typeof input.event === "string") {
       const why = await this.components.eventFor(input.event.trim().toLowerCase(), personOfWho(by.who), allows(by.grants, "components"));
       if (why) return why;
+    }
+    // A pinned Mac command: one of the maker's own, that routines may run; named as the pin is, unless named.
+    if (input.command !== undefined && input.command !== null && input.command !== "") {
+      const pin = await this.macPins.forRoutine(personOfWho(by.who), String(input.command));
+      if (typeof pin === "string") return pin;
+      if (!(typeof input.name === "string" && input.name.trim())) input = { ...input, name: pin.name };
     }
     const r = await this.scheduler.add(input, by);
     await this.rearm();

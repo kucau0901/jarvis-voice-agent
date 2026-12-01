@@ -5,6 +5,8 @@ import { err, json, readObject } from "../lib/http.ts";
 import { stateStub } from "../lib/state-client.ts";
 import { localeOf } from "../lib/locale.ts";
 import { Collector } from "../lib/collector.ts";
+import { computersOf } from "../lib/devices.ts";
+import { pinProblem } from "../lib/mac-pins.ts";
 import { memoryFor } from "../lib/memory.ts";
 import { carWaypoint, drive } from "../lib/travel.ts";
 import { EVENT_NAME, describeAction, describeTrigger, type Routine } from "../lib/routines.ts";
@@ -52,6 +54,47 @@ export async function handleLookAnswer(req: Request, env: Env, principal: Princi
   return why ? err(404, why) : json({ ok: true });
 }
 
+/**
+ *   GET    /api/hub/macpins          {pins, macs: [{id, name}]}: their pinned Mac commands, and their Macs
+ *   POST   /api/hub/macpins          {mac, name, text, effect: "reads" | "changes", routines?, gapMin?}: one kept
+ *   PATCH  /api/hub/macpins          {id, name?, effect?, routines?, gapMin?}: never its text or Mac
+ *   DELETE /api/hub/macpins?id=      one removed
+ *
+ * A person's own, signed in, holding `computer`; never a device's (the gate refuses devices everything under
+ * /api/hub/, and this refuses them again). Only their own Macs, named by the Mac's own record, never the body.
+ */
+export async function handleMacPins(req: Request, env: Env, principal: Principal): Promise<Response> {
+  if (principal.kind === "device") return err(403, "a command is pinned by its person, signed in, never by a device");
+  if (!allows(grantsOf(principal), "computer")) return err(403, "pinning a command needs the computer scope");
+  const state = stateStub(env);
+  if (!state) return err(503, "pinned commands need the STATE Durable Object");
+  const person = personOf(principal);
+  const url = new URL(req.url);
+  if (req.method === "GET") {
+    const [pins, macs] = await Promise.all([state.macPinsOf(person), computersOf(env, person)]);
+    return json({ pins, macs: macs.map((m) => ({ id: m.id, name: m.name })) });
+  }
+  if (req.method === "DELETE") {
+    return (await state.macPinRemove(person, url.searchParams.get("id") ?? "")) ? json({ ok: true }) : err(404, "no such pinned command");
+  }
+  const b = await readObject(req, MAX_BODY);
+  if (!b) return err(400, "send a JSON object");
+  if (req.method === "POST") {
+    const mac = (await computersOf(env, person)).find((m) => m.id === b.mac);
+    if (!mac) return err(400, "that is not one of your Macs");
+    const text = typeof b.text === "string" ? b.text : "";
+    const why = pinProblem(text);
+    if (why) return err(400, why);
+    const pin = await state.macPinAdd(person, { mac: mac.id, macName: mac.name, name: b.name, text, effect: b.effect, routines: b.routines, gapMin: b.gapMin, from: "hand" }, whoOf(principal), Date.now());
+    return typeof pin === "string" ? err(400, pin) : json({ ok: true, pin }, { status: 201 });
+  }
+  if (req.method === "PATCH") {
+    if ("text" in b || "mac" in b) return err(400, "a pinned command's text and Mac never change: pin a new one");
+    const pin = await state.macPinChange(person, typeof b.id === "string" ? b.id : "", { name: b.name, effect: b.effect, routines: b.routines, gapMin: b.gapMin });
+    return typeof pin === "string" ? err(pin === "no such pinned command" ? 404 : 400, pin) : json({ ok: true, pin });
+  }
+  return err(405, "method not allowed");
+}
 
 const creator = (p: Principal) => ({ who: whoOf(p), grants: grantsOf(p) });
 
@@ -85,22 +128,32 @@ export async function handleRoutines(req: Request, env: Env, url: URL, principal
   const person = personOf(principal);
   const caller = { JARVIS_PERSON: person, ...(principal.kind === "device" ? { JARVIS_DEVICE: whoOf(principal) } : {}) };
   const mine = (r: Routine) => mayWork(r, caller, grantsOf(principal));
-  const theirs = async (id: string) => {
+  const theirs = async (id: string): Promise<Routine | null> => {
     const r = (await state.listRoutines()).find((x) => x.id === id);
-    return !!r && mine(r);
+    return r && mine(r) ? r : null;
   };
+  // A pinned Mac command's routine is made, switched on, changed and run now only by its person, signed in, who may use
+  // their Mac: never a device, which could otherwise run one again and again (lib/mac-pins.ts). Removing one stays open.
+  const cmd = (r: Routine) => r.action.kind === "command";
+  const mayMac = principal.kind !== "device" && allows(grantsOf(principal), "computer");
+  const NOT_MAC = "a pinned Mac command is set and run by its person, signed in, who may use their Mac; never by a device";
 
   if (p === "/api/v1/routines/runs") {
     if (req.method !== "GET") return err(405, "GET only");
     const id = url.searchParams.get("id") ?? "";
-    if (!(await theirs(id))) return err(404, "no such routine");
-    return json({ id, runs: await state.routineRuns(id) });
+    const r = await theirs(id);
+    if (!r) return err(404, "no such routine");
+    const runs = await state.routineRuns(id);
+    // What a command printed is its person's: a device sees how each run went, not what it said.
+    return json({ id, runs: cmd(r) && principal.kind === "device" ? runs.map(({ said: _said, ...rest }) => rest) : runs });
   }
 
   if (p === "/api/v1/routines/run") {
     if (req.method !== "POST") return err(405, "method not allowed");
     const b = await readObject(req, MAX_BODY);
-    if (!(await theirs(typeof b?.id === "string" ? b.id : ""))) return err(404, "no such routine");
+    const found = await theirs(typeof b?.id === "string" ? b.id : "");
+    if (!found) return err(404, "no such routine");
+    if (cmd(found) && !mayMac) return err(403, NOT_MAC);
     const r = await state.runRoutine(typeof b?.id === "string" ? b.id : "");
     return typeof r === "string" ? err(404, r) : json({ ok: true, routine: view(r, tz) });
   }
@@ -119,6 +172,7 @@ export async function handleRoutines(req: Request, env: Env, url: URL, principal
   const b = await readObject(req, MAX_ROUTINE);
   if (!b) return err(400, "body must be a small JSON object");
   if (req.method === "POST") {
+    if (b.command !== undefined && b.command !== null && b.command !== "" && !mayMac) return err(403, NOT_MAC);
     const r = await state.addRoutine(b, creator(principal));
     return typeof r === "string" ? err(400, r) : json({ ok: true, routine: view(r, tz) }, { status: 201 });
   }
@@ -126,7 +180,9 @@ export async function handleRoutines(req: Request, env: Env, url: URL, principal
     const patch: { enabled?: boolean; name?: string } = {};
     if (typeof b.enabled === "boolean") patch.enabled = b.enabled;
     if (typeof b.name === "string") patch.name = b.name;
-    if (!(await theirs(typeof b.id === "string" ? b.id : ""))) return err(404, "no such routine");
+    const found = await theirs(typeof b.id === "string" ? b.id : "");
+    if (!found) return err(404, "no such routine");
+    if (cmd(found) && !mayMac) return err(403, NOT_MAC);
     const r = await state.updateRoutine(typeof b.id === "string" ? b.id : "", patch);
     return typeof r === "string" ? err(r === "no such routine" ? 404 : 400, r) : json({ ok: true, routine: view(r, tz) });
   }

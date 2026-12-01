@@ -2112,6 +2112,10 @@ schedule ("0 8,12 * * *") is one more next time on it, worked out in the
 deployment's zone as a daily one's is. Its minute is one number, so it runs at
 most hourly: an `ask` is a paid answer each time.
 
+**A pinned Mac command** is the one routine that reaches a Mac: exactly what
+its person pinned, run by code at a time they set, with no model ("Pinned
+commands", under "The Mac").
+
 **A log beside the routine.** Routines → Past runs shows a routine's last 20
 runs, with what each said, kept under `runs:<id>` rather than in
 the routine: the routine's stored shape stays as it was, and `lastRun` stays
@@ -2975,8 +2979,10 @@ So the boundary is who may ask and when, and it is drawn in code:
 - **Its own scope, never a default.** `computer` is in no role but an admin's,
   and an admin gives it in Family. Nothing that runs with nobody asking has
   it: not a routine, a habit, a job, an approval, a Home tile's reading, the
-  panel look-up, Telegram, or a bot, however ticked. The one exception, a
-  Claude Code session their tap starts, is below ("Claude Code on the Mac").
+  panel look-up, Telegram, or a bot, however ticked. The exceptions are a
+  Claude Code session their tap starts, below ("Claude Code on the Mac"), and
+  a command its person pinned by hand, run by code at a time they set, with
+  no model (below, "Pinned commands").
 - **Only its person, only their own Mac, only in their own words.** Each Mac is
   a device of its person's, made by the desktop app when they turn on "Let
   Jarvis control this Mac" there (off until then). The tool is used only when
@@ -3195,6 +3201,75 @@ build survives Stop. The time is the person's Claude plan's, bounded only by the
 rounds and by a day's wait for its limit. Kept folders grow, caches included,
 until the person removes them. And an app it made runs only when its person
 opens or installs it: nobody has read its code.
+
+### Pinned commands
+
+The owner wanted his Macs' and his NAS's health checked while nobody asks: the
+disk, the containers, the backups, the updates waiting. A routine that asks a
+model to do it would have the model between what it reads (a container's log,
+a file's name) and the next command, with nobody watching, which is the very
+thing the rules above keep from a Mac. So a routine never asks for a command:
+it runs one its person pinned, exactly, by code (`lib/mac-pins.ts`).
+
+- **No model at run time.** A pin is an exact command for one of its person's
+  Macs. A routine of the `command` kind sends that text, and nothing else, to
+  that Mac at its time: no model reads anything before the Mac gets it, so
+  nothing a page, a mail, an event's words or the command's own output says
+  can choose what runs, or change it. What came with the routine (an event's
+  words, a run now) is never put into the command.
+- **At a time only.** Once, daily or on a cron schedule, so at most hourly:
+  never an event, a watch, a page or the calendar, which devices, Home
+  Assistant, components and other people's words set off. Each pin runs at
+  most once in its gap (60 minutes unless its person chose 15 to 1440), marked
+  before it is sent, so two routines or a run now cannot hammer it.
+- **Its person's own, by hand.** Pins are made only by their person, signed
+  in, holding `computer`, by hand: in Routines → Mac commands, or from a
+  command line of a skill they wrote or brought in (Memory → Specialties,
+  **Commands…**), where code finds the shell lines and they pick the Mac and
+  whether it changes things. Nothing is kept until they save it. Pins are
+  kept in the object under their own key. A command routine is made,
+  switched on, changed and run now only by them too.
+- **Or asked for, and kept by a tap.** "Pin that command for my routines"
+  (the computer tool's `pin`) is gated as running one is: their own words, a
+  turn that read nothing someone else wrote, not overheard, never a device.
+  It runs nothing: code refuses a text that could not be pinned, then files a
+  card showing the whole command and its Mac, and saying when it fetches
+  something and runs it. The card cannot be undone, so only a tap keeps it,
+  on a signed-in screen (`mac_pin_keep`, approved only; never words, a
+  standing permission or a device), and only while the person and whoever
+  taps hold `computer` and the Mac is still theirs. A pin kept this way is
+  kept as changing things, which no routine runs until they allow it by hand. A device, whatever it holds, gets `403` on every one
+  of those, and reads its runs without what it printed; it may still remove
+  one. A routine runs with its person's environment, which says nothing of a
+  device, so code checks again, when it is made and when it runs, that its
+  maker is a person (`isPersonWho`) who may still use their Mac. A routine
+  names only its own person's pins.
+- **The text never changes, and hides nothing.** A pin is one line of
+  printable ASCII, up to 1,000 characters, shown whole and never trimmed:
+  nothing direction-changing, zero-width or look-alike can sit in it. Its text
+  and Mac never change once kept: a different command is a new pin.
+- **What changes things waits for a hand.** Each pin says whether it only
+  reads or changes things. One that changes things is not routines' until its
+  person allows it, by hand, after a confirmation; one that only reads is.
+- **Told by code, quoted, never spoken.** Code reads how it ended (the exit
+  code, or that the Mac was offline, late, busy, stopped or out of time) and
+  writes the alert; by default it says something only when the command fails.
+  What it printed follows, its last 1,000 characters, quoted as someone
+  else's under the fixed label `output`, never the pin's name, which the fence
+  could not then be known by. The alert is not spoken, and a reply to it
+  carries the quote, so a command asked for in that turn is refused.
+
+**What it does not protect against.** The text is pinned, not what it calls: a
+script, an `ssh` to another machine, `~/.zprofile`, `.zshenv` and `PATH` are
+whatever they are at run time. A Mac asleep, with control off or stopped fails
+every pin until it is back, and one busy with something its person asked
+fails that run. A command that meets a macOS permission prompt waits until it
+runs out of time. The wait for the Mac is in memory: a deploy while it waits
+loses the outcome (Routines shows it sent, with no answer yet) while the
+command goes on, and what it started over `ssh` goes on after a time-out too,
+so a check that changes things is not routines' by default. What it printed
+reaches every place its alerts go. And its person may read it and ask, in a
+new message, for what it said: that is theirs to judge.
 
 ## Architecture
 

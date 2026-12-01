@@ -33,6 +33,9 @@ import { pageCondition, pageUrl } from "./page-look.ts";
  *           alert; at a time, never on an event or a watch
  *   notice  a look around (lib/notice.ts): said only when something is
  *           worth the interruption; at a time, one routine each
+ *   command a command its person pinned for one of their Macs
+ *           (lib/mac-pins.ts), sent exactly as pinned, by code, with no
+ *           model; at a time only, and said only when it fails unless asked
  *
  * This file is the pure part — shapes, validation, time zones — so Node tests it.
  */
@@ -74,6 +77,8 @@ export type Action =
   | { kind: "meetings" }
   /** A look around, said only when something is worth the interruption (lib/notice.ts). */
   | { kind: "notice" }
+  /** A pinned Mac command (lib/mac-pins.ts), by its id: run by code at a time, never by a model; told only when it fails, or each time. */
+  | { kind: "command"; pin: string; report: "failed" | "always" }
   /**
    * Passed on to someone in the family (lib/relays.ts), or to several in
    * turn: a chore rota, a daily check-in on a grandparent, a medicine
@@ -161,6 +166,8 @@ const MAX_TEXT = 1000;
 const MAX_TASK = 4000;
 const MAX_NAME = 60;
 export const EVENT_NAME = /^[a-z0-9][a-z0-9_.:-]{0,39}$/;
+/** A pinned Mac command's id (lib/mac-pins.ts): kept here, so that this file never imports that one. */
+export const PIN_ID = /^mp_[0-9a-z]{10}$/;
 const HHMM = /^([01]\d|2[0-3]):([0-5]\d)$/;
 export const LOCAL = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})$/;
 
@@ -387,6 +394,7 @@ export function describeAction(a: Action): string {
   if (a.kind === "brief") return "brief you on your day, with anything waiting for your OK";
   if (a.kind === "meetings") return "put meetings emailed to you in your calendar, and tell you";
   if (a.kind === "notice") return "look at your calendar, mail, car and what waits for your OK, and tell you only what is worth it";
+  if (a.kind === "command") return `run your pinned Mac command, and tell you ${a.report === "always" ? "what it printed each time" : "only when it fails"}`;
   if (a.kind === "say") return `say "${a.text.length > 80 ? a.text.slice(0, 80) + "…" : a.text}"`;
   if (a.kind === "ask") {
     return `ask Jarvis "${a.prompt.length > 80 ? a.prompt.slice(0, 80) + "…" : a.prompt}" and send the answer` +
@@ -463,6 +471,10 @@ export interface RoutineInput {
   escalate?: unknown;
   /** How long they have to answer, in minutes. */
   answerMin?: unknown;
+  /** A pinned Mac command's id (lib/mac-pins.ts), in place of say or ask; at a time only. */
+  command?: unknown;
+  /** command: "failed" (the default), told only when it fails; or "always". */
+  report?: unknown;
 }
 
 const DAY_KEYS: Record<string, number> = { sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6 };
@@ -559,13 +571,25 @@ export function buildRoutine(input: RoutineInput, timeZone: string, now: number)
   }
   // What goes with a job alone is refused without one, never left out of what is set up.
   if (!given(input.job) && (given(input.cap) || input.thorough === true)) return { ok: false, error: "thorough and cap go with job" };
-  if (given(input.job) && (input.brief === true || input.meetings === true || input.notice === true)) return { ok: false, error: "a background job is one thing, a brief, meetings or a look around another: give one of them" };
+  if (given(input.job) && (input.brief === true || input.meetings === true || input.notice === true || given(input.command))) return { ok: false, error: "a background job is one thing, a brief, meetings, a look around or a Mac command another: give one of them" };
+  if (!given(input.command) && given(input.report)) return { ok: false, error: "report goes with command" };
 
   let action: Action;
   const passTo = Array.isArray(input.passTo)
     ? (input.passTo as { person?: unknown; name?: unknown }[]).filter((p) => typeof p?.person === "string" && typeof p?.name === "string")
     : [];
-  if (input.brief === true) {
+  if (given(input.command)) {
+    // At a time its person set: never an event, a watch, a page or the calendar, which others' words and devices set off.
+    if (trigger.kind !== "daily" && trigger.kind !== "cron" && trigger.kind !== "once") return { ok: false, error: "a pinned Mac command runs at a time: make it daily, cron or once" };
+    if (str(input.say) || str(input.ask) || passTo.length || input.brief === true || input.meetings === true || input.notice === true) {
+      return { ok: false, error: "a pinned Mac command runs as it was pinned: leave say, ask, brief, meetings, notice and pass_to out" };
+    }
+    const pin = str(input.command);
+    if (!PIN_ID.test(pin)) return { ok: false, error: "command is a pinned command's id" };
+    const report = given(input.report) ? str(input.report) : "failed";
+    if (report !== "failed" && report !== "always") return { ok: false, error: 'report is "failed" or "always"' };
+    action = { kind: "command", pin, report };
+  } else if (input.brief === true) {
     // At a time: a brief on every event or page change would be a dozen requests each time.
     if (trigger.kind !== "daily" && trigger.kind !== "once") return { ok: false, error: "a brief goes out at a time: make it daily or once" };
     if (str(input.say) || str(input.ask) || passTo.length || input.notice === true) return { ok: false, error: "a brief writes itself: leave say, ask, notice and pass_to out" };
@@ -623,7 +647,7 @@ export function buildRoutine(input: RoutineInput, timeZone: string, now: number)
   }
 
   const fallback =
-    action.kind === "say" ? action.text : action.kind === "ask" ? action.prompt : action.kind === "job" ? action.task : action.kind === "relay" ? action.text : action.kind === "brief" ? "Your brief" : action.kind === "meetings" ? "Meetings from my mail" : action.kind === "notice" ? "Anything worth knowing" : "Time to leave";
+    action.kind === "say" ? action.text : action.kind === "ask" ? action.prompt : action.kind === "job" ? action.task : action.kind === "relay" ? action.text : action.kind === "brief" ? "Your brief" : action.kind === "meetings" ? "Meetings from my mail" : action.kind === "notice" ? "Anything worth knowing" : action.kind === "command" ? "Mac command" : "Time to leave";
   const name = (str(input.name) || fallback).replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, MAX_NAME);
   return { ok: true, trigger, action, name, ...(until !== undefined ? { until } : {}) };
 }

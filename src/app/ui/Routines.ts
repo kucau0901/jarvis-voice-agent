@@ -1,5 +1,6 @@
 import { api } from "../key";
 import { button, el } from "./util";
+import { MacPins, type PinView } from "./MacPins";
 
 /**
  * Routines: things Jarvis does by itself (src/worker/lib/routines.ts). Listed,
@@ -16,7 +17,7 @@ interface RoutineView {
   enabled: boolean;
   trigger: { kind: string; event?: string };
   /** What it does; an ask may wait for something worth telling (notify "if-important"). */
-  action?: { kind: string; notify?: string };
+  action?: { kind: string; notify?: string; pin?: string; report?: string };
   createdBy: string;
   nextAt?: number;
   lastRun?: { at: number; ok: boolean; detail: string };
@@ -33,6 +34,10 @@ export class Routines {
   private list: HTMLElement;
   private key: string;
   private tz = "";
+  /** Mac commands (ui/MacPins.ts): under the list, only for someone with a Mac. */
+  private pins: MacPins;
+  /** Told which pins routines may run: the form offers them then, and only then. */
+  private offerPins: (pins: PinView[]) => void = () => {};
 
   constructor(key: string) {
     this.key = key;
@@ -52,6 +57,7 @@ export class Routines {
     );
     this.list = el("div", "rlist");
     sheet.appendChild(this.list);
+    this.pins = new MacPins(key);
     sheet.appendChild(el("h3", "", "New routine"));
     sheet.appendChild(this.form());
     sheet.appendChild(this.hookHelp());
@@ -90,6 +96,9 @@ export class Routines {
       this.tz = data.timeZone;
       this.el.querySelector<HTMLElement>(".tzline")!.textContent = `Times are in ${this.tz}, from Settings → Where you are.`;
       this.render(data.routines);
+      this.pins.onLoad = (pins) => this.offerPins(pins);
+      if (await this.pins.load()) this.list.after(this.pins.el);
+      else this.pins.el.remove();
     } catch (e) {
       this.list.replaceChildren(el("p", "warn", `Could not load routines: ${message(e)}`));
     }
@@ -165,7 +174,7 @@ export class Routines {
   private async run(r: RoutineView, btn: HTMLButtonElement, row: HTMLElement): Promise<void> {
     btn.disabled = true;
     btn.textContent = "Running…";
-    const status = el("div", "rfacts", r.action?.kind === "job" ? "Starting a job — its result comes when it is done." : r.action?.notify === "if-important" ? "Running — an alert comes only if there is anything to tell." : "Running — it arrives as an alert.");
+    const status = el("div", "rfacts", r.action?.kind === "job" ? "Starting a job — its result comes when it is done." : r.action?.kind === "command" ? (r.action.report === "always" ? "Sent to your Mac — what it printed comes as an alert." : "Sent to your Mac — an alert comes if it fails.") : r.action?.notify === "if-important" ? "Running — an alert comes only if there is anything to tell." : "Running — it arrives as an alert.");
     btn.parentElement!.before(status);
     try {
       const { routine } = (await api(this.key, "POST", "/api/v1/routines/run", { id: r.id })) as { routine: RoutineView & { pending?: { at: number } } };
@@ -252,15 +261,36 @@ export class Routines {
     const lastRow = el("label", "on");
     lastRow.append(last, document.createTextNode(" its last day (leave empty for none)"));
     const tzline = el("p", "note tzline");
+    // A pinned Mac command (ui/MacPins.ts): offered only once there is one routines may run, at a time only.
+    const pinSel = select([]);
+    pinSel.setAttribute("aria-label", "Which pinned command");
+    const report = select([["failed", "Tell me only if it fails"], ["always", "Tell me what it printed every time"]]);
+    this.offerPins = (pins) => {
+      const mine = pins.filter((p) => p.routines);
+      pinSel.replaceChildren(...mine.map((p) => new Option(`${p.name} (${p.macName})`, p.id)));
+      const opt = [...doKind.options].find((o) => o.value === "command");
+      if (mine.length && !opt) doKind.add(new Option("Run a pinned Mac command", "command"));
+      if (!mine.length && opt) opt.remove();
+      if (mine.length && !pinSel.isConnected) doKind.after(pinSel, report);
+      if (!mine.length) {
+        pinSel.remove();
+        report.remove();
+      }
+      sync();
+    };
     const shown: Record<string, HTMLElement[]> = { once: [at], daily: [time, days], cron: [cron], event: [event], leave: [bufferRow] };
     const all = [at, time, days, cron, event, bufferRow];
     const sync = () => {
+      // At a time only (src/worker/lib/routines.ts): never on an event or the calendar.
+      for (const o of kind.options) o.disabled = doKind.value === "command" && (o.value === "event" || o.value === "leave");
+      if (kind.selectedOptions[0]?.disabled) kind.value = "daily";
       for (const x of all) x.style.display = "none";
       for (const x of shown[kind.value] ?? []) x.style.display = "";
       const leave = kind.value === "leave";
       doKind.style.display = leave ? "none" : "";
       // A brief writes itself (lib/brief.ts), meetings come from mail (lib/meetings.ts), a look around judges for itself (lib/notice.ts): nothing to type.
-      text.style.display = leave || doKind.value === "brief" || doKind.value === "meetings" || doKind.value === "notice" ? "none" : "";
+      text.style.display = leave || doKind.value === "brief" || doKind.value === "meetings" || doKind.value === "notice" || doKind.value === "command" ? "none" : "";
+      for (const x of [pinSel, report]) x.style.display = !leave && doKind.value === "command" ? "" : "none";
       quietRow.style.display = !leave && doKind.value === "ask" ? "" : "none";
       for (const x of [reach, hardRow, capRow]) x.style.display = !leave && doKind.value === "job" ? "" : "none";
       lastRow.style.display = kind.value === "daily" || kind.value === "cron" ? "" : "none";
@@ -285,6 +315,7 @@ export class Routines {
         else if (doKind.value === "brief") body.brief = true;
         else if (doKind.value === "meetings") body.meetings = true;
         else if (doKind.value === "notice") body.notice = true;
+        else if (doKind.value === "command") Object.assign(body, { command: pinSel.value, report: report.value });
         else if (doKind.value === "job") Object.assign(body, { ask: text.value, job: reach.value, ...(hard.checked ? { thorough: true } : {}), ...(cap.value ? { cap: Number(cap.value) } : {}) });
         else body[doKind.value] = text.value;
         if ((kind.value === "daily" || kind.value === "cron") && last.value) body.until = last.value;

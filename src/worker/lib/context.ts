@@ -76,6 +76,16 @@ export const personOfWho = (who: string): string => /^(u_[a-z0-9]+)(~|$)/.exec(w
  */
 export const deviceWho = (id: string, owner?: string): string => (owner && owner !== OWNER ? `${owner}~${id}` : id);
 
+/**
+ * Whether a stored creator is a person and not a device: the owner key or the
+ * first person ("owner"), the first person asking ("voice", voiceWho), or a
+ * member ("u_…"); never a device ("d_…", or "u_x~d_y" from deviceWho). A
+ * routine runs with its person's environment (withPerson), which says nothing
+ * of a device, so what only a person may set up is checked by this, on its
+ * creator, when it is made and when it runs (lib/mac-pins.ts).
+ */
+export const isPersonWho = (who: string): boolean => who === OWNER || who === "voice" || /^u_[a-z0-9]+$/.test(who);
+
 /** The family's shared memory book. */
 export const familyBook = (space: Pick<Space, "id">): string => `fam:${space.id}`;
 

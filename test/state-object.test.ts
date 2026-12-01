@@ -242,6 +242,29 @@ console.log("\na command in the background on a person's Mac, and its end (lib/m
   globalThis.fetch = realFetch;
 }
 
+console.log("\npinned Mac commands (lib/mac-pins.ts): each pass-through forwards all it is given");
+{
+  const pin = await jarvis.macPinAdd("u_pin", { mac: "u_pin~d_mac", macName: "Pin's Mac", name: "Disk", text: "df -h /", effect: "reads", from: "hand" }, "u_pin", 4242);
+  const kept = await jarvis.macPinsOf("u_pin");
+  check("kept under its person, with the input, by whom and when", typeof pin !== "string" && kept.length === 1 && kept[0]!.text === "df -h /" && kept[0]!.mac === "u_pin~d_mac" && kept[0]!.by === "u_pin" && kept[0]!.createdAt === 4242, kept);
+  const id = typeof pin === "string" ? "" : pin.id;
+  const changed = await jarvis.macPinChange("u_pin", id, { routines: false, gapMin: 90 });
+  check("changed: the patch reached it", typeof changed !== "string" && changed.routines === false && changed.gapMin === 90, changed);
+  await jarvis.macPinAdd("u_pinkept", { mac: "u_pinkept~d_mac", macName: "Other Mac", text: "uptime", effect: "reads", from: "hand" }, "u_pinkept", 1);
+  await jarvis.forgetMember("u_pin");
+  check("someone leaving takes their pins, and leaves another person's", (await jarvis.macPinsOf("u_pin")).length === 0 && (await jarvis.macPinsOf("u_pinkept")).length === 1);
+  check("removed", (await jarvis.macPinRemove("u_pinkept", (await jarvis.macPinsOf("u_pinkept"))[0]!.id)) && (await jarvis.macPinsOf("u_pinkept")).length === 0);
+  const card = { who: "u_pinkept", person: "u_pinkept", from: { kind: "suggestion" as const, id: "pin:abc", title: "You asked to pin a command" }, action: { tool: "mac_pin_keep", args: { mac: "u_pinkept~d_mac", name: "Other Mac", text: "uptime", title: "uptime" } }, weighed: { risk: "irreversible" as const, says: "Pin a command for routines on “Other Mac”", verb: "Pin" }, body: "uptime", grants: ["ask" as const] };
+  const filed = await jarvis.macPinPropose(card, 5151);
+  check("a pin's card: filed for that person, as given, at that time (no job asked after)", typeof filed !== "string" && filed.state === "pending" && filed.createdAt === 5151 && filed.body === "uptime" && (await jarvis.proposalsOf("u_pinkept", 5152)).length === 1, filed);
+  const second = await jarvis.macPinPropose(card, 5200);
+  check("the same asked again while it waits: that card, not a second", typeof second !== "string" && typeof filed !== "string" && second.id === filed.id && (await jarvis.proposalsOf("u_pinkept", 5201)).filter((p) => p.state === "pending").length === 1);
+  const lapsed = 5151 + 25 * 3_600_000;
+  const again = await jarvis.macPinPropose(card, lapsed);
+  check("asked again once that card lapsed: a new card, not 'already filed'", typeof again !== "string" && again.state === "pending" && again.createdAt === lapsed && (await jarvis.proposalsOf("u_pinkept", lapsed + 1)).filter((p) => p.state === "pending").length === 1, again);
+  check("…and nothing else through it", typeof (await jarvis.macPinPropose({ ...card, action: { tool: "house_do", args: {} } }, 5151)) === "string" && typeof (await jarvis.macPinPropose({ ...card, from: { kind: "job", id: "j1", title: "x" } }, 5151)) === "string");
+}
+
 console.log("\nsigning out closes that sign-in's open screens, and no others");
 {
   const screen = (tags: string[]) => ({ tags, closed: undefined as number | undefined, why: "", close(code: number, reason = "") { this.closed = code; this.why = reason; } });

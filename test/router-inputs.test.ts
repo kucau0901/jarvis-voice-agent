@@ -330,9 +330,11 @@ const EXPECTED: Record<string, { model: string; tools: string[]; input: string }
 // a way's files read in chat by name, as Hermes's skill_view reads a skill's references (level 2 of three).
 // Raised by 556 bytes for the owner key and the admin, at the owner's word, by computer: background commands on their
 // Macs, started by run with background true, and listed, polled and stopped by their handles (2 Dec 2026).
+// Raised by 114 bytes for the owner key and the admin, at the owner's word, by computer's pin: a command put to them
+// as a card to keep for their routines, kept only by their tap (2 Dec 2026).
 const PREFIX_MAX: Record<string, number> = {
-  "owner key, nothing set up": 55_981,
-  "admin, everything set up": 87_995,
+  "owner key, nothing set up": 56_095,
+  "admin, everything set up": 88_109,
   "adult": 75_274,
   "child": 63_768,
   "guest with a pass": 22_121,
