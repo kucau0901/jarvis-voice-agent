@@ -47,7 +47,8 @@ export function whole(s: Specialty, more: More): string {
   return fenced(`specialty ${s.name.replace(/[^\p{L}\p{N} -]/gu, "").slice(0, 60)}`, markOf(more), parts.filter(Boolean).join("\n\n"));
 }
 
-const fileSaid = (more: More, name: string, text: string) =>
+/** One of its files, as a job or chat reads it (state.ts specialtyRead). */
+export const fileSaid = (more: More, name: string, text: string) =>
   fenced(`file ${name.replace(/-{2,}/g, "-")}`, markOf(more), `${text.slice(0, READ_MAX)}${text.length > READ_MAX ? "\n(Cut: the rest is not shown.)" : ""}`);
 
 export class JobSpecialties {

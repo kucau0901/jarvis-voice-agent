@@ -3,7 +3,10 @@ import { err, json, readObject } from "../lib/http.ts";
 import { OWNER } from "../lib/context.ts";
 import { WILDCARD, allows, type Grant } from "../lib/scopes.ts";
 import { stateStub } from "../lib/state-client.ts";
-import { MAX_FILE, MAX_OF_ONE, MAX_ZIP, importedDraft, type Draft } from "../lib/specialty-more.ts";
+import { hubStub } from "../lib/hub-client.ts";
+import { MAX_FILE, MAX_OF_ONE, MAX_ZIP, importedDraft, type Draft, type Meta, type Provenance } from "../lib/specialty-more.ts";
+import { NOT_AN_ADDRESS, digestOf, fromSigned, newerOf, openHub, searchHub, signFrom } from "../lib/skill-hub.ts";
+import { GONE } from "../lib/specialty-share.ts";
 import { b64u, fromB64u } from "../lib/webauthn.ts";
 import { wellFormed } from "../lib/quote.ts";
 import { WorkshopError, fileHeaders, workshopAsk, workshopConfig, workshopGiven } from "../lib/workshop.ts";
@@ -12,13 +15,22 @@ import { WorkshopError, fileHeaders, workshopAsk, workshopConfig, workshopGiven 
  * Each person's own specialties, as Memory → Specialties keeps them
  * (lib/specialty-more.ts). A device only reads here (routes/memory.ts).
  *
- *   GET    /api/memory/specialties              {specialties, archived}: yours, and those Jarvis put away unused (lib/curator.ts)
+ *   GET    /api/memory/specialties              {specialties, archived, offered}: yours, those Jarvis put away unused (lib/curator.ts),
+ *                                                and those others in the family shared with you (lib/specialty-share.ts)
  *   GET    /api/memory/specialties?id=          {specialty, source, text?, files, before}: one, whole
- *   POST   /api/memory/specialties              {id?, name, when, steps, why?, text?, files?, source?}: written, or changed
+ *   POST   /api/memory/specialties              {id?, name, when, steps, why?, text?, files?, source?, front?, from?, sig?}: written, or changed;
+ *                                                one brought from elsewhere with its header and where it came from, as the Worker signed it
  *   DELETE /api/memory/specialties?id=          one forgotten
  *   POST   /api/memory/specialties/back         {id, at}: as it was before a change of it
  *   POST   /api/memory/specialties/unarchive    {id}: one put away, back
- *   POST   /api/memory/specialties/import       {name, data}: a SKILL.md or a zip with one, as a draft to read over; keeps nothing. Admins
+ *   POST   /api/memory/specialties/import       {name, data} → {draft, from, sig}: a SKILL.md or a zip with one, as a draft to read over; keeps nothing. Admins
+ *   GET    /api/memory/specialties/hub?q=       {found, notes}: skills other agents share, or what is at an address (lib/skill-hub.ts). Admins
+ *   POST   /api/memory/specialties/hub/open     {id} → {draft, from, sig}: one brought, as a draft to read over; keeps nothing. Admins
+ *   POST   /api/memory/specialties/hub/update   {id} → {same} | {draft, from, sig}: a newer one of yours from there, to read over. Admins
+ *   GET    /api/memory/specialties/share        {people}: who else in the family one may be shared with
+ *   POST   /api/memory/specialties/share        {id, to: [person | "*"]}: offered to others in the family, each to read and keep or not
+ *   GET    /api/memory/specialties/offer?id=    {draft, from}: one offered to you, whole, from the sharer's as it stands
+ *   POST   /api/memory/specialties/offer        {id, keep}: kept as it was shared, or not wanted
  *   GET    /api/memory/specialties/export?id=   one as a zip other agents take
  *   GET    /api/memory/specialties/file?id=&n=  a file of one, to save
  *   GET    /api/memory/specialties/draft?job=   {draft, title}: how a finished job of yours was done, to read over; keeps nothing
@@ -43,9 +55,11 @@ export async function handleSpecialties(req: Request, env: Env, url: URL, grants
   const p = url.pathname.slice("/api/memory/specialties".length);
   const id = url.searchParams.get("id") ?? "";
   const now = Date.now();
+  // Bringing in another agent's skill: its steps are followed, and its scripts run, once it is kept.
+  const admin = !device && grants.includes(WILDCARD);
 
   if (p === "" && req.method === "GET") {
-    if (!id) return json({ specialties: await state.specialtiesAll(person), archived: await state.specialtiesArchived(person) });
+    if (!id) return json({ specialties: await state.specialtiesAll(person), archived: await state.specialtiesArchived(person), offered: await state.specialtyOffers(person, now) });
     const w = await state.specialtyWhole(person, id);
     return w ? json({ specialty: w.specialty, source: w.more.source, ...(w.more.text ? { text: w.more.text } : {}), files: w.more.files, before: w.more.before }) : err(404, "no such specialty");
   }
@@ -55,7 +69,14 @@ export async function handleSpecialties(req: Request, env: Env, url: URL, grants
     if (!b) return err(400, "body must be a JSON object, with no more files than one may have");
     // Where a new one came from is only said of it; from a file is for whoever may import one.
     const source = b.source === "learned" ? "learned" : b.source === "imported" && grants.includes(WILDCARD) ? "imported" : "written";
-    const s = await state.specialtyKeep(person, b, source, allows(grants, "workshop"), now);
+    // Where one brought in came from is kept only as the Worker signed it when it was drafted (lib/skill-hub.ts); its header with it.
+    let meta: Meta | undefined;
+    if (source === "imported" && b.from !== undefined) {
+      const from = await fromSigned(env, b.from, b.sig, now);
+      if (!from) return err(400, "where it came from could not be told, or it was brought over a day ago: bring it in again");
+      meta = { from, ...(typeof b.front === "string" ? { front: b.front } : {}) };
+    }
+    const s = await state.specialtyKeep(person, b, source, allows(grants, "workshop"), now, meta);
     return typeof s === "string" ? err(400, s) : json({ ok: true, specialty: s }, { status: b.id ? 200 : 201 });
   }
 
@@ -72,13 +93,67 @@ export async function handleSpecialties(req: Request, env: Env, url: URL, grants
   }
 
   if (p === "/import" && req.method === "POST") {
-    // Someone else's skill: its steps are followed, and its scripts run, once it is kept.
     if (!grants.includes(WILDCARD)) return err(403, "only an admin can import one");
     const b = await readObject(req, Math.ceil(MAX_ZIP * 1.4) + 10_000);
     const bytes = bytesOf(b?.data);
     if (!bytes) return err(400, `no file came, or it is over ${MAX_ZIP / 1_000_000} MB`);
-    const draft = await importedDraft(typeof b?.name === "string" ? b.name : "", bytes);
-    return typeof draft === "string" ? err(400, draft) : json({ draft });
+    const name = typeof b?.name === "string" ? b.name : "";
+    const draft = await importedDraft(name, bytes);
+    if (typeof draft === "string") return err(400, draft);
+    const from: Provenance = { kind: "file", identifier: wellFormed(name.slice(0, 200)) || "a file", trust: "community", sha256: await digestOf(bytes, []), at: now };
+    return json({ draft, from, sig: await signFrom(env, from) });
+  }
+
+  if (p === "/hub" && req.method === "GET") {
+    if (!admin) return err(403, "only an admin can bring in another agent's skill");
+    const q = (url.searchParams.get("q") ?? "").trim().slice(0, 300);
+    return q.length < 2 ? err(400, "say what to look for") : json(await searchHub(q, now));
+  }
+
+  if ((p === "/hub/open" || p === "/hub/update") && req.method === "POST") {
+    if (!admin) return err(403, "only an admin can bring in another agent's skill");
+    const b = await readObject(req, 4_000);
+    const which = typeof b?.id === "string" ? b.id : "";
+    if (p === "/hub/open") {
+      const r = await openHub(env, which, now);
+      return typeof r === "string" ? err(r === NOT_AN_ADDRESS ? 400 : 502, r) : json(r);
+    }
+    const from = (await state.specialtiesAll(person)).find((w) => w.id === which)?.from;
+    if (!from) return err(404, "no specialty of yours by that id was brought in from elsewhere");
+    const r = await newerOf(env, from, now);
+    if (typeof r === "string") return err(502, r);
+    return "same" in r ? json({ same: true }) : json({ ...r, draft: { ...r.draft, id: which } });
+  }
+
+  if (p === "/share") {
+    if (device) return err(403, "a device does not share");
+    const family = (await hubStub(env)?.familyPeople().catch(() => null)) ?? [];
+    const me = family.find((x) => x.person === person);
+    // A guest keeps no specialties.
+    const others = me ? family.filter((x) => x.person !== person && x.role !== "guest") : [];
+    if (req.method === "GET") return json({ people: others.map((x) => ({ person: x.person, name: x.name })) });
+    if (req.method !== "POST") return err(405, "GET or POST");
+    if (!me) return err(409, "there is no family to share it with");
+    const b = await readObject(req, 20_000);
+    const to = Array.isArray(b?.to) ? b.to.filter((x): x is string => typeof x === "string") : [];
+    const them = others.filter((x) => to.includes("*") || to.includes(x.person));
+    if (!them.length) return err(400, "say who in the family to share it with");
+    const s = await state.specialtyShare(person, me.name, typeof b?.id === "string" ? b.id : "", them.map((x) => x.person), now);
+    return typeof s === "string" ? err(s === "no such specialty" ? 404 : 409, s) : json({ ok: true, to: them.map((x) => x.name) });
+  }
+
+  if (p === "/offer" && req.method === "GET") {
+    const r = await state.specialtyOffer(person, id, now);
+    return typeof r === "string" ? err(410, r) : json({ draft: r.draft, from: r.offer.fromName });
+  }
+
+  if (p === "/offer" && req.method === "POST") {
+    if (device) return err(403, "a device keeps no specialties");
+    const b = await readObject(req, 4_000);
+    const which = typeof b?.id === "string" ? b.id : "";
+    if (b?.keep !== true) return (await state.specialtyOfferDecline(person, which)) ? json({ ok: true }) : err(410, "that is no longer offered to you");
+    const r = await state.specialtyOfferKeep(person, which, allows(grants, "workshop"), now);
+    return typeof r === "string" ? err(r === GONE ? 410 : 409, r) : json({ ok: true, specialty: r.specialty, left: r.left });
   }
 
   if (p === "/export" && req.method === "GET") {

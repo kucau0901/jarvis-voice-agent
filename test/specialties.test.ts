@@ -119,9 +119,11 @@ console.log("\nthe names a question is given, and one read whole (specialty_read
   const reads: unknown[][] = [];
   const stub = new Proxy({}, { get: (_t, m) => (m === "then" ? undefined : async (...a: unknown[]) => (m === "specialtyRead" ? (reads.push(a), a[1] === "Weekly report" ? "--- specialty Weekly report ---" : null) : undefined)) });
   const ctx = (asked?: string) => ({ env: { JARVIS_PERSON: "u_sara", STATE: { idFromName: () => "j", get: () => stub } }, asked, signal: new AbortController().signal, progress() {}, display() {}, grants: ["*"] }) as never;
-  check("read by its name, for the person asking, their own question not alone", (await specialtyRead.run({ name: " Weekly report " }, ctx("do my weekly report"))) === "--- specialty Weekly report ---" && reads[0]?.[0] === "u_sara" && reads[0]?.[2] === false, reads);
-  await specialtyRead.run({ name: "Weekly report" }, ctx());
-  check("a routine, a bot or a relayed question: alone, so never one Jarvis learned", reads[1]?.[2] === true, reads);
+  check("read by its name, for the person asking, their own question not alone", (await specialtyRead.run({ name: " Weekly report ", file: null }, ctx("do my weekly report"))) === "--- specialty Weekly report ---" && reads[0]?.[0] === "u_sara" && reads[0]?.[2] === "" && reads[0]?.[3] === false, reads);
+  await specialtyRead.run({ name: "Weekly report", file: null }, ctx());
+  check("a routine, a bot or a relayed question: alone, so never one Jarvis learned", reads[1]?.[3] === true, reads);
+  await specialtyRead.run({ name: "Weekly report", file: " scripts/sum.py " }, ctx("x"));
+  check("one of its files, by its name", reads[2]?.[2] === "scripts/sum.py", reads);
   check("one not kept: said so", /No specialty is called "Nope"/.test(String(await specialtyRead.run({ name: "Nope" }, ctx("x")))));
   check("for whoever may read their memory; never a Home tile's reading", specialtyRead.scope === "memory.read" && !specialtyRead.reads);
 }

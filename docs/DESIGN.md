@@ -644,8 +644,9 @@ meaning (embeddings), merged.
 specialty is a kind of task done the way its person likes it: steps, the
 words that ask for it, why (`lib/specialties.ts`). One is written by its
 person's own hand in Memory → Specialties or kept from a finished job with
-the Jobs panel's Keep for next time, imported by an admin from another agent's
-skill, or learned by Jarvis by itself (below). A later question that names it,
+the Jobs panel's Keep for next time, brought in by an admin from another agent's
+skill (a file, or the skill hub), shared by someone in the family and kept, or
+learned by Jarvis by itself (below). A later question that names it,
 or shares two words with it, gets its steps beside the profile, as a user
 message, as the profile is: the user's own way, to follow only if it fits and
 with the tools it has now; one Jarvis learned by itself is said to be that,
@@ -673,7 +674,9 @@ they are for, and reads one whole with `specialty_read` (`lib/job-specialties.ts
 One its person named (the box in Jobs, or its whole name in what they asked) is given
 to it whole from the start, its files in its folder where it has one, and its card
 says so. A question in the conversation is given its steps, as before, and told that
-there is more, which it reads with `specialty_read`. One with no
+there is more, which it reads with `specialty_read`, and then, as Hermes's `skill_view`
+reads a skill's references, one of its files by name, when its notes send it there:
+three levels, the names, the whole, a file, each read only when needed. One with no
 steps, or another agent's, is asked for by its name alone: what such a one says it is
 for is a paragraph of common words, and two of them would be in half of what is asked.
 A routine that names one is given all of it, as a job is, having nobody waiting.
@@ -774,16 +777,66 @@ read, found or wrote, and they change it or keep it in the form. Scripts that
 ran in the workshop and worked may go with it, each shown whole first.
 
 **Another agent's skill** (a `SKILL.md`, or a zip of a folder with one, as
-agentskills.io describes) is read by an admin from a file they choose, never from an
-address, and is a draft in the form until they save it: all of its words and files are
+agentskills.io describes) is brought in by an admin, from a file they choose or from the
+skill hub, and is a draft in the form until they save it: all of its words and files are
 there to read. What nobody could see is taken out of everything kept, its files that are
 text too (zero-width and tag characters, marks that reverse a line), and how many is
 said; a comment a page would hide is shown like the rest. Nothing kept is cut without a
-word: what is too long is refused, and an import says what it left out. Its `allowed-tools` is noted and gives it nothing: what a
+word: what is too long is refused, and a draft says what it left out. Its `allowed-tools` is noted and gives it nothing: what a
 job may do is the job's. Kept, it goes to a job as written elsewhere and read over by
 its person. The zip is opened by code of our own (`lib/zip.ts`, some 160 lines over
 `DecompressionStream`, rather than a dependency): no links, no way out of its folder,
 nothing over its size whatever its headers say. Export writes the same.
+
+Its whole header is kept beside it (`Meta`, under a key of its own, since running copies
+have the record's shape already) and written back on export under Jarvis's own name and
+description: its version, licence, tags, the platforms it is for and the settings it
+expects go wherever it goes. It is shown whole before it is kept, with what it says in a
+line each (one that expects a secret is told the workshop holds none), and no line of it
+that would end it early in another agent's reader is kept. Put back returns where it came
+from and its header as they were then, with the rest of it. The limits are a Hermes skill's: notes
+of 60,000 characters (Hermes calls a body past about 24,000 oversized), 60 files, 3 MB of
+files for one and 40 MB for all of a person's, so a skill of Hermes's own fits whole.
+
+**The skill hub** (`lib/skill-hub.ts`), at the owner's word on 1 December 2026, finds
+skills where Hermes finds them: its makers' own and the repositories Hermes trusts on
+GitHub (OpenAI, Anthropic, Hugging Face, NVIDIA: its taps, by name), skills.sh and
+ClawHub, or opens one from an address (a GitHub folder, a SKILL.md's address, a site's
+`/.well-known/skills`). Until then a skill came only from a file; an address was refused
+because what is there can change after it is read. So nothing is fetched but on an
+admin's tap in Memory → Specialties (no tool a model can call, as Hermes's hub is its
+person's command and never its agent's), and what is opened is a draft like a file's,
+kept only when saved; what changes there later changes nothing here until an admin asks
+for the newer one (Check for update), which is again a draft to read whole. Every result
+says its trust as Hermes does: official for its makers' own, trusted for those
+repositories, community for anyone's. Above each draft code says what to read closely
+(`lib/skill-scan.ts`: a line telling the model to set its instructions aside, a script
+that reads keys, sends data away, deletes widely or runs what it downloads): notes for
+the reader, never a gate, since what a job may do is fenced by the workshop's container,
+not by a list of words; it reads each line's first 500 characters, so a hostile file
+costs no more than a fair one. Only public https addresses are fetched, redirects one at a
+time (`pageUrl`, as a page watch's look), with no account and no secret, each body read
+only as far as may be brought whatever its headers say, and one look ends within a minute.
+A repository's list of files is read once in six hours, as GitHub answers sixty an hour to
+an address with no account, and one look brings at most forty files, a Worker's fifty
+requests with room. A file that does not come just now gives no draft at all: brought in
+part, it would read as a newer one and be kept without what did not come.
+The 46 MB index Hermes searches is too big for a Worker, so words are matched against
+the taps' folder names and asked of skills.sh's and ClawHub's own search. Where one came
+from (what names it there, its trust, and a hash of what came) is signed by the Worker
+when it is drafted (HMAC under a key made from the shared secret), and kept with it only
+if the signature holds and the draft is under a day old: where a skill says it came from
+is the Worker's word, never the form's. What the admin changes in the draft before saving
+is theirs, as with a file; Check for update compares with what came, not with their changes.
+
+**Shared in the family** (`lib/specialty-share.ts`). Anyone may offer one of theirs to
+others in the family, a guest aside; each sees it under Shared with you in their own
+Memory → Specialties, and a quiet row in Chat says so. Nothing is kept until they read it
+whole and press Keep it; code then copies it from the sharer's as it stood when it was
+shared (one changed since is asked for again, so nobody keeps what they did not read),
+files only for whoever may use the workshop. Kept, it is theirs, marked as shared by that
+person, and changing it changes only theirs. One Jarvis learned by itself is not offered
+until its person has changed it and made it theirs: nobody approved it.
 
 **Past attempts: what happened last time.** Each background job, question
 for Hermes and research run, and each question whose tools failed, is noted

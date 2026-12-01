@@ -83,6 +83,24 @@ export function pageUrl(raw: string): URL | null {
   return url.protocol === "https:" && !local && !url.username && !url.password ? url : null;
 }
 
+/**
+ * A public https address fetched, its redirects followed one at a time, so a
+ * public page cannot send Jarvis on to the house's own network (pageUrl).
+ * The response, or why not, in words.
+ */
+export async function fetchPublic(url: URL, init: RequestInit, fetchImpl: typeof fetch = fetch, hops = MAX_HOPS): Promise<Response | string> {
+  let at = url;
+  for (let hop = 0; ; hop++) {
+    const res = await fetchImpl(at.toString(), { ...init, redirect: "manual" });
+    const to = res.status >= 300 && res.status < 400 ? res.headers.get("location") : null;
+    if (!to) return res;
+    await res.body?.cancel();
+    const next = hop < hops ? pageUrl(new URL(to, at).toString()) : null;
+    if (!next) return "sent Jarvis on to an address it does not look at";
+    at = next;
+  }
+}
+
 /** The model's two lines: YES, NO or UNKNOWN, then the reading. */
 export function verdictOf(answer: string): { state: boolean | null; text: string } {
   const [first = "", ...rest] = answer.trim().split("\n").map((l) => l.trim()).filter(Boolean);
@@ -121,20 +139,11 @@ export async function lookAtPage(
   let type: string;
   try {
     // Redirects one at a time, so a public page cannot send the look on to the house's own network.
-    let at = url;
-    let res: Response;
-    for (let hop = 0; ; hop++) {
-      res = await fetchImpl(at.toString(), {
-        headers: { accept: "text/html,application/json;q=0.9,*/*;q=0.5", "user-agent": "Jarvis home assistant (alert check)" },
-        redirect: "manual",
-        signal: AbortSignal.timeout(15_000),
-      });
-      const to = res.status >= 300 && res.status < 400 ? res.headers.get("location") : null;
-      if (!to) break;
-      const next = hop < MAX_HOPS ? pageUrl(new URL(to, at).toString()) : null;
-      if (!next) return { state: null, text: "", error: "the page sent Jarvis on to an address it does not look at" };
-      at = next;
-    }
+    const res = await fetchPublic(url, {
+      headers: { accept: "text/html,application/json;q=0.9,*/*;q=0.5", "user-agent": "Jarvis home assistant (alert check)" },
+      signal: AbortSignal.timeout(15_000),
+    }, fetchImpl);
+    if (typeof res === "string") return { state: null, text: "", error: `the page ${res}` };
     if (!res.ok) return { state: null, text: "", error: `the page answered ${res.status}` };
     type = res.headers.get("content-type") ?? "";
     body = (await res.text()).slice(0, MAX_FETCH);

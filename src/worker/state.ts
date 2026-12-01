@@ -30,13 +30,15 @@ import { Panels, type PanelItem, type PanelRefreshDeps, type Reading } from "./l
 import { alertSaid, Conversation, learnedSaid, type Days, type Said } from "./lib/conversation.ts";
 import { Images, type StoredImage } from "./lib/images.ts";
 import { MAX_SPECIALTIES, nameOf, Specialties, type Specialty } from "./lib/specialties.ts";
-import { SpecialtyMore, type MoreInput, type Source } from "./lib/specialty-more.ts";
+import { SpecialtyMore, type Meta, type MoreInput, type Source } from "./lib/specialty-more.ts";
+import { SpecialtyShares } from "./lib/specialty-share.ts";
+import { textIn } from "./lib/skill-md.ts";
 import { Curator } from "./lib/curator.ts";
 import { asQuotedData } from "./lib/quote.ts";
 import { TrueNow } from "./lib/true-now.ts";
 import { Projects } from "./lib/projects.ts";
 import { ASKED_MS, FAILED_MS, learned, scriptsOf, type Learned } from "./lib/learn.ts";
-import { whole as wholeWay } from "./lib/job-specialties.ts";
+import { fileSaid, whole as wholeWay } from "./lib/job-specialties.ts";
 import { Learning, learnFor, MEMORY_EVERY, NEVER_NAMED_SCOPES, NEVER_NAMED_TOOLS, SPECIALTY_EVERY, wayText, WORKSHOP_TOOLS, type Cause, type JobRead, type LearnDeps, type Turn as LearnedTurn } from "./lib/learning.ts";
 import { toolAvailability } from "./tools/registry.ts";
 import { heldToRelease, Skills } from "./lib/skills.ts";
@@ -114,6 +116,7 @@ export class JarvisState extends DurableObject<Env> {
   private images: Images;
   private specialties: Specialties;
   private ways: SpecialtyMore;
+  private shares: SpecialtyShares;
   /** Ways Jarvis learned by itself, put away when unused (lib/curator.ts). */
   private curator: Curator;
   /** What its person said of facts that may no longer be true (lib/true-now.ts). */
@@ -145,6 +148,7 @@ export class JarvisState extends DurableObject<Env> {
     this.images = new Images(ctx.storage);
     this.specialties = new Specialties(ctx.storage);
     this.ways = new SpecialtyMore(ctx.storage);
+    this.shares = new SpecialtyShares(ctx.storage, this.ways);
     this.curator = new Curator(ctx.storage);
     this.trueNow = new TrueNow(ctx.storage);
     this.projects = new Projects(ctx.storage);
@@ -431,6 +435,7 @@ export class JarvisState extends DurableObject<Env> {
     await this.pages.clear(person);
     await this.specialties.clear(person);
     await this.ways.clear(person);
+    await this.shares.clear(person);
     await this.curator.clear(person);
     await this.trueNow.clear(person);
     await this.projects.clear(person);
@@ -1138,8 +1143,36 @@ export class JarvisState extends DurableObject<Env> {
     return this.ways.whole(person, id);
   }
 
-  specialtyKeep(person: string, input: MoreInput, source: Source, mayFiles: boolean, now: number) {
-    return this.ways.save(person, input, source, mayFiles, now);
+  specialtyKeep(person: string, input: MoreInput, source: Source, mayFiles: boolean, now: number, meta?: Meta) {
+    return this.ways.save(person, input, source, mayFiles, now, meta);
+  }
+
+  /* ---------- A specialty shared in the family (lib/specialty-share.ts) ---------- */
+
+  /** One of theirs offered to each of `to`, each told in a quiet row in Chat: its record, or why not. */
+  async specialtyShare(person: string, name: string, id: string, to: readonly string[], now: number) {
+    const s = await this.shares.offer(person, name, id, to, now);
+    if (typeof s === "string") return s;
+    for (const p of to.filter((x) => x !== person)) {
+      await this.conversationAdd(p, [learnedSaid(`${name || "Someone in the family"} shared a specialty with you: “${s.name}”. Read it in Memory → Specialties, and keep it there if you want it.`, now, "Shared with you")], now);
+    }
+    return s;
+  }
+
+  specialtyOffers(person: string, now: number) {
+    return this.shares.offers(person, now);
+  }
+
+  specialtyOffer(person: string, offerId: string, now: number) {
+    return this.shares.read(person, offerId, now);
+  }
+
+  specialtyOfferKeep(person: string, offerId: string, mayFiles: boolean, now: number) {
+    return this.shares.keep(person, offerId, mayFiles, now);
+  }
+
+  specialtyOfferDecline(person: string, offerId: string) {
+    return this.shares.decline(person, offerId);
   }
 
   specialtyPutBack(person: string, id: string, at: number, now: number) {
@@ -1157,18 +1190,27 @@ export class JarvisState extends DurableObject<Env> {
   }
 
   /**
-   * One read whole in chat (tools/specialties.ts specialty_read), by its name: as a job reads one, and marked used.
-   * `alone`: nobody's own question, so never one Jarvis learned by itself. Null when none is called that.
+   * One read whole in chat (tools/specialties.ts specialty_read), by its name, or one of its files by its name: as a job
+   * reads one, and marked used. `alone`: nobody's own question, so never one Jarvis learned by itself. Null when none is called that.
    */
-  async specialtyRead(person: string, name: string, alone: boolean, now: number): Promise<string | null> {
+  async specialtyRead(person: string, name: string, file: string, alone: boolean, now: number): Promise<string | null> {
     const want = nameOf(name);
     const s = want ? (await this.specialties.of(person)).find((x) => nameOf(x.name) === want) : undefined;
     const w = s ? await this.ways.whole(person, s.id) : null;
     if (!w || (alone && w.more.source === "self")) return null;
     await this.curator.used(person, w.specialty.id, now);
+    let text = wholeWay(w.specialty, w.more);
+    if (file) {
+      const f = w.more.files.find((x) => x.name === file) ?? w.more.files.find((x) => x.name.toLowerCase() === file.toLowerCase());
+      const got = f ? await this.ways.file(person, w.specialty.id, f.n) : null;
+      if (!got) return `“${w.specialty.name}” has no file called “${file}”.`;
+      const words = textIn(got.bytes);
+      if (words === null) return `${got.name} is not text: only a background job can use it, in the workshop.`;
+      text = fileSaid(w.more, got.name, words);
+    }
     // One Jarvis learned, quoted: the turn that reads it is then read as from outside (lib/router.ts hasQuoted), so the gates
     // for remember, the Mac and Hermes hold, as they do when it is given to a question.
-    return w.more.source === "self" ? asQuotedData("a way Jarvis learned", wholeWay(w.specialty, w.more), "JARVIS ITSELF, FROM EARLIER WORK THE USER HAS NOT APPROVED") : wholeWay(w.specialty, w.more);
+    return w.more.source === "self" ? asQuotedData("a way Jarvis learned", text, "JARVIS ITSELF, FROM EARLIER WORK THE USER HAS NOT APPROVED") : text;
   }
 
   specialtyFile(person: string, id: string, n: number) {

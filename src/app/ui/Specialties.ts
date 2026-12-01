@@ -4,13 +4,17 @@ import { sizeSaid } from "../jobWords";
 import { toB64u } from "../passkey";
 import { saveFrom } from "./JobFiles";
 import { arm, button, el } from "./util";
+import { SkillFinder, TRUST, fromSaid, updatable, type WayFrom } from "./SkillFinder";
+import { headerShown, offerView, shareBox, textOf, type Offer } from "./SpecialtyShare";
 
 /**
  * Memory → Specialties: ways of doing something, kept to be done the same way
  * again (src/worker/lib/specialties.ts, lib/specialty-more.ts). Learned by
- * Jarvis by itself (lib/learning.ts), kept from a job, written here, or chosen
- * from a file. Each may be changed in a form (one Jarvis learned is then
- * theirs), put back as it was, taken elsewhere, or forgotten.
+ * Jarvis by itself (lib/learning.ts), kept from a job, written here, chosen
+ * from a file or found among the skills other agents share (an admin's,
+ * lib/skill-hub.ts), or shared by someone in the family and kept
+ * (lib/specialty-share.ts). Each may be changed in a form (one Jarvis learned
+ * is then theirs), put back as it was, shared, taken elsewhere, or forgotten.
  *
  * Built with textContent throughout: one may be someone else's words.
  */
@@ -24,6 +28,8 @@ interface Way {
   steps: string[];
   why?: string;
   source: "answer" | "learned" | "written" | "imported" | "self";
+  /** Where one brought in from elsewhere came from. */
+  from?: WayFrom;
   more: boolean;
   files: WayFile[];
   before: number;
@@ -45,6 +51,10 @@ export interface WayDraft {
   files: ({ n: number; name: string; size: number } | { name: string; data: string })[];
   notes: string[];
   source?: "written" | "imported" | "learned";
+  /** One brought in: the header it came with, and where it came from as the Worker signed it, kept with it when it is saved. */
+  front?: string;
+  from?: WayFrom;
+  sig?: string;
   /** The card this came from, answered when it is saved here (proposal.ts), and what it would change as it stood then. */
   card?: string;
   at?: number;
@@ -57,21 +67,13 @@ const SOURCE: Record<Way["source"], string> = { answer: "from an answer", learne
 const day = (at: number) => new Date(at).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-/** A new file's words, to be read before it is kept; null when it is not text. */
-function textOf(data: string): string | null {
-  const bin = atob(data.replace(/-/g, "+").replace(/_/g, "/"));
-  try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
-  } catch {
-    return null;
-  }
-}
-
 export class Specialties {
   private key: string;
   private box: HTMLElement;
   private list = el("div", "rlist");
   private away = el("div", "rlist");
+  private offered = el("div", "rlist");
+  private finder: SkillFinder;
   private form = el("div", "");
   private msg = el("div", "msg");
   private top = el("div", "rowbtns");
@@ -99,9 +101,16 @@ export class Specialties {
     });
     const bring = button("Import a file…", () => pick.click());
     bring.dataset.importing = "";
-    this.top.append(button("New", () => this.edit({ name: "", when: [], steps: [], text: "", files: [], notes: [] })), bring, pick);
+    // Another agent's skill, found or opened from its address: in the form, to read before it is kept.
+    this.finder = new SkillFinder(key, async (id) => {
+      const r = (await api(this.key, "POST", "/api/memory/specialties/hub/open", { id })) as { draft: WayDraft; from: WayFrom; sig: string };
+      if (!this.brought(r.draft, r.from, r.sig)) throw new Error("save or cancel what is open first");
+    });
+    const find = button("Find a skill…", () => this.finder.show());
+    find.dataset.importing = "";
+    this.top.append(button("New", () => this.edit({ name: "", when: [], steps: [], text: "", files: [], notes: [] })), find, bring, pick);
     this.msg.setAttribute("role", "status");
-    this.box.replaceChildren(this.top, this.msg, this.form, this.list, this.away);
+    this.box.replaceChildren(this.top, this.msg, this.finder.el, this.form, this.offered, this.list, this.away);
   }
 
   private say(text: string, bad = false): void {
@@ -113,20 +122,24 @@ export class Specialties {
   private async known(): Promise<void> {
     const me = (await api(this.key, "GET", "/api/hub/me").catch(() => ({}))) as { workshop?: boolean; role?: string };
     this.may = { files: me.workshop === true, importing: me.role === "admin" };
-    this.top.querySelector<HTMLElement>("[data-importing]")!.hidden = !this.may.importing;
+    for (const b of this.top.querySelectorAll<HTMLElement>("[data-importing]")) b.hidden = !this.may.importing;
   }
 
   async load(): Promise<void> {
     await this.known();
     let all: Way[];
     let away: Away[];
+    let offered: Offer[];
     try {
-      ({ specialties: all, archived: away } = (await api(this.key, "GET", "/api/memory/specialties")) as { specialties: Way[]; archived: Away[] });
+      ({ specialties: all, archived: away, offered } = (await api(this.key, "GET", "/api/memory/specialties")) as { specialties: Way[]; archived: Away[]; offered: Offer[] });
     } catch (e) {
       this.list.replaceChildren(el("p", "note", `Could not load them: ${why(e)}`));
       return;
     }
     this.count(all.length);
+    // Shared with them by someone in the family: none, no list.
+    this.offered.hidden = !offered.length;
+    this.offered.replaceChildren(...(offered.length ? [el("h4", "", "Shared with you"), ...offered.map((o) => this.offerRow(o))] : []));
     this.list.replaceChildren(
       ...(all.length
         ? all.sort((a, b) => a.name.localeCompare(b.name)).map((w) => this.row(w))
@@ -139,6 +152,39 @@ export class Specialties {
         ? [el("h4", "", "Archived"), el("p", "note", "Ways Jarvis learned that nobody used for a month, put away: no question or job is given them until you put one back."), ...away.sort((a, b) => a.name.localeCompare(b.name)).map((a) => this.awayRow(a))]
         : []),
     );
+  }
+
+  /** One someone in the family shared with them: read whole, then kept or not. */
+  private offerRow(o: Offer): HTMLElement {
+    const row = el("div", "routine");
+    const top = el("div", "rtop");
+    top.append(el("b", "", o.name), el("span", "chip off", `from ${o.fromName || "the family"}`));
+    const btns = el("div", "rowbtns");
+    btns.append(
+      button("Read it", () => void this.readOffer(o)),
+      button("No thanks", () => void this.act(() => api(this.key, "POST", "/api/memory/specialties/offer", { id: o.id, keep: false }), "Not kept.")),
+    );
+    row.append(top, btns);
+    return row;
+  }
+
+  private async readOffer(o: Offer): Promise<void> {
+    if (this.draft && this.touched) {
+      this.form.scrollIntoView({ block: "start" });
+      return this.say("Save or cancel what is open first.", true);
+    }
+    this.close();
+    try {
+      this.form.replaceChildren(await offerView(this.key, o, async (said) => {
+        this.form.replaceChildren();
+        this.say(said);
+        await this.load();
+      }));
+      this.form.scrollIntoView({ block: "start" });
+    } catch (e) {
+      this.say(why(e), true);
+      await this.load();
+    }
   }
 
   /** One put away: back, or forgotten. */
@@ -169,7 +215,8 @@ export class Specialties {
   private row(w: Way): HTMLElement {
     const row = el("div", "routine");
     const top = el("div", "rtop");
-    top.append(el("b", "", w.name), el("span", "chip off", SOURCE[w.source]));
+    top.append(el("b", "", w.name), el("span", "chip off", w.from ? fromSaid(w.from) : SOURCE[w.source]));
+    if (w.from && updatable(w.from)) top.appendChild(el("span", w.from.trust === "community" ? "chip" : "chip on", TRUST[w.from.trust]));
     row.appendChild(top);
     if (w.when.length) row.appendChild(el("div", "rwhen", `For: ${w.when.join(" · ")}`));
     if (w.steps.length) {
@@ -185,6 +232,9 @@ export class Specialties {
       button("Change", () => void this.change(w.id)),
       button("Export", () => void saveFrom(this.key, `/api/memory/specialties/export?id=${encodeURIComponent(w.id)}`, `${w.name.replace(/[^\p{L}\p{N} -]/gu, "").trim() || "specialty"}.zip`).catch((e) => this.say(why(e), true))),
     );
+    // One Jarvis learned by itself is shared once it is theirs (lib/specialty-share.ts).
+    if (w.source !== "self") btns.appendChild(button("Share…", () => void this.share(w, row)));
+    if (w.from && updatable(w.from) && this.may.importing) btns.appendChild(button("Check for update", () => void this.update(w)));
     if (w.before) {
       btns.appendChild(button(this.open.has(w.id) ? "Hide earlier" : "Earlier", () => {
         if (this.open.has(w.id)) this.open.delete(w.id);
@@ -229,10 +279,42 @@ export class Specialties {
   private async import(f: File): Promise<void> {
     this.say("");
     try {
-      const { draft } = (await api(this.key, "POST", "/api/memory/specialties/import", { name: f.name, data: toB64u(await f.arrayBuffer()) })) as { draft: WayDraft };
-      this.edit({ ...draft, source: "imported", notes: ["Written elsewhere. Read all of it before you save it: background jobs follow it, and may run its files in the workshop.", ...draft.notes] });
+      const r = (await api(this.key, "POST", "/api/memory/specialties/import", { name: f.name, data: toB64u(await f.arrayBuffer()) })) as { draft: WayDraft; from: WayFrom; sig: string };
+      this.brought(r.draft, r.from, r.sig);
     } catch (e) {
       this.say(`Not imported: ${why(e)}`, true);
+    }
+  }
+
+  /** Another agent's skill, from a file or the hub, in the form: kept with where it came from only when it is saved. Whether it is there. */
+  private brought(draft: WayDraft, from: WayFrom, sig: string, first = "Written elsewhere. Read all of it before you save it: background jobs follow it, and may run its files in the workshop."): boolean {
+    return this.edit({ ...draft, source: "imported", from, sig, notes: [first, ...draft.notes] });
+  }
+
+  /** A newer one where it came from, whole, in the form; or that it is the same. */
+  private async update(w: Way): Promise<void> {
+    this.say("Looking…");
+    try {
+      const r = (await api(this.key, "POST", "/api/memory/specialties/hub/update", { id: w.id })) as { same?: true; draft?: WayDraft; from?: WayFrom; sig?: string };
+      if (r.same || !r.draft || !r.from || !r.sig) return this.say(`“${w.name}” is the same there as yours.`);
+      this.brought(r.draft, r.from, r.sig, "A newer one is there, whole below. Saving it replaces yours, which is kept under Earlier, where it came from with it.");
+    } catch (e) {
+      this.say(`Not looked for: ${why(e)}`, true);
+    }
+  }
+
+  /** Who to offer it to, under its row. */
+  private async share(w: Way, row: HTMLElement): Promise<void> {
+    row.querySelector(".wayshare")?.remove();
+    try {
+      const box = await shareBox(this.key, w.id, (said, bad) => {
+        box.remove();
+        this.say(said, bad);
+      });
+      box.classList.add("wayshare");
+      row.appendChild(box);
+    } catch (e) {
+      this.say(why(e), true);
     }
   }
 
@@ -257,7 +339,10 @@ export class Specialties {
       const was = d.id ? ((await api(this.key, "GET", `/api/memory/specialties?id=${encodeURIComponent(d.id)}`)) as Whole) : null;
       const text = was?.text ?? "";
       const files = was?.files ?? [];
-      if (!was || was.specialty.updatedAt === d.at) return this.edit({ ...d, text, files });
+      if (!was || was.specialty.updatedAt === d.at) {
+        this.edit({ ...d, text, files });
+        return;
+      }
       // Changed by hand since the card was made: as it stands, with what the card would add.
       const { name, when, steps, why } = was.specialty;
       this.edit({ ...d, name, when, steps: [...steps, ...(d.add ?? d.steps).filter((s) => !steps.includes(s))], why, text, files, notes: ["You changed this one after the card was made: here it is as it stands, with what the card would add."] });
@@ -266,11 +351,12 @@ export class Specialties {
     }
   }
 
-  /** The form, with this in it: nothing is kept until Save. Never over something half written. */
-  edit(d: WayDraft): void {
+  /** The form, with this in it: nothing is kept until Save. Never over something half written. Whether it is open with it. */
+  edit(d: WayDraft): boolean {
     if (this.draft && this.touched) {
       this.form.scrollIntoView({ block: "start" });
-      return this.say("Save or cancel what is open first.", true);
+      this.say("Save or cancel what is open first.", true);
+      return false;
     }
     this.say("");
     this.touched = false;
@@ -279,6 +365,7 @@ export class Specialties {
     const form = el("div", "rform wayform");
     form.appendChild(el("h3", "", draft.id ? "Change it" : "New specialty"));
     for (const n of draft.notes) form.appendChild(el("p", "note", n));
+    if (draft.front) form.appendChild(headerShown(draft.front));
     const field = (label: string, value: string, set: (v: string) => void, rows = 1, hint = "") => {
       const l = el("label", "", label);
       const t = rows > 1 ? document.createElement("textarea") : document.createElement("input");
@@ -349,7 +436,8 @@ export class Specialties {
       problem.textContent = "";
       try {
         const files = draft.files.map((f) => ("data" in f ? { name: f.name, data: f.data } : { n: f.n }));
-        await api(this.key, "POST", "/api/memory/specialties", { ...(draft.id ? { id: draft.id } : {}), name: draft.name, when: draft.when, steps: draft.steps, why: draft.why ?? "", text: draft.text, files, ...(draft.source ? { source: draft.source } : {}) });
+        const came = draft.from && draft.sig ? { from: draft.from, sig: draft.sig, ...(draft.front ? { front: draft.front } : {}) } : {};
+        await api(this.key, "POST", "/api/memory/specialties", { ...(draft.id ? { id: draft.id } : {}), name: draft.name, when: draft.when, steps: draft.steps, why: draft.why ?? "", text: draft.text, files, ...(draft.source ? { source: draft.source } : {}), ...came });
         // The card it came from is settled by this: what it would have kept is kept, as they changed it.
         if (draft.card) await api(this.key, "POST", "/api/hub/proposals/answer", { id: draft.card, answer: "decline" }).then((r) => settle(this.key, (r as { proposal: ProposalView }).proposal), () => {});
         this.close();
@@ -365,6 +453,7 @@ export class Specialties {
     this.form.replaceChildren(form);
     this.form.scrollIntoView({ block: "start" });
     first.focus();
+    return true;
   }
 
   private close(): void {

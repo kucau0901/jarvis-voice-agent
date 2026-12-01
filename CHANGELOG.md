@@ -75,6 +75,17 @@ of every release, and in the [README](README.md#updating).
 - **"What do you know about me?"** Jarvis can reason over what it keeps of you and what you
   said before to answer a question about you that its notes do not settle ("would I rather
   drive or take the train?"): one model call each time, about you only.
+- **Find a skill made for another agent, as Hermes does.** **Memory → Specialties → Find a
+  skill…** (admins) looks among Hermes's makers' own, the repositories Hermes trusts
+  (OpenAI, Anthropic, Hugging Face, NVIDIA), skills.sh and ClawHub, or opens one from a
+  GitHub folder, a `SKILL.md`'s address or a site's `/.well-known/skills`. Each shows how
+  far it is trusted and what to read closely; nothing is kept until you have read it and
+  saved it, and **Check for update** shows a newer one whole first. A skill keeps the header
+  it came with (version, licence, tags) and Export writes it back, and specialties now hold
+  as much as a Hermes skill does (longer notes, up to 60 files). In chat, Jarvis reads a
+  specialty's file when its notes send it there.
+- **Share a specialty with the family.** **Share…** on one of yours offers it to others in
+  the family; each reads it under **Shared with you** and keeps it or not.
 
 ### Changed
 

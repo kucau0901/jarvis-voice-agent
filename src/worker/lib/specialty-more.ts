@@ -1,7 +1,8 @@
 import type { Storage } from "./state-host.ts";
 import { Specialties, type Specialty } from "./specialties.ts";
-import { formatSkill, parseSkill, seen, slugOf, textIn } from "./skill-md.ts";
+import { MAX_FRONT, formatSkill, parseSkill, seen, slugOf, textIn } from "./skill-md.ts";
 import { ZipError, readZip, writeZip, type ZipFile } from "./zip.ts";
+import { scanSkill } from "./skill-scan.ts";
 import { b64u, fromB64u } from "./webauthn.ts";
 import { fileName } from "./workshop.ts";
 import { wellFormed } from "./quote.ts";
@@ -14,10 +15,15 @@ import { wellFormed } from "./quote.ts";
  * steps, as before.
  *
  * Kept by its person's own hand (typed in Memory → Specialties, chosen from a
- * file there), so what it says is theirs to say, instructions included; or by
+ * file or the skill hub there, or shared by someone in the family and read
+ * before it was kept), so what it says is theirs to say, instructions included; or by
  * Jarvis itself (lib/learning.ts), which code holds to what it may keep, and
  * which is labelled so wherever it is followed. What nobody can see is taken
  * out of it, since nobody approved that.
+ *
+ * One brought in from elsewhere keeps the header it came with and where it
+ * came from (Meta, under a key of its own): written back on export, shown in
+ * the list, and what an update is checked against (lib/skill-hub.ts).
  */
 
 /**
@@ -33,11 +39,12 @@ export interface MoreFile {
   size: number;
 }
 
-/** As it was, until it was changed. */
+/** As it was, until it was changed: where it came from too, for one brought from elsewhere. */
 export interface Before extends Pick<Specialty, "name" | "when" | "steps" | "why"> {
   at: number;
   text?: string;
   files: MoreFile[];
+  meta?: Meta;
 }
 
 export interface More {
@@ -52,10 +59,37 @@ export interface More {
 /** As the list shows one. */
 export interface Way extends Specialty {
   source: Source;
+  /** Where one brought in from elsewhere came from. */
+  from?: Provenance;
   /** Whether it has notes at length. */
   more: boolean;
   files: MoreFile[];
   before: number;
+}
+
+/**
+ * Where one came from, as it was kept: a file an admin chose, a source of the
+ * skill hub (lib/skill-hub.ts), or a person in the family who shared it. Said
+ * by code, never by the form: signed when it is drafted (lib/skill-hub.ts
+ * signFrom), and kept only if the signature holds.
+ */
+export interface Provenance {
+  kind: "file" | "github" | "skills-sh" | "clawhub" | "url" | "well-known" | "shared";
+  /** What names it there: the file's name, owner/repo/path, a slug, an address, or who shared it. */
+  identifier: string;
+  /** Hermes's makers' own, a repository Hermes trusts, anyone's, or someone in the family's. */
+  trust: "official" | "trusted" | "community" | "family";
+  /** Of what was brought (its SKILL.md and files, as they came), to tell an update from it. */
+  sha256: string;
+  at: number;
+  /** Where to read it where it lives. */
+  url?: string;
+}
+
+/** What one brought in from elsewhere keeps besides: its header as written (lib/skill-md.ts), and where it came from. */
+export interface Meta {
+  front?: string;
+  from?: Provenance;
 }
 
 export interface MoreInput {
@@ -69,12 +103,14 @@ export interface MoreInput {
   files?: unknown;
 }
 
-export const MAX_TEXT = 12_000;
-export const MAX_FILES = 10;
+/** As long as another agent's skill is, but for a few: Hermes calls a body past about 24,000 characters oversized. */
+export const MAX_TEXT = 60_000;
+/** As many files as Hermes lets one hold before it calls it sprawling. */
+export const MAX_FILES = 60;
 export const MAX_FILE = 200_000;
 /** Of one specialty's files, and of all a person's. */
-export const MAX_OF_ONE = 600_000;
-export const MAX_OF_ALL = 4_000_000;
+export const MAX_OF_ONE = 3_000_000;
+export const MAX_OF_ALL = 40_000_000;
 export const MAX_BEFORE = 5;
 const MAX_NAME = 60;
 const MAX_WHEN = 8;
@@ -85,13 +121,16 @@ export const MAX_STEPS = 20;
 export const MAX_STEP = 1_000;
 const MAX_WHY = 300;
 /** What an import may be before it is opened, and its SKILL.md before it is read. */
-export const MAX_ZIP = 2_000_000;
-const MAX_MD = 100_000;
+export const MAX_ZIP = 5_000_000;
+export const MAX_MD = 150_000;
+/** A zip with more in it than this is not opened. */
+const MAX_IN_ZIP = 200;
 
 const asWas = (s: Specialty, m: More, now: number): Before => ({ at: now, name: s.name, when: s.when, steps: s.steps, ...(s.why ? { why: s.why } : {}), ...(m.text ? { text: m.text } : {}), files: m.files });
 
 const textKey = (person: string, id: string) => `specialtytext:${person}:${id}`;
 const fileKey = (person: string, id: string, n: number) => `specialtyfile:${person}:${id}:${n}`;
+const metaKey = (person: string, id: string) => `specialtymeta:${person}:${id}`;
 
 const line = (v: unknown): string => (typeof v === "string" ? seen(v).text.replace(/\s+/g, " ").trim() : "");
 const lines = (v: unknown): string[] => (Array.isArray(v) ? v : []).map(line).filter(Boolean);
@@ -120,31 +159,41 @@ export interface Draft {
   text: string;
   files: { name: string; data: string }[];
   notes: string[];
+  /** The header it came with, kept with it if it is saved. */
+  front?: string;
+}
+
+/** A zip of a skill's folder: its SKILL.md, and the files beside it by their place under it. Why not, in words. */
+export async function skillInZip(bytes: Uint8Array): Promise<{ md: Uint8Array; files: ZipFile[] } | string> {
+  try {
+    const all = await readZip(bytes, { files: MAX_IN_ZIP, each: MAX_FILE, total: MAX_OF_ONE });
+    const at = all.filter((f) => /(^|\/)skill\.md$/i.test(f.name)).sort((a, b) => a.name.length - b.name.length)[0];
+    if (!at) return "there is no SKILL.md in that zip";
+    const root = at.name.slice(0, at.name.length - "SKILL.md".length);
+    return { md: at.bytes, files: all.filter((f) => f !== at && f.name.startsWith(root)).map((f) => ({ name: f.name.slice(root.length), bytes: f.bytes })) };
+  } catch (e) {
+    if (e instanceof ZipError) return e.message;
+    throw e;
+  }
 }
 
 /** A SKILL.md, or a zip of a folder with one, as a draft to be read over; why not, in words. */
 export async function importedDraft(name: string, bytes: Uint8Array): Promise<Draft | string> {
   if (bytes.length > MAX_ZIP) return `that file is over ${MAX_ZIP / 1_000_000} MB`;
-  let files: ZipFile[] = [];
-  let md: Uint8Array | undefined = bytes;
   // A zip says so itself: what it is called does not matter.
   if (bytes[0] === 0x50 && bytes[1] === 0x4b) {
-    try {
-      const all = await readZip(bytes, { files: 40, each: MAX_FILE, total: MAX_OF_ONE });
-      const at = all.filter((f) => /(^|\/)skill\.md$/i.test(f.name)).sort((a, b) => a.name.length - b.name.length)[0];
-      if (!at) return "there is no SKILL.md in that zip";
-      const root = at.name.slice(0, at.name.length - "SKILL.md".length);
-      md = at.bytes;
-      files = all.filter((f) => f !== at && f.name.startsWith(root)).map((f) => ({ name: f.name.slice(root.length), bytes: f.bytes }));
-    } catch (e) {
-      if (e instanceof ZipError) return e.message;
-      throw e;
-    }
+    const z = await skillInZip(bytes);
+    return typeof z === "string" ? z : draftOf(z.md, z.files, name.replace(/\.[^.]*$/, ""));
   }
+  return draftOf(bytes, [], name.replace(/\.[^.]*$/, ""));
+}
+
+/** A SKILL.md and the files beside it, as a draft to be read over, from a file or the skill hub; why not, in words. */
+export function draftOf(md: Uint8Array, files: readonly ZipFile[], fallback: string): Draft | string {
   if (md.length > MAX_MD) return `its words come to over ${MAX_MD / 1000} KB`;
   const raw = textIn(md);
   if (raw === null) return "its SKILL.md is not text";
-  const skill = parseSkill(raw, name.replace(/\.[^.]*$/, ""));
+  const skill = parseSkill(raw, fallback);
   if (typeof skill === "string") return skill;
   const notes = [...skill.notes];
   if (skill.body.length > MAX_TEXT) return `it is ${many(skill.body.length)} characters, and one may be ${many(MAX_TEXT)}`;
@@ -153,6 +202,7 @@ export async function importedDraft(name: string, bytes: Uint8Array): Promise<Dr
   if (skill.description.length > MAX_WHEN_TEXT) notes.push(`What it says of when to use it is long: the first ${many(MAX_WHEN_TEXT)} characters are here.`);
   const own = files.slice(0, MAX_FILES).map((f) => ({ name: moreName(f.name), ...fileSeen(f.bytes) }));
   for (const f of own) if (f.hidden) notes.push(`${f.hidden} hidden ${f.hidden === 1 ? "character was" : "characters were"} taken out of ${f.name}.`);
+  notes.push(...scanSkill([{ name: "SKILL.md", bytes: md }, ...files.slice(0, MAX_FILES)]));
   return {
     name: cut(line(skill.name), MAX_NAME),
     when: skill.description ? [cut(line(skill.description), MAX_WHEN_TEXT)] : [],
@@ -160,6 +210,7 @@ export async function importedDraft(name: string, bytes: Uint8Array): Promise<Dr
     text: skill.body,
     files: own.map((f) => ({ name: f.name, data: b64u(f.bytes) })),
     notes,
+    ...(skill.front ? { front: skill.front } : {}),
   };
 }
 
@@ -178,10 +229,17 @@ export class SpecialtyMore {
   /** Every one of a person's, as the list shows it. */
   async all(person: string): Promise<Way[]> {
     const more = await this.storage.list<More>({ prefix: `specialtytext:${person}:` });
+    const meta = await this.storage.list<Meta>({ prefix: `specialtymeta:${person}:` });
     return (await this.records.of(person)).map((s) => {
       const m = more.get(textKey(person, s.id));
-      return { ...s, source: m?.source ?? "answer", more: !!m?.text, files: m?.files ?? [], before: m?.before.length ?? 0 };
+      const from = meta.get(metaKey(person, s.id))?.from;
+      return { ...s, source: m?.source ?? "answer", ...(from ? { from } : {}), more: !!m?.text, files: m?.files ?? [], before: m?.before.length ?? 0 };
     });
+  }
+
+  /** The header one came with, and where from; empty for one that came from nowhere else. */
+  async meta(person: string, id: string): Promise<Meta> {
+    return (await this.storage.get<Meta>(metaKey(person, id))) ?? {};
   }
 
   /** One, whole; null when it is not kept. */
@@ -202,7 +260,7 @@ export class SpecialtyMore {
    * whether they may have files with one, which are for the workshop. Why not,
    * in words.
    */
-  async save(person: string, input: MoreInput, source: Source, mayFiles: boolean, now: number): Promise<Specialty | string> {
+  async save(person: string, input: MoreInput, source: Source, mayFiles: boolean, now: number, meta?: Meta): Promise<Specialty | string> {
     const name = line(input.name);
     if (!name) return "it needs a name";
     if (name.length > MAX_NAME) return `its name is ${name.length} characters, and one may be ${MAX_NAME}`;
@@ -251,7 +309,7 @@ export class SpecialtyMore {
     }
     if (fresh.length && !mayFiles) return "files are for whoever may have a job use the workshop";
     if (files.length > MAX_FILES) return `it has ${files.length} files, and it may have ${MAX_FILES}`;
-    if (files.reduce((n, f) => n + f.size, 0) > MAX_OF_ONE) return `its files come to more than ${MAX_OF_ONE / 1000} KB`;
+    if (files.reduce((n, f) => n + f.size, 0) > MAX_OF_ONE) return `its files come to more than ${MAX_OF_ONE / 1_000_000} MB`;
     if (fresh.length) {
       const held = new Map<string, number>();
       for (const [k, m] of await this.storage.list<More>({ prefix: `specialtytext:${person}:` })) for (const f of [...m.files, ...m.before.flatMap((b) => b.files)]) held.set(`${k} ${f.n}`, f.size);
@@ -264,9 +322,16 @@ export class SpecialtyMore {
     const from = had && was ? (had.source === "self" && source !== "self" ? "written" : had.source) : source;
     const s = await this.records.keep(person, { ...(was ? { id: was.id } : { fresh: true }), name, when, steps, ...(why ? { why } : {}), byName: from === "imported" }, now);
     if (typeof s === "string") return s;
-    const before = was && had ? [asWas(was, had, now), ...had.before].slice(0, MAX_BEFORE) : [];
+    const before = was && had ? [await this.wasNow(person, was, had, now), ...had.before].slice(0, MAX_BEFORE) : [];
     for (const f of fresh) await this.storage.put(fileKey(person, s.id, f.file.n), f.data);
     await this.put(person, s.id, { source: from, ...(text ? { text } : {}), files, before, next });
+    // Brought in (or a newer one brought) from elsewhere: its header and where it came from, in place of any before.
+    // A change by hand keeps them.
+    if (meta?.from) {
+      // What nobody could see taken out, and no line that would end the header early, here or in another agent's reader.
+      const front = (meta.front ? seen(meta.front).text : "").split("\n").filter((l) => !l.trimStart().startsWith("---") && l.trim() !== "...").join("\n").trim().slice(0, MAX_FRONT);
+      await this.storage.put(metaKey(person, s.id), { from: meta.from, ...(front ? { front } : {}) } satisfies Meta);
+    }
     return s;
   }
 
@@ -284,8 +349,18 @@ export class SpecialtyMore {
     if (!w || !b) return "that is not kept any more";
     const s = await this.records.keep(person, { id, name: b.name, when: b.when, steps: b.steps, ...(b.why ? { why: b.why } : {}), byName: w.more.source === "imported" }, now);
     if (typeof s === "string") return s;
-    await this.put(person, id, { source: w.more.source, ...(b.text ? { text: b.text } : {}), files: b.files, before: [asWas(w.specialty, w.more, now), ...w.more.before.filter((x) => x !== b)], next: w.more.next });
+    const asItIs = await this.wasNow(person, w.specialty, w.more, now);
+    await this.put(person, id, { source: w.more.source, ...(b.text ? { text: b.text } : {}), files: b.files, before: [asItIs, ...w.more.before.filter((x) => x !== b)], next: w.more.next });
+    // Where it came from as it was then: Check for update compares with that, and export writes that header.
+    if (b.meta?.from) await this.storage.put(metaKey(person, id), b.meta);
+    else await this.storage.delete(metaKey(person, id));
     return s;
+  }
+
+  /** What it is now, to keep as what it was: with where it came from, when it came from elsewhere. */
+  private async wasNow(person: string, s: Specialty, more: More, now: number): Promise<Before> {
+    const meta = await this.meta(person, s.id);
+    return { ...asWas(s, more, now), ...(meta.from ? { meta } : {}) };
   }
 
   /** As a zip other agents take (agentskills.io). */
@@ -293,7 +368,8 @@ export class SpecialtyMore {
     const w = await this.whole(person, id);
     if (!w) return null;
     const slug = slugOf(w.specialty.name);
-    const files: ZipFile[] = [{ name: `${slug}/SKILL.md`, bytes: new TextEncoder().encode(formatSkill({ ...w.specialty, ...(w.more.text ? { text: w.more.text } : {}) })) }];
+    const { front } = await this.meta(person, id);
+    const files: ZipFile[] = [{ name: `${slug}/SKILL.md`, bytes: new TextEncoder().encode(formatSkill({ ...w.specialty, ...(w.more.text ? { text: w.more.text } : {}), ...(front ? { front } : {}) })) }];
     for (const f of w.more.files) {
       const got = await this.file(person, id, f.n);
       if (got) files.push({ name: `${slug}/${got.name}`, bytes: got.bytes });
@@ -304,10 +380,11 @@ export class SpecialtyMore {
   /** With its record (Specialties.forget): nothing of it is left. */
   async forget(person: string, id: string): Promise<void> {
     await this.storage.delete(textKey(person, id));
+    await this.storage.delete(metaKey(person, id));
     for (const k of (await this.storage.list({ prefix: `specialtyfile:${person}:${id}:` })).keys()) await this.storage.delete(k);
   }
 
   async clear(person: string): Promise<void> {
-    for (const prefix of [`specialtytext:${person}:`, `specialtyfile:${person}:`]) for (const k of (await this.storage.list({ prefix })).keys()) await this.storage.delete(k);
+    for (const prefix of [`specialtytext:${person}:`, `specialtyfile:${person}:`, `specialtymeta:${person}:`]) for (const k of (await this.storage.list({ prefix })).keys()) await this.storage.delete(k);
   }
 }

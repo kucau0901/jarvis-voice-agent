@@ -84,18 +84,22 @@ export const specialtyRead: Tool = {
   name: "specialty_read",
   scope: "memory.read",
   pace: "fast",
-  description: "Read one of the user's specialties whole, by its name as listed: its steps, notes and why. When one listed fits what they ask, before doing it.",
+  description: "Read one of the user's specialties whole, by its name as listed: its steps, notes and why; or a file of it its notes send you to. When one listed fits what they ask, before doing it.",
   parameters: {
     type: "object",
-    properties: { name: { type: "string", description: "Its name, as listed." } },
-    required: ["name"],
+    properties: {
+      name: { type: "string", description: "Its name, as listed." },
+      file: { type: ["string", "null"], description: "A file with it, by name. Null for the specialty itself." },
+    },
+    required: ["name", "file"],
     additionalProperties: false,
   },
   async run(args, ctx) {
     const state = stateStub(ctx.env);
     if (!state) return "Specialties cannot be kept on this deployment: it has no state object.";
     const name = typeof args.name === "string" ? args.name.trim() : "";
-    return (await state.specialtyRead(ctx.env.JARVIS_PERSON || OWNER, name, !ctx.asked, Date.now())) ?? `No specialty is called "${name}".`;
+    const file = typeof args.file === "string" ? args.file.trim() : "";
+    return (await state.specialtyRead(ctx.env.JARVIS_PERSON || OWNER, name, file, !ctx.asked, Date.now())) ?? `No specialty is called "${name}".`;
   },
 };
 

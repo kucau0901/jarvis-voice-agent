@@ -324,11 +324,13 @@ const EXPECTED: Record<string, { model: string; tools: string[]; input: string }
 // chat kept, between days or around a line it found (lib/transcript.ts).
 // Raised by 605 bytes for everyone with memory.read, at the owner's word (1 Dec 2026): specialty_read, to read one of
 // their ways whole by the name each question now lists, and about_user, what is known of them reasoned over, as Hermes has.
+// Raised by 152 bytes for everyone with memory.read, at the owner's word (1 Dec 2026): specialty_read's file, one of
+// a way's files read in chat by name, as Hermes's skill_view reads a skill's references (level 2 of three).
 const PREFIX_MAX: Record<string, number> = {
-  "owner key, nothing set up": 55_273,
-  "admin, everything set up": 87_287,
-  "adult": 75_122,
-  "child": 63_616,
+  "owner key, nothing set up": 55_425,
+  "admin, everything set up": 87_439,
+  "adult": 75_274,
+  "child": 63_768,
   "guest with a pass": 22_121,
 };
 
