@@ -192,7 +192,7 @@ console.log("\nthe tool");
 
   reply = { ok: true, text: "Filesystem  Size  Used\n/dev/disk3  460G  200G", image: null };
   const ran = await run({ op: "run", text: "df -h" }, "how much disk is free on my Mac?");
-  check("a command runs, for two minutes at most", asked.at(-1)!.req.op === "run" && asked.at(-1)!.req.text === "df -h" && asked.at(-1)!.req.ms === 120_000);
+  check("a command runs, for five minutes at most: the most the desktop app takes", asked.at(-1)!.req.op === "run" && asked.at(-1)!.req.text === "df -h" && asked.at(-1)!.req.ms === 300_000);
   check("its output is data, but not someone else's: another command may follow it", ran.text.includes("460G") && !hasQuoted(ran.text), ran.text);
 
   online = ["d_office", "d_home"];
@@ -218,7 +218,8 @@ console.log("\nthe tool");
   reply = "offline";
   check("a Mac that did not answer: said so", /did not answer/.test((await run({}, "look at my Mac")).text));
   reply = "late";
-  check("a command that ran out of time may still be running", /may still be running/.test((await run({ op: "run", text: "brew upgrade" }, "update brew on my Mac")).text));
+  check("a command that ran out of time may still be running: checked before it runs again", /may still be running.*check before running it again/.test((await run({ op: "run", text: "brew upgrade" }, "update brew on my Mac")).text));
+  check("a look that took too long says nothing of commands", !/check before/.test((await run({}, "look at my Mac")).text));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
