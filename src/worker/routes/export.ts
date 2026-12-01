@@ -9,12 +9,28 @@ import { dayOf } from "../lib/usage.ts";
 import { jobView } from "./jobs.ts";
 import { JARVIS_VERSION } from "./version.ts";
 import { viewOf } from "../lib/proposals.ts";
+import type { Said } from "../lib/conversation.ts";
+import type { StateApi } from "../lib/state-host.ts";
+
+/** Rows of the conversation read at a time: a year of a busy person's is far more than one call should carry. */
+const PAGE = 2000;
+
+/** The whole year of their conversation kept (lib/conversation.ts), read a page at a time. */
+async function yearOf(state: StateApi, me: string, now: number): Promise<Said[]> {
+  const all: Said[] = [];
+  for (let after = 0; ; ) {
+    const page = await state.conversationPage(me, after, PAGE, now);
+    all.push(...page.map((r) => r.s));
+    if (page.length < PAGE) return all;
+    after = page[page.length - 1]!.n;
+  }
+}
 
 /**
  *   GET /api/export   everything Jarvis keeps of the asker, as one JSON file
  *
  * Their memory (and the family's shared book, for one in a family), their
- * specialties, projects, past attempts, routines, panels, conversation, jobs and what they proposed, and the household's settings with
+ * specialties, projects, past attempts, routines, panels, the year of conversation kept, jobs and what they proposed, and the household's settings with
  * no secret among them: a secret is never sent to the browser, here as in
  * Settings. Admins only (lib/scopes.ts), and only their own: nobody else's
  * words are in it.
@@ -37,7 +53,7 @@ export async function handleExport(req: Request, env: Env, principal: Principal)
     env.JARVIS_FAMILY ? state.loadReference(env.JARVIS_FAMILY) : null,
     state.listRoutines(),
     state.panelsOf(me),
-    state.conversationOf(me, now),
+    yearOf(state, me, now),
     state.listJobs(),
     state.getSettings(),
     state.specialtiesAll(me),

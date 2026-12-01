@@ -46,7 +46,7 @@ import type { ChatMessage } from "./chat.ts";
 import type { Panel, PanelItem, Reading } from "./panels.ts";
 import type { LoginView, SavedLogin } from "./vault.ts";
 import type { Spot } from "./spots.ts";
-import type { Said } from "./conversation.ts";
+import type { Days, Said } from "./conversation.ts";
 import type { PlanFailure, PlanStatus } from "./chatgpt-plan.ts";
 import type { Grant } from "./scopes.ts";
 import type { Change, Prefs } from "./house.ts";
@@ -671,8 +671,12 @@ interface PanelApi {
 interface ConversationApi {
   conversationOf(person: string, now: number): Promise<Said[]>;
   conversationAdd(person: string, said: Said[], now: number): Promise<void>;
-  /** Emptied, and every open screen of theirs told. */
-  conversationClear(person: string): Promise<void>;
+  /** Chat started again empty, and every open screen of theirs told; with `forget`, all of it deleted. */
+  conversationClear(person: string, forget?: boolean): Promise<void>;
+  conversationLookBack(person: string, words: string, days: Days, around: string | null, timeZone: string, now: number): Promise<Said[]>;
+  conversationSearch(person: string, words: string, limit: number, now: number): Promise<{ s: Said; holds: number }[]>;
+  conversationPage(person: string, after: number, limit: number, now: number): Promise<{ n: number; s: Said }[]>;
+  conversationSize(): Promise<{ messages: number; bytes: number }>;
 }
 
 /** Pictures Jarvis made (lib/images.ts; state.ts). */

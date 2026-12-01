@@ -32,6 +32,8 @@ interface UsageView {
   byPerson?: Record<string, { questions: number; cost: { router: number; live: number; jobs: number } }>;
   /** The month's budget in US dollars (Settings → OpenAI), for those who see everyone's; null for none. */
   budget?: number | null;
+  /** The year of chat kept, for everyone, and all Jarvis stores in bytes (lib/transcript.ts), for those who see everyone's. */
+  chat?: { messages: number; bytes: number };
 }
 
 /** Dollars as the panel says them: small amounts are the usual case. */
@@ -301,6 +303,7 @@ export class Settings {
       }
       const d = u.today;
       line("Today:", `${d.questions} question${d.questions === 1 ? "" : "s"}, about ${money(d.cost.router + d.cost.live + d.cost.jobs)}.`);
+      if (u.chat) line("Chat kept:", `${u.chat.messages.toLocaleString()} messages from the past year; all Jarvis keeps takes ${(u.chat.bytes / 1e6).toFixed(1)} MB.`);
       if (u.medianMs !== null) line("Typical answer:", `${(u.medianMs / 1000).toFixed(1)} s, over the last ${u.recent.filter((e) => e.seconds === undefined && e.surface !== "job" && e.surface !== "image").length} questions.`);
       if (u.slowest.length) {
         lines.push(node("h4", "Slowest recently"));

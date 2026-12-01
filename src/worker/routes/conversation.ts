@@ -8,9 +8,10 @@ import { asSaid, MAX_POSTED, MAX_TEXT, type Said } from "../lib/conversation.ts"
  * Your conversation with Jarvis, kept (lib/conversation.ts): each person's
  * own, never a device's (the gate refuses devices everything under /api/hub/).
  *
- *   GET    /api/hub/conversation   {said}: yours, oldest first
- *   POST   /api/hub/conversation   {said: [{id, role, text, files?, replyTo?, links?}]}: what was just said
- *   DELETE /api/hub/conversation   emptied, on every screen of yours
+ *   GET    /api/hub/conversation            {said}: yours as Chat shows it, oldest first
+ *   POST   /api/hub/conversation            {said: [{id, role, text, files?, replyTo?, links?}]}: what was just said
+ *   DELETE /api/hub/conversation            Clear chat: started again empty on every screen of yours, still kept a year
+ *   DELETE /api/hub/conversation?forget=1   Forget chat history (Memory): all of it deleted
  */
 
 // Each message's words, its names and replies, and an answer's links (six of up to 620 characters).
@@ -23,7 +24,7 @@ export async function handleConversation(req: Request, env: Env, principal: Prin
   const now = Date.now();
   if (req.method === "GET") return json({ said: await state.conversationOf(me, now) });
   if (req.method === "DELETE") {
-    await state.conversationClear(me);
+    await state.conversationClear(me, new URL(req.url).searchParams.get("forget") === "1");
     return json({ ok: true });
   }
   if (req.method !== "POST") return err(405, "method not allowed");

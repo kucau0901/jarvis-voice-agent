@@ -1,14 +1,15 @@
 import type { Env } from "../types.ts";
 import { allows, type Grant } from "./scopes.ts";
 import { stateStub } from "./state-client.ts";
-import { asked, matching } from "./conversation.ts";
+import { asked } from "./transcript.ts";
 import { memoryFor, search, tokenise } from "./memory.ts";
 import { findMail, type MailFound } from "../tools/gmail.ts";
 
 /**
- * Chat's search box (routes/search.ts): what you and Jarvis said, what it
- * remembers and your mail, looked through at once and grouped, as Hark's
- * search has them. By words only: no model, no embeddings, nothing counted as
+ * Chat's search box (routes/search.ts): what you and Jarvis said this past
+ * year (its full-text index, lib/transcript.ts), what it remembers and your
+ * mail, looked through at once and grouped, as Hark's search has them. By
+ * words only: no model, no embeddings, nothing counted as
  * a use of a fact, so it costs nothing and is the same on the ChatGPT plan or
  * a key. Each section only for whoever may read it: memory with
  * `memory.read`, mail with `mail`; a section they may not search is null, one
@@ -62,9 +63,9 @@ export async function searchAll(env: Env, grants: readonly Grant[], person: stri
   const words = asked(q);
 
   const messages = async () => {
-    const found = matching(state ? await state.conversationOf(person, now) : [], q).slice(0, MAX_MESSAGES);
+    const found = state ? await state.conversationSearch(person, q, MAX_MESSAGES, now) : [];
     return {
-      all: found.length > 0 && found[0]!.n === words.length,
+      all: found.length > 0 && found[0]!.holds === words.length,
       hits: found.map(({ s }): MessageHit => ({
         id: s.id,
         at: s.at,

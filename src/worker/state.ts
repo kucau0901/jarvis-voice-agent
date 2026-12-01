@@ -27,7 +27,7 @@ import { HUB_METHODS, HubHost, liveSessionIds } from "./lib/hub.ts";
 import { Relays, type Relay, type RelayDeps, type RelayKind } from "./lib/relays.ts";
 import { Chat, dmId, talksAbout, type ChatMessage } from "./lib/chat.ts";
 import { Panels, type PanelItem, type PanelRefreshDeps, type Reading } from "./lib/panels.ts";
-import { alertSaid, Conversation, type Said } from "./lib/conversation.ts";
+import { alertSaid, Conversation, type Days, type Said } from "./lib/conversation.ts";
 import { Images, type StoredImage } from "./lib/images.ts";
 import { Specialties, type Procedure, type Specialty } from "./lib/specialties.ts";
 import { SpecialtyMore, type MoreInput, type Source } from "./lib/specialty-more.ts";
@@ -133,7 +133,7 @@ export class JarvisState extends DurableObject<Env> {
     this.scheduler = new Scheduler(ctx.storage, () => this.schedulerDeps());
     this.chat = new Chat(ctx.storage);
     this.panels = new Panels(ctx.storage);
-    this.conversation = new Conversation(ctx.storage);
+    this.conversation = new Conversation(ctx.storage, ctx.storage.sql);
     this.images = new Images(ctx.storage);
     this.specialties = new Specialties(ctx.storage);
     this.ways = new SpecialtyMore(ctx.storage);
@@ -416,7 +416,7 @@ export class JarvisState extends DurableObject<Env> {
     await this.panels.forget(person);
     await new Vault(this.ctx.storage).forget(person);
     await new Spots(this.ctx.storage).forget(person);
-    await this.conversation.clear(person);
+    await this.conversation.forget(person);
     await this.images.clear(person);
     await this.pages.clear(person);
     await this.specialties.clear(person);
@@ -1474,6 +1474,26 @@ export class JarvisState extends DurableObject<Env> {
     return this.conversation.list(person, now);
   }
 
+  /** What look_back finds in the year kept (tools/conversation.ts), its days read in `timeZone`. */
+  conversationLookBack(person: string, words: string, days: Days, around: string | null, timeZone: string, now: number) {
+    return this.conversation.lookBack(person, words, days, around, (at) => dayOf(at, timeZone), now);
+  }
+
+  /** Chat's search (lib/search.ts). */
+  conversationSearch(person: string, words: string, limit: number, now: number) {
+    return this.conversation.search(person, words, limit, now);
+  }
+
+  /** The year kept, a page at a time (routes/export.ts). */
+  conversationPage(person: string, after: number, limit: number, now: number) {
+    return this.conversation.page(person, after, limit, now);
+  }
+
+  /** How much chat is kept, for everyone (Settings → Usage). */
+  conversationSize() {
+    return this.conversation.size();
+  }
+
   /** Watch a thing in the house whatever its kind, leave it out, or let its kind decide again (lib/house.ts, tools/house.ts). */
   houseWatchSet(entity: string, choice: "watch" | "ignore" | "default"): Promise<Prefs | string> {
     return this.house.setPref(entity, choice);
@@ -1601,9 +1621,13 @@ export class JarvisState extends DurableObject<Env> {
     if (due.length) await this.rearm();
   }
 
-  /** Cleared on every open screen of theirs too, not only the one it was cleared on. */
-  async conversationClear(person: string) {
-    await this.conversation.clear(person);
+  /**
+   * Clear chat: Chat starts again empty on every open screen of theirs, not only the one it was cleared on.
+   * What was said is still kept for its year, for look_back and Search; `forget` (Memory → Forget chat history) deletes it.
+   */
+  async conversationClear(person: string, forget = false) {
+    if (forget) await this.conversation.forget(person);
+    else await this.conversation.clear(person, Date.now());
     // What they asked goes with it, so no routine is offered from it (lib/habits.ts); what was offered stays offered.
     await this.habits.clearAsked(person);
     // The pictures and pages made in it go with it (lib/images.ts, lib/pages.ts).

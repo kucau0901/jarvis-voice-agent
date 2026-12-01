@@ -4,6 +4,8 @@ import { searchAll, MAX_MESSAGES } from "../src/worker/lib/search.ts";
 import { handleSearch } from "../src/worker/routes/search.ts";
 import { requiredScope } from "../src/worker/lib/scopes.ts";
 import { tokenise, type Fact, type Kind } from "../src/worker/lib/memory.ts";
+import { Conversation } from "../src/worker/lib/conversation.ts";
+import { memorySql } from "./sql.ts";
 
 let pass = 0;
 let fail = 0;
@@ -24,18 +26,22 @@ const books: Record<string, Fact[]> = {
   "": [fact("f1", "The car insurance renews in March with Example Insurance"), fact("f2", "Sara likes jazz", "preference")],
   "fam:s_test": [fact("f3", "The house insurance is with Example Cover")],
 };
+// The person's conversation, kept as the object keeps it (lib/conversation.ts, in Node's SQLite).
+const kept = new Conversation({ get: async () => undefined, put: async () => {}, delete: async () => true, list: async () => new Map() }, memorySql());
+await kept.add("owner", [
+  said("c1", "user", "When does the car insurance renew?", T),
+  said("c2", "assistant", "Your car insurance renews on 3 March.", T + 1),
+  said("c3", "user", "Play something calm", T + 2),
+  said("c4", "assistant", "Insurance: nothing new in the mail today.", T + 3, { routine: { id: "rt_1", name: "Mail check" } }),
+] as never, T + 3);
 const asked: string[] = [];
 const stub = new Proxy({}, {
   get: (_t, m) => (m === "then" ? undefined : async (...args: unknown[]) => {
     asked.push(String(m));
     if (m === "loadMemory") return { rev: 1, facts: books[String(args[0] ?? "")] ?? [], trash: [] };
     if (m === "loadReference") return { rev: 1, facts: [] };
-    if (m === "conversationOf") return [
-      said("c1", "user", "When does the car insurance renew?", T),
-      said("c2", "assistant", "Your car insurance renews on 3 March.", T + 1),
-      said("c3", "user", "Play something calm", T + 2),
-      said("c4", "assistant", "Insurance: nothing new in the mail today.", T + 3, { routine: { id: "rt_1", name: "Mail check" } }),
-    ];
+    // The same conversation stands in for whoever asks: whose is the object's to keep apart (test/conversation.test.ts).
+    if (m === "conversationSearch") return kept.search("owner", ...(args.slice(1) as [string, number, number]));
     return undefined;
   }),
 });

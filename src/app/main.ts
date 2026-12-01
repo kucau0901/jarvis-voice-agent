@@ -1380,7 +1380,7 @@ function forgetChat() {
   history.clear();
   reply.clear();
 }
-arm($<HTMLButtonElement>("clearChat"), "Clear all of it?", () =>
+arm($<HTMLButtonElement>("clearChat"), "Clear the screen?", () =>
   clearKept(key).then(forgetChat, (e) => status(`not cleared: ${e instanceof Error ? e.message : String(e)}`, true)));
 
 /** A card in a row of its own, in the thread above what is still working. */

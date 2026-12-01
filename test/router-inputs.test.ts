@@ -307,11 +307,13 @@ const EXPECTED: Record<string, { model: string; tools: string[]; input: string }
 // the desktop app, used when they ask (27 Nov 2026).
 // Raised by 264 more for the same two, at the owner's word: an app on their Mac is looked at by its name and used
 // where it is, behind their own, and brought forward only when they agree (27 Nov 2026).
+// Raised by 115 bytes for everyone with memory.read, at the owner's word (1 Dec 2026): look_back reads the year of
+// chat kept, between days or around a line it found (lib/transcript.ts).
 const PREFIX_MAX: Record<string, number> = {
-  "owner key, nothing set up": 54_553,
-  "admin, everything set up": 86_567,
-  "adult": 74_402,
-  "child": 62_896,
+  "owner key, nothing set up": 54_668,
+  "admin, everything set up": 86_682,
+  "adult": 74_517,
+  "child": 63_011,
   "guest with a pass": 22_121,
 };
 
