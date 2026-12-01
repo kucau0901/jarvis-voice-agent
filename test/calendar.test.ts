@@ -16,6 +16,22 @@ function check(name: string, cond: boolean, got?: unknown) {
   }
 }
 
+/** Wed 25 Nov 2026, 10:00 in Kuala Lumpur: before the December the cases below are set in. */
+const BEFORE_DECEMBER = Date.UTC(2026, 10, 25, 2);
+/** The clock held at `moment` while `fn` runs, so what a case says of a fixed date never changes as the real days go by. */
+async function heldAt<T>(moment: number, fn: () => Promise<T>): Promise<T> {
+  const Real = Date;
+  globalThis.Date = new Proxy(Real, {
+    construct: (target, args) => Reflect.construct(target, args.length ? args : [moment]),
+    get: (target, key) => (key === "now" ? () => moment : Reflect.get(target, key)),
+  });
+  try {
+    return await fn();
+  } finally {
+    globalThis.Date = Real;
+  }
+}
+
 /** Nothing below reaches the network: every case returns before the first fetch. */
 const ctx = (over: Record<string, unknown> = {}) =>
   ({
@@ -239,7 +255,7 @@ console.log("\nany dates ahead: next month, a free day");
     });
   }) as typeof fetch;
   try {
-    const run = async (args: Record<string, unknown>) => String(await calendarCheck.run({ limit: 5, account: null, from: null, to: null, ...args }, ctx({ env })));
+    const run = async (args: Record<string, unknown>) => String(await heldAt(BEFORE_DECEMBER, () => calendarCheck.run({ limit: 5, account: null, from: null, to: null, ...args }, ctx({ env }))));
     const out = await run({ range: "dates", from: "2026-12-01", to: "2026-12-31" });
     const q = new URL(asked[0]!).searchParams;
     check("every one of them is asked for, whatever number it gave", q.get("maxResults") === "100" && q.get("timeMin") === "2026-11-30T16:00:00.000Z" && q.get("timeMax") === "2026-12-31T16:00:00.000Z", asked);
@@ -390,7 +406,7 @@ console.log("\nmoving, renaming and removing an event (calendar_change)");
   check("rename and a new place: only those are sent, tidied", JSON.stringify(rename) === JSON.stringify({ summary: "Team lunch (moved)", location: "Hall B" }), rename);
   check("…and said", /renamed “Team lunch \(moved\)”, now at Hall B\.$/.test(renamed.out), renamed.out);
 
-  const allDay = await run({ ...own, start: { date: "2026-12-01" }, end: { date: "2026-12-03" } }, { start: "2026-12-10T09:00:00+08:00" });
+  const allDay = await heldAt(BEFORE_DECEMBER, () => run({ ...own, start: { date: "2026-12-01" }, end: { date: "2026-12-03" } }, { start: "2026-12-10T09:00:00+08:00" }));
   const day = JSON.parse(sent(allDay, "PATCH")?.body ?? "{}") as { start?: unknown; end?: unknown };
   check("an all-day event moves to that day, keeping its two days", JSON.stringify(day) === JSON.stringify({ start: { date: "2026-12-10" }, end: { date: "2026-12-12" } }), day);
 
