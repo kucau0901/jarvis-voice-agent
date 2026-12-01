@@ -1143,6 +1143,9 @@
   .panel .routine .rwhen { font-size: 13px; color: var(--fg); overflow-wrap: anywhere; }
   .panel .routine .rfacts { font-size: 12px; color: var(--dim); overflow-wrap: anywhere; }
   .panel .routine .rfacts.bad { color: var(--danger); }
+  /* A change Jarvis suggests (ui/SpecialtyDraft.ts): told apart by line, not colour alone. */
+  .panel .waydiff del { color: var(--danger); text-decoration: line-through; overflow-wrap: anywhere; }
+  .panel .waydiff ins { color: var(--ok); text-decoration: underline dotted; text-underline-offset: 3px; overflow-wrap: anywhere; }
   /* Search (ui/Search.ts): a message or a mail found is pressed to go to it. */
   .panel .routine.found.go { cursor: pointer; }
   .panel .routine.found .rtop small { color: var(--dim); }

@@ -32,6 +32,7 @@ import { Images, type StoredImage } from "./lib/images.ts";
 import { MAX_SPECIALTIES, nameOf, Specialties, type Specialty } from "./lib/specialties.ts";
 import { SpecialtyMore, type Meta, type MoreInput, type Source } from "./lib/specialty-more.ts";
 import { SpecialtyShares } from "./lib/specialty-share.ts";
+import { SpecialtyDrafts } from "./lib/specialty-drafts.ts";
 import { textIn } from "./lib/skill-md.ts";
 import { Curator } from "./lib/curator.ts";
 import { asQuotedData } from "./lib/quote.ts";
@@ -117,6 +118,8 @@ export class JarvisState extends DurableObject<Env> {
   private specialties: Specialties;
   private ways: SpecialtyMore;
   private shares: SpecialtyShares;
+  /** Changes Jarvis suggests to a way, each kept or not by its person (lib/specialty-drafts.ts). */
+  private drafts: SpecialtyDrafts;
   /** Ways Jarvis learned by itself, put away when unused (lib/curator.ts). */
   private curator: Curator;
   /** What its person said of facts that may no longer be true (lib/true-now.ts). */
@@ -149,6 +152,7 @@ export class JarvisState extends DurableObject<Env> {
     this.specialties = new Specialties(ctx.storage);
     this.ways = new SpecialtyMore(ctx.storage);
     this.shares = new SpecialtyShares(ctx.storage, this.ways);
+    this.drafts = new SpecialtyDrafts(ctx.storage, this.ways);
     this.curator = new Curator(ctx.storage);
     this.trueNow = new TrueNow(ctx.storage);
     this.projects = new Projects(ctx.storage);
@@ -436,6 +440,7 @@ export class JarvisState extends DurableObject<Env> {
     await this.specialties.clear(person);
     await this.ways.clear(person);
     await this.shares.clear(person);
+    await this.drafts.clear(person);
     await this.curator.clear(person);
     await this.trueNow.clear(person);
     await this.projects.clear(person);
@@ -1177,6 +1182,29 @@ export class JarvisState extends DurableObject<Env> {
 
   specialtyPutBack(person: string, id: string, at: number, now: number) {
     return this.ways.putBack(person, id, at, now);
+  }
+
+  /** As one was before the first suggestion of Jarvis's for it was kept, to put back. */
+  specialtyFirst(person: string, id: string) {
+    return this.ways.first(person, id);
+  }
+
+  /* ---------- A change Jarvis suggests to a way, kept by its person's tap (lib/specialty-drafts.ts) ---------- */
+
+  specialtyDrafts(person: string, now: number) {
+    return this.drafts.list(person, now);
+  }
+
+  specialtyDraftRead(person: string, id: string, now: number) {
+    return this.drafts.read(person, id, now);
+  }
+
+  specialtyDraftKeep(person: string, id: string, baseHash: string, draftHash: string, mayComputer: boolean, now: number) {
+    return this.drafts.keep(person, id, baseHash, draftHash, mayComputer, now);
+  }
+
+  specialtyDraftDrop(person: string, id: string) {
+    return this.drafts.drop(person, id);
   }
 
   /** Those put away, unused (lib/curator.ts): Memory → Specialties → Archived. */

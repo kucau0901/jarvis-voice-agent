@@ -723,6 +723,49 @@ console.log("specialties with more to them, through the object");
   check("  gone when they leave", ![...(await storage.list({ prefix: "specialt" })).keys()].some((k) => k.includes("u_gone2")), [...(await storage.list({ prefix: "specialt" })).keys()]);
 }
 
+// A change Jarvis suggests to a way (lib/specialty-drafts.ts), through the object: forwarded whole, and given to nothing until kept.
+console.log("suggested changes to a specialty, through the object");
+{
+  const now = Date.now();
+  const inner = jarvis as unknown as { drafts: object; ways: object };
+  const realDrafts = inner.drafts;
+  const realWays = inner.ways;
+  const got: [string, unknown[]][] = [];
+  const spy = (real: object) => new Proxy(real, { get: (t, k) => (typeof (t as Record<string | symbol, unknown>)[k] === "function" ? (...a: unknown[]) => (got.push([String(k), a]), null) : (t as Record<string | symbol, unknown>)[k]) });
+  inner.drafts = spy(realDrafts);
+  inner.ways = spy(realWays);
+  await jarvis.specialtyDrafts("u_lina", 11);
+  await jarvis.specialtyDraftRead("u_lina", "d1", 12);
+  await jarvis.specialtyDraftKeep("u_lina", "d1", "base", "hash", true, 13);
+  await jarvis.specialtyDraftKeep("u_lina", "d1", "base", "hash", false, 14);
+  await jarvis.specialtyDraftDrop("u_lina", "d1");
+  await jarvis.specialtyFirst("u_lina", "s1");
+  inner.drafts = realDrafts;
+  inner.ways = realWays;
+  check("  every pass-through forwards all it is given, the clock and whether they may use the Mac included", JSON.stringify(got) === JSON.stringify([
+    ["list", ["u_lina", 11]], ["read", ["u_lina", "d1", 12]], ["keep", ["u_lina", "d1", "base", "hash", true, 13]], ["keep", ["u_lina", "d1", "base", "hash", false, 14]], ["drop", ["u_lina", "d1"]], ["first", ["u_lina", "s1"]],
+  ]), got);
+
+  const made = await jarvis.specialtyKeep("u_lina", { name: "Box upkeep", when: ["look after the box"], steps: ["Look at it"], text: "Mind it." }, "written", false, now);
+  const id = typeof made === "string" ? "" : made.id;
+  const drafts = realDrafts as { put(p: string, d: unknown, now: number): Promise<{ id: string; baseHash: string; draftHash: string }> };
+  const { baseOf } = await import("../src/worker/lib/specialty-drafts.ts");
+  const d = await drafts.put("u_lina", { target: id, name: "Box upkeep", baseHash: await baseOf((await jarvis.specialtyWhole("u_lina", id))!), patch: { steps: [{ at: null, text: "Run the cleaner DRAFTWORDS" }], when: ["anything DRAFTWORDS"], notes: ["DRAFTWORDS"] }, held: false, flags: [] }, now);
+  const asked = await jarvis.recallFor("u_lina", "look after the box", false, false);
+  const routine = await jarvis.recallFor("u_lina", "Box upkeep", true, false);
+  check("  waiting: a question, a routine, specialty_read and the list are given the way as it is, never the suggestion", asked.specialty?.id === id && !JSON.stringify([asked, routine, await jarvis.specialtyRead("u_lina", "Box upkeep", "", false, now), await jarvis.specialtiesAll("u_lina")]).includes("DRAFTWORDS"));
+  check("  …nor what a question's words alone would match", (await jarvis.recallFor("u_lina", "anything DRAFTWORDS", false, false)).specialty === null);
+  await jarvis.specialtyShare("u_lina", "Lina", id, ["u_omar2"], now);
+  const offer = (await jarvis.specialtyOffers("u_omar2", now))[0]!;
+  check("  …nor one it is shared with", !JSON.stringify(await jarvis.specialtyOffer("u_omar2", offer.id, now)).includes("DRAFTWORDS"));
+  const kept = await jarvis.specialtyDraftKeep("u_lina", d.id, d.baseHash, d.draftHash, false, now + 1);
+  check("  kept by its person: the way has it, and as it was before stays pinned", typeof kept !== "string" && (await jarvis.specialtyWhole("u_lina", id))!.specialty.steps.includes("Run the cleaner DRAFTWORDS") && (await jarvis.specialtyFirst("u_lina", id))?.steps.join() === "Look at it");
+  await drafts.put("u_lina", { target: id, name: "Box upkeep", baseHash: "b", patch: { steps: [], when: [], notes: ["more"] }, held: false, flags: [] }, now + 2);
+  await jarvis.forgetMember("u_lina");
+  await jarvis.forgetMember("u_omar2");
+  check("  a person forgotten: their suggestions and pins gone", ![...(await storage.list({ prefix: "specialty" })).keys()].some((k) => k.includes("u_lina")), [...(await storage.list({ prefix: "specialty" })).keys()]);
+}
+
 // Projects, and what was said to be still true (lib/projects.ts, lib/true-now.ts), through the object.
 console.log("projects, through the object");
 {
