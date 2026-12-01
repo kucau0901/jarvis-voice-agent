@@ -84,6 +84,8 @@ const PROMPT_SHA256 = "c280befa091ac48db16658f79d8184ff1fd06b5b63e2fed1c926ea0b8
 // workshop set up): none of these cases. job_control gains remove and harder (26 Nov 2026).
 // computer (tools/computer.ts, scope computer, never a role's but an admin's): the owner key and the admin only
 // (27 Nov 2026).
+// computer gains background commands on their Macs (run's `background`, op process with list, poll and stop, a `handle`):
+// a tool's schema and description are not among what is pinned here, so no entry below changes (2 Dec 2026).
 const EXPECTED: Record<string, { model: string; tools: string[]; input: string }> = {
  "owner key, nothing set up": {
   "model": "gpt-6-luna",
@@ -326,9 +328,11 @@ const EXPECTED: Record<string, { model: string; tools: string[]; input: string }
 // their ways whole by the name each question now lists, and about_user, what is known of them reasoned over, as Hermes has.
 // Raised by 152 bytes for everyone with memory.read, at the owner's word (1 Dec 2026): specialty_read's file, one of
 // a way's files read in chat by name, as Hermes's skill_view reads a skill's references (level 2 of three).
+// Raised by 556 bytes for the owner key and the admin, at the owner's word, by computer: background commands on their
+// Macs, started by run with background true, and listed, polled and stopped by their handles (2 Dec 2026).
 const PREFIX_MAX: Record<string, number> = {
-  "owner key, nothing set up": 55_425,
-  "admin, everything set up": 87_439,
+  "owner key, nothing set up": 55_981,
+  "admin, everything set up": 87_995,
   "adult": 75_274,
   "child": 63_768,
   "guest with a pass": 22_121,

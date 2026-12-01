@@ -3014,7 +3014,8 @@ So the boundary is who may ask and when, and it is drawn in code:
 - **Seen, and stopped.** While Jarvis uses the Mac, a banner says so on its
   screen (kept out of screenshots) and the menu bar's icon changes. A shortcut
   stops what runs and turns control off; every look, act and command is in a
-  log on the Mac.
+  log on the Mac. A command running in the background (below) shows in the
+  menu bar's menu instead, each with its own Stop, not in the banner.
 - **Several Macs, each on its own.** A person may have any number; each is
   named, and one is picked by its name's words, or is the only one online.
   "All my Macs" is one call per Mac in the same hop, run at once. A Mac asleep,
@@ -3029,7 +3030,9 @@ app, signed in as its person. Had the page been able to run commands, anything
 that ran in it could. Instead the app keeps the Mac's own token (`alerts`,
 `computer`) in its main process, in the system's keychain, and opens its own
 socket with it; the page only hands it over once, at linking. The answers come
-back on that socket, as a screen's ack does: no route is added.
+back on that socket, as a screen's ack does. The one route a Mac calls with that
+token, besides a build's, is to say that a command it ran in the background
+ended.
 
 **What it does not protect against.** A command's output can steer the next
 command in the same turn (a page fetched with `curl`); a past answer that
@@ -3047,6 +3050,65 @@ when a command took too long, so that it is checked before it is run again.
 And a Mac's permission prompts (Files and
 Folders, Automation) wait for a person: a command that meets one waits until it
 runs out of time: five minutes, the most the desktop app takes.
+
+### Background commands
+
+Long work on a Mac (an update of many packages, a backup, a big copy, an image
+build) does not fit a turn: the turn, the chat box, a voice session and the
+Mac's one slot for requests would all be held open, and an answer lost to a
+closed screen or a Mac that slept is lost for good. So a command may run in the
+background (`run` with `background` true; `lib/mac-commands.ts`): the turn gets
+a handle at once, the Mac keeps the process, and its person is told when it
+ends, even with every screen closed. This is the first thing that outlives a
+turn on the person's real computer, so its gates are the command's:
+
+- **Started and stopped only as a command is run.** Starting one is a `run`,
+  with every gate above. Stopping one (`process` with `stop`) needs the same
+  clean turn and their own words, not overheard: otherwise a mail or a page
+  that says "stop it" could end a backup or an upgrade halfway. Listing and
+  polling need their own words, as every use does; a poll's output is the
+  command's own, fenced as a run's is.
+- **Only theirs, only on its Mac.** A handle is found among the person's own
+  commands and goes to the Mac it runs on, never one named in the call.
+  Listing needs no Mac: it is what Jarvis keeps.
+- **Told by code, with nothing it printed.** When it ends, the Mac says so by
+  its own request (`POST /api/v1/computer/command`), taken once, only from
+  that Mac and only for a handle that waits on it. Jarvis writes the alert
+  itself: the command cut short, the Mac, how it ended and how long it ran. It
+  is kept in the conversation as a program's report (`source` `api`), as a
+  component's is. What the command printed stays in a log on the Mac and is read
+  only by a poll, in a turn of the person's own: a stranger's words in a
+  container's log never ride in on an alert, waiting for a later "do it".
+- **The Mac's limits.** Three at once, never the same command twice while one
+  runs, and six hours each; all kept by the Mac, which alone knows what is
+  still running. Its output goes to a file, not a pipe, so quitting the app
+  does not kill it, and the app finds them again when it opens; one that
+  ended while it was closed is reported as ended, how not known. Stop, and
+  the menu's Stop for each, end them. A Mac whose app has not said it can run
+  them (`computer.hello`) is never asked to, and says to update it.
+- **A Mac that sleeps pauses it.** The app keeps the Mac from sleeping by
+  itself while one runs, but a laptop whose lid closes sleeps anyway, and a
+  connection to another machine may drop meanwhile.
+
+Long work on another machine over `ssh` is best started there, detached, with
+its own log and exit file under a lock, and waited for by one background
+command, so that running it again after a dropped connection only waits again
+and never starts a second copy:
+
+```sh
+ssh -o BatchMode=yes nas.example.com 'J=/srv/jobs/update; mkdir -p /srv/jobs;
+  if mkdir "$J.lock" 2>/dev/null; then nohup sh -c "long-update; echo \$? > $J.exit" > $J.log 2>&1 < /dev/null & fi;
+  while [ ! -f $J.exit ]; do sleep 30; done; tail -n 40 $J.log; exit $(cat $J.exit)'
+```
+
+**What it does not protect against.** A process the command detaches (a
+`docker compose up -d`, a `nohup` inside it) survives Stop, as it does for a
+command in the foreground. Two different commands aimed at the same machine
+elsewhere are not told apart: only the way they are written (one at a time, a
+lock) keeps two updates from running at once there. A poll's output can steer
+the next command in that turn, as a run's can. A Mac whose app lost its list
+(its data deleted) forgets what it started. A report that comes more than a
+week after its start is not taken.
 
 ### Claude Code on the Mac
 
