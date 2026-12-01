@@ -7,6 +7,8 @@ import { arm, button, el } from "./util";
 import { SkillFinder, TRUST, fromSaid, updatable, type WayFrom } from "./SkillFinder";
 import { headerShown, offerView, shareBox, textOf, type Offer } from "./SpecialtyShare";
 import { draftRow, draftView, type Suggested } from "./SpecialtyDraft";
+import { MacPins } from "./MacPins";
+import { commandLines } from "../pinLines";
 
 /**
  * Memory → Specialties: ways of doing something, kept to be done the same way
@@ -86,7 +88,7 @@ export class Specialties {
   private touched = false;
   /** Earlier versions shown, by id. */
   private open = new Set<string>();
-  private may = { files: false, importing: false };
+  private may = { files: false, importing: false, pins: false };
 
   /** `count`: told how many there are, for the menu. */
   constructor(key: string, box: HTMLElement, count: (n: number) => void) {
@@ -123,8 +125,9 @@ export class Specialties {
 
   /** What this person may do here: asked before anything is drawn that depends on it. */
   private async known(): Promise<void> {
-    const me = (await api(this.key, "GET", "/api/hub/me").catch(() => ({}))) as { workshop?: boolean; role?: string };
-    this.may = { files: me.workshop === true, importing: me.role === "admin" };
+    const me = (await api(this.key, "GET", "/api/hub/me").catch(() => ({}))) as { workshop?: boolean; role?: string; scopes?: string[] };
+    // Pinning a command needs computer (an admin's "*" holds it); the server checks again.
+    this.may = { files: me.workshop === true, importing: me.role === "admin", pins: !!me.scopes?.some((s) => s === "*" || s === "computer") };
     for (const b of this.top.querySelectorAll<HTMLElement>("[data-importing]")) b.hidden = !this.may.importing;
   }
 
@@ -265,6 +268,8 @@ export class Specialties {
     );
     // One Jarvis learned by itself is shared once it is theirs (lib/specialty-share.ts).
     if (w.source !== "self") btns.appendChild(button("Share…", () => void this.share(w, row)));
+    // A skill written or brought in: its command lines, each to pin for a Mac by hand (ui/MacPins.ts), never by a model.
+    if ((w.source === "written" || w.source === "imported") && this.may.pins) btns.appendChild(button("Commands…", () => void this.commands(w, row)));
     if (w.from && updatable(w.from) && this.may.importing) btns.appendChild(button("Check for update", () => void this.update(w)));
     if (w.before) {
       btns.appendChild(button(this.open.has(w.id) ? "Hide earlier" : "Earlier", () => {
@@ -279,6 +284,27 @@ export class Specialties {
     row.appendChild(btns);
     if (this.open.has(w.id)) void this.earlier(w, row);
     return row;
+  }
+
+  /** Its command lines, each with Pin: the form opens under it, and nothing is kept until it is saved there. */
+  private async commands(w: Way, row: HTMLElement): Promise<void> {
+    const box = el("div", "rlist");
+    row.querySelector(".pinlines")?.remove();
+    box.classList.add("pinlines");
+    row.appendChild(box);
+    try {
+      const whole = (await api(this.key, "GET", `/api/memory/specialties?id=${encodeURIComponent(w.id)}`)) as Whole;
+      const lines = commandLines([...whole.specialty.steps, whole.text ?? ""].join("\n"));
+      const pins = new MacPins(this.key);
+      box.replaceChildren(...(lines.length ? lines.map((line) => {
+        const pin: HTMLButtonElement = button("Pin", () => void pins.formFor({ text: line, name: w.name }, () => {}).then((f) => pin.replaceWith(f ?? el("p", "note", "No Mac of yours is linked to pin it for."))));
+        const one = el("div", "");
+        one.append(el("pre", "pintext", line), pin);
+        return one;
+      }) : [el("p", "note", "No command lines in it: lines in a shell ``` block, or starting “$ ”.")]));
+    } catch (e) {
+      box.replaceChildren(el("p", "note", why(e)));
+    }
   }
 
   /** What it was before it was changed, the newest first, each to put back. */

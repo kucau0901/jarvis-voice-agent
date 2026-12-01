@@ -3223,8 +3223,11 @@ it runs one its person pinned, exactly, by code (`lib/mac-pins.ts`).
   most once in its gap (60 minutes unless its person chose 15 to 1440), marked
   before it is sent, so two routines or a run now cannot hammer it.
 - **Its person's own, by hand.** Pins are made only by their person, signed
-  in, holding `computer`, by hand in the app (`/api/hub/macpins`), and kept in the object
-  under their own key. A command routine is made, switched on, changed and run
+  in, holding `computer`, by hand: in Routines → Mac commands, or from a
+  command line of a skill they wrote or brought in (Memory → Specialties,
+  **Commands…**), where code finds the shell lines and they pick the Mac and
+  whether it changes things. Nothing is kept until they save it. Pins are
+  kept in the object under their own key. A command routine is made, switched on, changed and run
   now only by them too. A device, whatever it holds, gets `403` on every one
   of those, and reads its runs without what it printed; it may still remove
   one. A routine runs with its person's environment, which says nothing of a

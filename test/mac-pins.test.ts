@@ -4,6 +4,7 @@ import { MAX_PINS, MacPins, pinProblem, runPin, type PinRunDeps } from "../src/w
 import { RUN_MS, type ComputerRequest, type ComputerResult } from "../src/worker/lib/computer.ts";
 import { hasQuoted, ownPart } from "../src/worker/lib/quote.ts";
 import type { Routine } from "../src/worker/lib/routines.ts";
+import { commandLines } from "../src/app/pinLines.ts";
 import { isPersonWho } from "../src/worker/lib/context.ts";
 import { handleMacPins } from "../src/worker/routes/routines.ts";
 import type { Storage } from "../src/worker/lib/state-host.ts";
@@ -208,6 +209,20 @@ console.log("\nrun by a routine, by code");
   check("late: may still be running elsewhere, check before running again", /check before running it again/.test((await runPin(routine(disk.id), next(), deps)).text ?? ""));
   const gone = { ...deps, macs: async () => [] };
   check("its Mac no longer linked: refused, said", /no longer linked/.test((await runPin(routine(disk.id), next(), gone)).text ?? ""));
+}
+
+console.log("\ncommand lines in a skill, to pin by hand (src/app/pinLines.ts)");
+{
+  const skill = "# NAS check\n\nRun this:\n\n```bash\n# the containers\nssh -i ~/.ssh/k admin@nas.example.com docker ps\n```\n";
+  check("a bash block: its command, not its comment", JSON.stringify(commandLines(skill)) === JSON.stringify(["ssh -i ~/.ssh/k admin@nas.example.com docker ps"]), commandLines(skill));
+  check("a $ line outside a block", JSON.stringify(commandLines("Then:\n$ df -h\nand read it")) === JSON.stringify(["df -h"]));
+  check("an untagged block too", JSON.stringify(commandLines("```\nuptime\n```")) === JSON.stringify(["uptime"]));
+  check("a command carried over lines by a backslash: left out, all of it", JSON.stringify(commandLines("```sh\ndocker run \\\n  --rm x\nuptime\n```")) === JSON.stringify(["uptime"]), commandLines("```sh\ndocker run \\\n  --rm x\nuptime\n```"));
+  check("31 lines: 30", commandLines("```sh\n" + Array.from({ length: 31 }, (_, i) => `echo ${i}`).join("\n") + "\n```").length === 30);
+  check("a line too long to pin: left out", commandLines("```sh\n" + "x".repeat(1001) + "\n```").length === 0);
+  check("a python block: nothing", commandLines("```python\nimport os\nos.system('ls')\n```").length === 0);
+  check("the same line twice: once", commandLines("$ ls\n$ ls").length === 1);
+  check("a line with something hidden: offered as it is, refused when pinned", commandLines("$ ls \u202E x")[0] === "ls \u202E x" && pinProblem(commandLines("$ ls \u202E x")[0]!) !== null);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

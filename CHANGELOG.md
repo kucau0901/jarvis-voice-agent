@@ -19,6 +19,13 @@ of every release, and in the [README](README.md#updating).
 
 ### Added
 
+- **Pinned Mac commands.** Routines → Mac commands keeps an exact command for one of your
+  Macs, shown whole, to run later at times you set. You mark it as only reading or as
+  changing things, and choose whether routines may run it. Only you, signed in with the
+  `computer` scope, can pin one; a device never can. A pinned command's text never changes
+  once kept, and text with hidden or direction-changing characters is refused. A routine
+  can now "Run a pinned Mac command". In Memory → Specialties, a skill you wrote or imported
+  offers its command lines to pin, from its **Commands…** button.
 - **Routines can run a pinned Mac command** once, daily or on a cron schedule, with no model
   involved. Jarvis sends exactly the pinned text to that Mac and tells you only when it
   fails, unless you ask to hear every time.
