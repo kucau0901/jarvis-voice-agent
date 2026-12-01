@@ -201,6 +201,47 @@ console.log("\na person's Mac is asked, and answers on its own socket (lib/compu
   sockets.length = 0;
 }
 
+console.log("\na command in the background on a person's Mac, and its end (lib/mac-commands.ts)");
+{
+  const told: string[] = [];
+  globalThis.fetch = (async (u: unknown) => (told.push(String(u)), new Response(null, { status: 201 }))) as typeof fetch;
+  const sent: string[] = [];
+  // The first person's Mac (a device of theirs has no person before its id). Its attachment kept, as the runtime keeps it: what the Mac's hello says it can do is on it.
+  let att: unknown = { who: "d_mac", label: "Mac", visible: false, since: 1 };
+  const mac = { tags: ["d_mac"], close() {}, send: (d: string) => void sent.push(d), deserializeAttachment: () => att, serializeAttachment: (a: unknown) => void (att = a) };
+  sockets.push(mac);
+  const answered = async (ok: boolean, text: string) => {
+    for (let i = 0; i < 50 && sent.length === 0; i++) await new Promise((r) => setTimeout(r, 1));
+    const id = (JSON.parse(sent.shift() ?? "{}") as { id?: string }).id;
+    jarvis.webSocketMessage(mac as never, JSON.stringify({ type: "computer.answer", id, ok, text, image: null }));
+  };
+  check("a Mac whose app never said it can: old, nothing sent, nothing kept", (await jarvis.macCommandStart("owner", "d_mac", "Office Mac", "brew upgrade")) === "old" && !sent.length && (await jarvis.macCommands("owner")).length === 0);
+  jarvis.webSocketMessage(mac as never, JSON.stringify({ type: "computer.hello", can: ["process"] }));
+  const refused = jarvis.macCommandStart("owner", "d_mac", "Office Mac", "brew upgrade");
+  await answered(false, "The same command is already running for Jarvis.");
+  check("after its hello, refused by the Mac: its words, nothing kept", (await refused) === "The same command is already running for Jarvis." && (await jarvis.macCommands("owner")).length === 0);
+  const started = jarvis.macCommandStart("owner", "d_mac", "Office Mac", "brew upgrade");
+  for (let i = 0; i < 50 && sent.length === 0; i++) await new Promise((r) => setTimeout(r, 1));
+  const msg = JSON.parse(sent[0] ?? "{}") as { op?: string; act?: string; handle?: string; text?: string };
+  check("…started: the Mac told every part of it, with its handle", msg.op === "process" && msg.act === "start" && msg.text === "brew upgrade" && /^c[0-9a-f]{12}$/.test(msg.handle ?? ""), msg);
+  await answered(true, "Started");
+  const r = await started;
+  const handle = typeof r === "object" ? r.handle : "";
+  const list = await jarvis.macCommands("owner");
+  check("…kept for that person, as theirs, on that Mac", handle === msg.handle && list.length === 1 && list[0]!.id === handle && list[0]!.confirmed && list[0]!.who === "d_mac" && list[0]!.name === "Office Mac", list);
+  check("…and for no one else (the person forwarded)", (await jarvis.macCommands("u_sara")).length === 0);
+  const end = { how: "exit" as const, code: 0, ms: 61_000 };
+  check("its end from another Mac: not taken", (await jarvis.macCommandEnded("d_air", handle, end)) === false);
+  check("from its own: taken, once", (await jarvis.macCommandEnded("d_mac", handle, end)) === true && (await jarvis.macCommandEnded("d_mac", handle, end)) === false);
+  const alerts = (await jarvis.conversationOf("owner", Date.now())).filter((s) => s.alert?.title === "Office Mac");
+  check("…its person told once, by an alert code wrote, from a program, on their own phones", told.filter((u) => u.includes("owner-")).length === 2 && !told.some((u) => u.includes("sara")) && alerts.length === 1 && alerts[0]!.alert?.source === "api" && /“brew upgrade” finished, after 1 minute\./.test(alerts[0]!.text ?? ""), alerts);
+  check("…and the list says how it ended", (await jarvis.macCommands("owner"))[0]?.end?.how === "exit");
+  await jarvis.forgetDevice("d_mac");
+  check("the Mac revoked: what it ran is no longer kept", (await jarvis.macCommands("owner")).length === 0);
+  sockets.length = 0;
+  globalThis.fetch = realFetch;
+}
+
 console.log("\nsigning out closes that sign-in's open screens, and no others");
 {
   const screen = (tags: string[]) => ({ tags, closed: undefined as number | undefined, why: "", close(code: number, reason = "") { this.closed = code; this.why = reason; } });

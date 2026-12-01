@@ -19,6 +19,11 @@ of every release, and in the [README](README.md#updating).
 
 ### Added
 
+- **Long commands on your Mac run in the background.** Ask Jarvis to run something long on
+  your Mac (an update, a backup, a big copy) and it starts it there and comes back at once;
+  you are told when it ends, even with every screen closed. Ask to see how it is going, list
+  what is running or stop one. It needs the Jarvis desktop app 0.4.0 or later on that Mac;
+  older ones still run commands as before, for a few minutes at most.
 - **A Build job can hand its coding to Claude Code on your Mac** when you say so: "build a
   small Android app for the bakery, use Claude Code". A site, an app or a tool, on a
   repository you name too. The job researches (or brings the repository) as before, then

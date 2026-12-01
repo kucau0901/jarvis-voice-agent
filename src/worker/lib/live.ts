@@ -31,6 +31,8 @@ export interface LiveClient {
   session?: string;
   visible: boolean;
   since: number;
+  /** What a Mac's desktop app says it can do (lib/computer.ts); a screen, or an older app, says nothing. */
+  can?: string[];
 }
 
 export interface LiveSocket {

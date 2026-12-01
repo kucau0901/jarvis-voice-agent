@@ -17,6 +17,11 @@ import type { LiveSocket } from "./live.ts";
  * different people: each is waited for under its own id, and only the Mac it
  * went to can answer it.
  *
+ * A Mac's app says what it can do, once, on connecting (`computer.hello`),
+ * kept on its socket; only `process` is known. A Mac that never says it, an
+ * older app, is never sent a background command's request (lib/mac-commands.ts):
+ * it would not know one.
+ *
  * Free of `cloudflare:workers`, so Node tests it with fake sockets.
  */
 
@@ -32,6 +37,19 @@ export interface ComputerRequest {
   picture: boolean;
   ms: number;
 }
+
+/** A command it runs in the background (lib/mac-commands.ts): to start one (`text`, the command), wait on one to end, or stop one, by its handle. */
+export type ProcessAct = "start" | "poll" | "stop";
+export interface ProcessRequest {
+  op: "process";
+  act: ProcessAct;
+  handle: string;
+  text: string | null;
+  ms: number;
+}
+
+/** What a Mac's app may say it can do (computer.hello). */
+const CAN = ["process"];
 
 /**
  * A Claude Code session on a Mac (lib/mac-build.ts), in its folder there, by
@@ -55,8 +73,10 @@ export interface ComputerAnswer {
   image: string | null;
 }
 
-/** "offline": it did not say it got the request; "late": it did, but did not answer in time. */
-export type ComputerResult = ComputerAnswer | "offline" | "late";
+/** "offline": it did not say it got the request; "late": it did, but did not answer in time, or it was sent a background command to start and said nothing (it may still start it); "old": its app cannot do this yet, so it was not sent. */
+export type ComputerResult = ComputerAnswer | "offline" | "late" | "old";
+/** A Mac's app says what it can do as it connects (computer.hello): a socket younger than this that has not said it yet may still. */
+export const HELLO_MS = 5_000;
 
 /** How long a Mac has to say it got a request before it counts as asleep or gone. */
 export const GOT_MS = 5_000;
@@ -92,16 +112,19 @@ export class Computers {
   }
 
   /** Ask one Mac of `person`'s: to its newest socket, waited for until it answers, or did not say it got it, or ran out of time. */
-  ask(sockets: LiveSocket[], person: string, who: string, req: ComputerRequest, id: string = crypto.randomUUID()): Promise<ComputerResult> {
+  ask(sockets: LiveSocket[], person: string, who: string, req: ComputerRequest | ProcessRequest, id: string = crypto.randomUUID()): Promise<ComputerResult> {
     const newest = newestOf(sockets, person, who);
     if (!newest) return Promise.resolve("offline");
+    // Not said it can: too old; or just connected, its hello still on its way, so not there yet rather than old.
+    if (req.op === "process" && !newest.client()?.can?.includes("process")) return Promise.resolve(Date.now() - (newest.client()?.since ?? 0) < HELLO_MS ? "offline" : "old");
     return new Promise((resolve) => {
       const end = (r: ComputerResult) => {
         clearTimeout(timer);
         this.waiting.delete(id);
         resolve(r);
       };
-      let timer = setTimeout(() => end("offline"), GOT_MS);
+      // A start sent and not acknowledged may still start there (a Mac waking, its got lost): never counted as not reached.
+      let timer = setTimeout(() => end(req.op === "process" && req.act === "start" ? "late" : "offline"), GOT_MS);
       this.waiting.set(id, {
         who,
         got: () => {
@@ -142,15 +165,20 @@ export class Computers {
    * A message from a socket: true when it was a Mac's (taken, or dropped as
    * not fit), false for anything else, which the screens' hub reads
    * (lib/live.ts). Only a request still waiting, and only from the Mac it
-   * went to.
+   * went to; and what a Mac's app says it can do, kept on its socket.
    */
   receive(sock: LiveSocket, raw: string | ArrayBuffer): boolean {
     if (typeof raw !== "string" || !raw.startsWith('{"type":"computer.')) return false;
     if (raw.length > MAX_ANSWER) return true;
-    let msg: { type?: unknown; id?: unknown; ok?: unknown; text?: unknown; image?: unknown };
+    let msg: { type?: unknown; id?: unknown; ok?: unknown; text?: unknown; image?: unknown; can?: unknown };
     try {
       msg = JSON.parse(raw);
     } catch {
+      return true;
+    }
+    if (msg.type === "computer.hello") {
+      const c = sock.client();
+      if (c && Array.isArray(msg.can)) sock.update({ ...c, can: CAN.filter((x) => (msg.can as unknown[]).includes(x)) });
       return true;
     }
     const w = typeof msg.id === "string" ? this.waiting.get(msg.id) : undefined;

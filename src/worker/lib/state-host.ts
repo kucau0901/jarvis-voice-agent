@@ -41,7 +41,8 @@ import { generateVapid, type VapidKeys } from "./webpush.ts";
 import { cosine, fromB64, type Near } from "./embeddings.ts";
 import type { Alert, Delivery, LiveResult, PushTarget } from "./alerts.ts";
 import type { LiveClient } from "./live.ts";
-import type { ComputerRequest, ComputerResult } from "./computer.ts";
+import type { ComputerRequest, ComputerResult, ProcessRequest } from "./computer.ts";
+import type { MacCommand, MacCommandEnd } from "./mac-commands.ts";
 import type { Routine, RoutineInput, RunEntry } from "./routines.ts";
 import type { Job, MacReport } from "./jobs.ts";
 import type { MacWait } from "./mac-build.ts";
@@ -826,8 +827,14 @@ interface LiveApi {
   glassesOpen(person: string): Promise<number>;
   /** Which of these Macs (lib/computer.ts), by `who`, have a socket open now. */
   computersOnline(whos: string[]): Promise<string[]>;
-  /** Ask one of `person`'s Macs to look, act or run a command, and wait for its answer. */
-  computerAsk(person: string, who: string, req: ComputerRequest): Promise<ComputerResult>;
+  /** Ask one of `person`'s Macs to look, act or run a command, or about a background one, and wait for its answer. */
+  computerAsk(person: string, who: string, req: ComputerRequest | ProcessRequest): Promise<ComputerResult>;
+  /** Start a command in the background on one of `person`'s Macs (lib/mac-commands.ts): its handle, or what to say ("old": its app cannot yet). */
+  macCommandStart(person: string, who: string, name: string, text: string): Promise<{ handle: string } | string>;
+  /** `person`'s background commands, newest first. */
+  macCommands(person: string): Promise<MacCommand[]>;
+  /** A Mac's report that one of its background commands ended: true when taken (once), with its person told. */
+  macCommandEnded(who: string, id: string, report: MacCommandEnd): Promise<boolean>;
   /** A Claude Code session on a person's Mac for a job of theirs (lib/mac-build.ts): begun by their tap; a round answered, or its files asked for, by the job; and what the Mac says of it. */
   macBuildStart(person: string, job: string, mac: string, sum: string): Promise<true | string>;
   macBuildSend(job: string, call: string, what: { reply: string } | { finish: true }): Promise<MacWait | string>;
