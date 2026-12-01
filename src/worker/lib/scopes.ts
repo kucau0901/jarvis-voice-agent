@@ -181,6 +181,8 @@ export function requiredScope(pathname: string, method: string): RouteRequiremen
     if (pathname === "/api/memory/search") return "memory.read";
     if (pathname === "/api/memory") return m === "GET" ? "memory.read" : "memory.write";
     if (pathname === "/api/memory/move") return "memory.write";
+    // One from Recently forgotten put back: what Jarvis learned by itself and they did not want, undone.
+    if (pathname === "/api/memory/back") return "memory.write";
     // Read from their calendar, so a person's alone: the route checks `calendar`.
     if (pathname === "/api/memory/work") return "person";
     if (pathname === "/api/memory/true" || pathname === "/api/memory/specialties" || pathname.startsWith("/api/memory/specialties/") || pathname === "/api/memory/past") return m === "GET" ? "memory.read" : "memory.write";

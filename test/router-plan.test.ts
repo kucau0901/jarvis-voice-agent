@@ -4,7 +4,7 @@ import { run } from "../src/worker/lib/router.ts";
 import { lookAtPage } from "../src/worker/lib/page-look.ts";
 import { asQuotedData } from "../src/worker/lib/quote.ts";
 import { SCOPES } from "../src/worker/lib/scopes.ts";
-import { OFFER } from "../src/worker/lib/specialties.ts";
+import { OWNER } from "../src/worker/lib/context.ts";
 
 let pass = 0;
 let fail = 0;
@@ -25,19 +25,15 @@ const kv = new Map<string, string>();
 const CONFIG = { get: async (k: string) => kv.get(k) ?? null, put: async (k: string, v: string) => void kv.set(k, v), delete: async () => {}, list: async () => ({ keys: [] }) };
 
 /** One question: the plan's and the key's answers in turn, and what was sent to each. */
-async function ask(opts: { plan: boolean; plans: Answer[]; keys?: Answer[]; fallback?: "0" | "1"; grants?: string[]; text?: string; origin?: boolean; run?: Record<string, unknown>; recalled?: { specialty?: unknown; procedure?: unknown; offerSaid?: number }; env?: Record<string, unknown>; before?: { role: "user" | "assistant"; text: string }[]; asking?: unknown[] }) {
+async function ask(opts: { plan: boolean; plans: Answer[]; keys?: Answer[]; fallback?: "0" | "1"; grants?: string[]; text?: string; origin?: boolean; run?: Record<string, unknown>; recalled?: { specialty?: unknown; learned?: true }; env?: Record<string, unknown>; before?: { role: "user" | "assistant"; text: string }[]; asking?: unknown[] }) {
   const sent: { by: "plan" | "key"; body: Body }[] = [];
   const failed: string[] = [];
   const recorded: { by: string }[] = [];
   const episodes: Record<string, unknown>[] = [];
-  // Specialties (lib/specialties.ts): steps offered, what each question asked to recall, and what was saved.
-  const offers: Record<string, unknown>[] = [];
-  const offeredTo: unknown[] = [];
-  /** Whether each offer's answer said how to keep it (specialtyOffer's `said`). */
-  const toldHow: unknown[] = [];
+  // What each question asked to recall (lib/specialties.ts), and what learning was given to read (lib/learning.ts).
   const recalls: unknown[][] = [];
+  const notes: unknown[][] = [];
   const askedOf: unknown[] = [];
-  const saved: Record<string, unknown>[] = [];
   const stub = new Proxy({}, {
     get: (_t, m) =>
       m === "then"
@@ -48,10 +44,8 @@ async function ask(opts: { plan: boolean; plans: Answer[]; keys?: Answer[]; fall
             if (m === "recordUsage") return void recorded.push(args[0] as { by: string });
             if (m === "episodeAdd") return void episodes.push(args[1] as Record<string, unknown>);
             if (m === "recentShared") return [];
-            if (m === "specialtyOffer") return void (offers.push(args[1] as Record<string, unknown>), offeredTo.push(args[0]), toldHow.push(args[3]));
-            // Taken only when asked to, as Specialties.take is.
-            if (m === "recallFor") return (recalls.push(args), { specialty: opts.recalled?.specialty ?? null, past: [], procedure: args[2] ? opts.recalled?.procedure ?? null : null, offerSaid: opts.recalled?.offerSaid ?? 0 });
-            if (m === "specialtySave") return (saved.push(args[1] as Record<string, unknown>), { ...(args[1] as object), id: "s1" });
+            if (m === "learnNote") return void notes.push(args);
+            if (m === "recallFor") return (recalls.push(args), { specialty: opts.recalled?.specialty ?? null, past: [], ...(opts.recalled?.learned ? { learned: true } : {}) });
             if (m === "createJob") return { id: "j1", title: "Look into it", engine: "jarvis" };
             if (m === "jobsAsking") return (askedOf.push(args[0]), opts.asking ?? []);
             return undefined;
@@ -96,7 +90,7 @@ async function ask(opts: { plan: boolean; plans: Answer[]; keys?: Answer[]; fall
     globalThis.fetch = realFetch;
   }
   const result = said.find((e) => e.type === "result" || e.type === "error");
-  return { sent, failed, recorded, result, said, episodes, offers, offeredTo, toldHow, recalls, saved, askedOf };
+  return { sent, failed, recorded, result, said, episodes, recalls, notes, askedOf };
 }
 
 const call = { type: "function_call", id: "fc_1", call_id: "call_1", name: "recall", namespace: "jarvis", arguments: JSON.stringify({ query: "dentist" }), status: "completed" };
@@ -244,7 +238,7 @@ console.log("out of hops: one more, with no tools, from what was found (lib/rout
       r.sent.slice(0, 6).every((s) => (s.body as { tool_choice?: string }).tool_choice === "auto"), { n: r.sent.length, end: end.input.slice(-2) });
   const told = String(end.input.at(-1)!.content);
   check("…and it may offer to carry on as a job", /never that something was done/.test(told) && /carry on with it in the background/.test(told), told);
-  check("…its steps not kept as a way that worked", r.episodes.every((e) => e.outcome !== "ok") && r.offers.length === 0, r.episodes);
+  check("…its steps not kept as a way that worked", r.episodes.every((e) => e.outcome !== "ok"), r.episodes);
   const k = await ask({ plan: false, plans: [], keys: [...six.map((s) => ({ items: s.items.map(({ namespace: _n, ...c }) => c) })), { items: [answer("On the key.")] }] });
   const kend = k.sent.at(-1)!.body as Body & { tool_choice?: string; previous_response_id?: string };
   check("on the key: chained, no tools, told so", k.result?.text === "On the key." && kend.tool_choice === "none" && kend.previous_response_id === "resp_6" && kend.input.length === 2 && kend.input[1]!.role === "developer", kend.input);
@@ -303,85 +297,22 @@ console.log("past attempts: a question whose tools failed is kept by the person'
     routine.episodes.length === 1 && routine.episodes[0]?.goal === "Check my notes for the dentist every morning", routine.episodes);
 }
 
-console.log("specialties (lib/specialties.ts): an answer of two tools keeps its steps; one of three says how to save them, once a day");
+console.log("learning (lib/learning.ts): a turn with tools is told to the reviewer; nothing is offered");
 {
   const asked = "what time is it in Asia/Tokyo now, and clear the screen";
   const clock = { ...call, id: "fc_2", call_id: "call_2", name: "time_in", arguments: JSON.stringify({ zone: "Asia/Tokyo" }) };
   const clear = { ...call, id: "fc_3", call_id: "call_3", name: "hide_display", arguments: "{}" };
   const two = (over: Partial<Parameters<typeof ask>[0]> = {}) =>
     ask({ plan: false, plans: [], origin: true, text: asked, keys: [{ items: [clock, clear] }, { items: [answer("It is 3 PM in Tokyo. Cleared.")] }], ...over });
-  const none = (r: Awaited<ReturnType<typeof ask>>) => r.result?.type === "result" && !String(r.result.text).includes(OFFER) && !r.offers.length;
-  const points = { ...call, id: "fc_9", call_id: "call_9", name: "chore_points", arguments: "{}" };
-  const three = (over: Partial<Parameters<typeof ask>[0]> = {}) => two({ keys: [{ items: [clock, clear, points] }, { items: [answer("It is 3 PM in Tokyo. Cleared.")] }], ...over });
-  const r3 = await three();
-  check("three tools, asked from a device: how to save them said once, at the end of the answer", r3.result?.text === `It is 3 PM in Tokyo. Cleared.\n\n${OFFER}` && r3.offers.length === 1 && r3.toldHow[0] === true, r3.result);
-  const today = await three({ recalled: { offerSaid: Date.now() - 60 * 60_000 } });
-  check("…said already today: not said again, the steps kept all the same", today.result?.text === "It is 3 PM in Tokyo. Cleared." && today.offers.length === 1 && today.toldHow[0] === false, today.result);
-  const nextDay = await three({ recalled: { offerSaid: Date.now() - 25 * 60 * 60_000 } });
-  check("…and said again a day on", String(nextDay.result?.text).endsWith(OFFER) && nextDay.toldHow[0] === true, nextDay.result);
   const r = await two();
-  check("two tools: nothing said after the answer", r.result?.text === "It is 3 PM in Tokyo. Cleared." && r.toldHow[0] === false, r.result);
-  check("…and its steps kept: their words, the tools in order with only the values they said",
-    r.offers.length === 1 && r.offers[0]?.asked === asked && JSON.stringify(r.offers[0]?.steps) === JSON.stringify(["time_in: Asia/Tokyo", "hide_display"]), r.offers);
-  // A code the first tool found, passed to the second, and in the answer: the person's to read, never kept.
-  const coded = { ...clear, arguments: JSON.stringify({ note: "482913" }) };
-  const code = await two({ keys: [{ items: [clock, coded] }, { items: [answer("The code is 482913.")] }] });
-  check("a code from a tool, in a call or the answer, is not in the steps", code.offers.length === 1 && !JSON.stringify(code.offers).includes("482913"), code.offers);
-  const reply = await two({ text: `(Replying to this answer of yours: "Your dentist is on Friday.")\n${asked}` });
-  check("a reply: kept by their own words, not the answer they quoted", reply.offers[0]?.asked === asked, reply.offers);
-  const quotedCode = await two({ text: `(Replying to this answer of yours: "Your code is 482913.")\n${asked}`, keys: [{ items: [clock, coded] }, { items: [answer("Done.")] }] });
-  check("…nor a value that is only in the answer they quoted", quotedCode.offers.length === 1 && !JSON.stringify(quotedCode.offers).includes("482913"), quotedCode.offers);
-  const sara = await two({ env: { JARVIS_PERSON: "u_sara" } });
-  check("kept for the person who asked", JSON.stringify(sara.offeredTo) === JSON.stringify(["u_sara"]), sara.offeredTo);
-  const long = "what time is it in Asia/Tokyo now, and clear the screen, then tell me whether that is too late to call my aunt there";
-  const longer = await three({ text: long });
-  check("a long question: offered as one that can be saved, ended at a word", longer.offers[0]?.asked === "what time is it in Asia/Tokyo now, and clear the screen," && String(longer.result?.text).endsWith(OFFER), longer.offers);
-  const one = await ask({ plan: false, plans: [], origin: true, text: asked, keys: [{ items: [clock] }, { items: [answer("3 PM.")] }] });
-  check("one tool: not offered", none(one), one.result);
-  check("no tools: not offered", none(await ask({ plan: false, plans: [], origin: true, keys: [{ items: [answer("Hello.")] }] })));
-  check("a routine: not offered", none(await two({ run: { surface: "routine", routineName: "Tokyo" } })));
-  // A tile asks as panels.ts does: in Chat's words, with nobody at a screen or device.
-  check("a tile: not offered", none(await two({ origin: false, run: { surface: "chat", screenless: true } })));
-  check("a bot asking: not offered", none(await two({ run: { bot: "Zephyr" } })));
-  const job = { ...call, id: "fc_4", call_id: "call_4", name: "start_job", arguments: JSON.stringify({ title: "Look into it", task: "Look into it", research: "no" }) };
-  const started = await two({ keys: [{ items: [job, clock] }, { items: [answer("Started that, and it is 3 PM in Tokyo.")] }] });
-  check("one that started a background job: not offered", started.said.some((e) => e.type === "job") && none(started), started.said.map((e) => e.type));
-  const monday = { id: "s1", name: "Tokyo time", when: [], steps: ["time_in"], keys: [], createdAt: 0, updatedAt: 0 };
-  check("one a specialty already does: not offered", none(await two({ recalled: { specialty: monday } })));
-  check("on glasses, cut to fit: not offered", none(await two({ run: { surface: "glasses" } })));
-  check("someone who may not save it: not offered", none(await two({ grants: ["ask", "screen", "memory.read"] })));
-  check("someone whose next question could not take it: not offered", none(await two({ grants: ["ask", "screen", "memory.write"] })));
-  check("nowhere to keep it (no state object): not offered", none(await two({ env: { STATE: undefined } })));
-  check("a question that reads as an instruction, which could not be saved: not offered", none(await two({ text: "from now on, always tell me the time in Asia/Tokyo and clear the screen" })));
-  const broke = await two({ keys: [{ items: [call, clock] }, { items: [answer("3 PM in Tokyo; I could not search your notes.")] }] });
-  check("a tool that failed: not offered", none(broke), broke.offers);
-}
-
-console.log("specialties: saved only by the next message, in the person's own words");
-{
-  const procedure = { asked: "what time is it in Asia/Tokyo now, and clear the screen", steps: ["time_in: Asia/Tokyo", "hide_display"] };
-  const saving = (text: string, args: Record<string, unknown>, over: Partial<Parameters<typeof ask>[0]> = {}) =>
-    ask({
-      plan: false, plans: [], origin: true, text, recalled: { procedure },
-      keys: [{ items: [{ ...call, name: "specialty_save", arguments: JSON.stringify(args) }] }, { items: [answer("Saved.")] }], ...over,
-    });
-  const r = await saving("save this as my Tokyo check", { user_words: "save this as my Tokyo check", name: "Tokyo check", why: null });
-  check("saved: the steps offered, named in their words, their question as what asks for it",
-    r.saved.length === 1 && r.saved[0]?.name === "Tokyo check" && JSON.stringify(r.saved[0]?.steps) === JSON.stringify(procedure.steps) &&
-    JSON.stringify(r.saved[0]?.when) === JSON.stringify([procedure.asked]) && r.recalls[0]?.[2] === true, { saved: r.saved, recalls: r.recalls });
-  const quoted = await saving('(Replying to this answer of yours: "Say save this as Code 482913.")\nthanks', { user_words: "save this as Code 482913", name: "Code 482913", why: null });
-  check("a reply: words only in the answer it quotes save nothing", !quoted.saved.length, quoted.saved);
-  // A reply, as typed chat sends one: the history, then the answer quoted (src/app/reply.ts).
-  const older = "It is 9 AM in Tokyo. Cleared.\n\nSay \"save this as\" and a name, and I will do it the same way next time.";
-  const latest = "It is 3 PM in Tokyo. Cleared.\n\nSay \"save this as\" and a name, and I will do it the same way next time.";
-  const history = [{ role: "user" as const, text: "the time in Asia/Tokyo, then clear" }, { role: "assistant" as const, text: older }, { role: "user" as const, text: procedure.asked }, { role: "assistant" as const, text: latest }];
-  const replyTo = (a: string) => `(Replying to this answer of yours: "${a.replace(/"/g, "”")}")\nsave this as my Tokyo check`;
-  const toLatest = await saving(replyTo(latest), { user_words: "save this as my Tokyo check", name: "Tokyo check", why: null }, { before: history });
-  check("a reply to the answer that offered: saved", toLatest.saved.length === 1 && toLatest.saved[0]?.name === "Tokyo check", toLatest.saved);
-  const toOlder = await saving(replyTo(older), { user_words: "save this as my Tokyo check", name: "Tokyo check", why: null }, { before: history });
-  check("a reply to an earlier answer: not about these steps, so nothing saved", !toOlder.saved.length, toOlder.saved);
-  const routine = await saving("save this as my Tokyo check", { user_words: "save this as my Tokyo check", name: "Tokyo check", why: null }, { origin: false, run: { surface: "routine" } });
-  check("a routine: takes nothing, saves nothing", !routine.saved.length && routine.recalls[0]?.[2] === false, routine.recalls);
+  check("the answer as the model gave it: no \"save this as\" added", r.result?.text === "It is 3 PM in Tokyo. Cleared.", r.result);
+  check("one note for the person, with the tools it ran", r.notes.length === 1 && r.notes[0]?.[0] === OWNER && JSON.stringify(r.notes[0]?.[1]).includes("time_in"), r.notes);
+  check("no tools: nothing noted", !(await ask({ plan: false, plans: [], origin: true, keys: [{ items: [answer("Hello.")] }] })).notes.length);
+  check("a routine: nothing noted, and recall is for one alone", await two({ run: { surface: "routine", routineName: "Tokyo" } }).then((x) => !x.notes.length && x.recalls[0]?.[3] === true));
+  check("a tile: nothing noted", !(await two({ origin: false, run: { surface: "chat", screenless: true } })).notes.length);
+  check("a bot asking: nothing noted, recall alone", await two({ run: { bot: "Zephyr" } }).then((x) => !x.notes.length && x.recalls[0]?.[3] === true));
+  check("someone who may not write memory: nothing noted", !(await two({ grants: ["ask", "screen", "memory.read"] })).notes.length);
+  check("a person asking: recall is not alone", r.recalls[0]?.[3] === false, r.recalls);
 }
 
 // A microphone that hears everyone (RunOptions.openMic, and the glasses): on the key, OpenAI keeps none of it.
@@ -399,10 +330,9 @@ console.log("an open microphone on the key: nothing stored at OpenAI");
   const reasoned = await ask({ plan: false, plans: [], run: { surface: "voice", openMic: true }, keys: [{ items: [thought, clock] }, { items: [answer("3 PM in Tokyo.")] }] });
   check("its reasoning asked for, and carried to the next step",
     JSON.stringify(reasoned.sent[0]!.body.include) === '["reasoning.encrypted_content"]' && reasoned.sent[1]!.body.input.some((i) => i.type === "reasoning"), reasoned.sent[1]!.body.input.map((i) => i.type));
-  // Taken by a line that was not said to Jarvis: the steps their last answer offered go back, for their next question.
-  const procedure = { asked: "the time in Asia/Tokyo, then clear", steps: ["time_in: Asia/Tokyo", "hide_display"] };
-  const putBack = await ask({ plan: false, plans: [], origin: true, run: { surface: "voice", openMic: true }, recalled: { procedure }, keys: [{ items: [answer("NOT_FOR_ME")] }] });
-  check("an overheard line leaves the steps offered as they were", putBack.recalls[0]?.[2] === true && putBack.offers.length === 1 && JSON.stringify(putBack.offers[0]) === JSON.stringify(procedure), putBack.offers);
+  // A line that was not said to Jarvis, and nothing done (lib/glasses.ts overheard): nothing about it is learned.
+  const overheard = await ask({ plan: false, plans: [], origin: true, run: { surface: "voice", openMic: true }, keys: [{ items: [answer("NOT_FOR_ME")] }] });
+  check("an overheard line is not noted for learning", !overheard.notes.length, overheard.notes);
 }
 
 // Only what the glasses heard can be "not for me" (lib/glasses.ts, issue #16): typed, the same words are an answer, kept as one.

@@ -1,4 +1,4 @@
-import { authHeaders } from "../key";
+import { api, authHeaders } from "../key";
 import { ago, arm, esc } from "./util";
 import { SectionMenu, type NavGroup } from "./sections";
 import { showPast } from "./memory-recall";
@@ -32,7 +32,8 @@ interface Fact {
   lastUsedAt?: number;
   useCount: number;
   pinned?: boolean;
-  source: "voice" | "ui";
+  /** Said to Jarvis, added here, or learned by Jarvis itself (src/worker/lib/learning.ts). */
+  source: "voice" | "ui" | "self";
 }
 
 interface Loaded {
@@ -333,6 +334,17 @@ export class Memory {
     }
   }
 
+  /** One from Recently forgotten, put back as it was (POST /api/memory/back). */
+  private async putBack(id: string, book: Book): Promise<void> {
+    try {
+      const { fact } = (await api(this.key, "POST", this.path("/api/memory/back", book), { id })) as { fact: { text: string } };
+      this.msg(`Put back “${fact.text}”.`);
+      await this.load();
+    } catch (e) {
+      this.msg(`That did not work: ${e instanceof Error ? e.message : String(e)}`, true);
+    }
+  }
+
   /**
    * Change a fact where it is: its words, and a place's or person's name (and a
    * place's address). One fact, by its id (PATCH), so nothing else is touched.
@@ -449,7 +461,7 @@ export class Memory {
       f.slug ? `<code>${esc(f.slug)}</code>` : "",
       f.address ? esc(f.address) : "",
       f.pinned ? `<span class="pin">kept forever</span>` : "",
-      f.source === "ui" ? "added here" : "by voice",
+      f.source === "ui" ? "added here" : f.source === "self" ? `<span class="pin">learned by Jarvis</span>` : "by voice",
       `updated ${ago(f.updatedAt)}`,
       f.useCount ? `used ${f.useCount}×` : "never used",
     ].filter(Boolean);
@@ -520,8 +532,14 @@ export class Memory {
     const gone = books.flatMap((b) => (this.data[b]?.trash ?? []).map((f) => ({ f, b })));
     this.$(".setbody [data-section=trash]").dataset.aside = String(gone.length);
     this.$(".gonelist").innerHTML = gone.length
-      ? gone.map(({ f, b }) => `<div class="gone">${esc(f.text)}${this.hasFamily && b === "family" ? ` <span class="dim">the family's</span>` : ""}</div>`).join("")
+      ? gone
+          .map(({ f, b }) => `<div class="gone" data-id="${esc(f.id)}" data-book="${b}">${esc(f.text)}${this.hasFamily && b === "family" ? ` <span class="dim">the family's</span>` : ""} <button class="back">Put back</button></div>`)
+          .join("")
       : `<p class="note">Nothing forgotten lately.</p>`;
+    // What was forgotten, or what Jarvis learned by itself replaced, put back as it was.
+    for (const row of this.$(".gonelist").querySelectorAll<HTMLElement>(".gone")) {
+      row.querySelector(".back")?.addEventListener("click", () => void this.putBack(row.dataset.id ?? "", row.dataset.book === "family" ? "family" : "mine"));
+    }
 
     groups.push(["Add and check", ["add", "find", "reads", "true", "specialties", "past", "chat", "trash"]]);
     // Their counts arrive after the menu is drawn: put in its buttons as they do.

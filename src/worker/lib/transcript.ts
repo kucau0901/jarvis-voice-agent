@@ -151,6 +151,12 @@ export class Transcript {
     return true;
   }
 
+  /** How many of a person's rows said by `role` are kept from after `after`. */
+  count(person: string, role: "user" | "assistant", after: number): number {
+    const [r] = this.q(`SELECT COUNT(*) AS c FROM chat_said WHERE person = ? AND role = ? AND at > ?`, person, role, after);
+    return Number(r?.c ?? 0);
+  }
+
   /** Whether one with this id is kept. */
   has(person: string, id: string): boolean {
     return this.q(`SELECT 1 FROM chat_said WHERE person = ? AND id = ?`, person, id).length > 0;

@@ -12,6 +12,7 @@ import {
   type Kind,
 } from "../src/worker/lib/memory.ts";
 import { handleMemory } from "../src/worker/routes/memory.ts";
+import { requiredScope } from "../src/worker/lib/scopes.ts";
 import { saidByThem, secretShaped } from "../src/worker/lib/memory-guard.ts";
 import { asQuotedData, hasQuoted, ownPart } from "../src/worker/lib/quote.ts";
 
@@ -680,6 +681,28 @@ console.log("\nthe profile gauge — the budget bounds the fact lines, not the h
   check("the whole block is larger than the lines it carries", p.chars > p.used, p);
   check("not every fact fits, and the count says so", p.listed > 0 && p.listed < 30, p);
   check("buildProfile carries exactly profileLines", m.profileLines().every((l) => m.buildProfile().includes(l)));
+}
+
+// What Jarvis learned by itself (lib/learning.ts): kept as its own, said to be, below what they said; and undone by Put back.
+console.log("\nlearned by Jarvis, and put back");
+{
+  const env = fakeEnv();
+  const m = new MemoryStore(env); await m.load();
+  const { fact: learned } = m.add({ text: "Prefers the window seat on long flights", kind: "preference", source: "self" });
+  m.add({ text: "Prefers the aisle seat on short flights", kind: "preference", source: "voice" });
+  await m.save();
+  const again = new MemoryStore(env); await again.load();
+  check("kept as learned by Jarvis, through a reload", again.facts.find((f) => f.id === learned.id)?.source === "self" && sane([{ ...learned, source: "self" }])[0]?.source === "self");
+  const lines = again.profileLines();
+  check("said to be learned, and after what they said themselves", lines.findIndex((l) => /aisle/.test(l)) < lines.findIndex((l) => /window seat on long flights \(learned by Jarvis\)$/.test(l)) && !lines.some((l) => /aisle.*learned/.test(l)), lines);
+  again.remove(learned.id);
+  await again.save();
+  const call = (body: unknown) => handleMemory(new Request("https://j.test/api/memory/back", { method: "POST", body: JSON.stringify(body) }), env);
+  const res = await call({ id: learned.id });
+  const back = new MemoryStore(env); await back.load();
+  check("put back from Recently forgotten, as it was, and out of it", res.status === 200 && back.facts.some((f) => f.id === learned.id && f.source === "self") && !back.trash.some((f) => f.id === learned.id), back.trash);
+  check("one not forgotten, or put back already: nothing", (await call({ id: learned.id })).status === 404 && (await call({ id: "m_nope" })).status === 404 && (await call({})).status === 404);
+  check("for whoever may change their memory", requiredScope("/api/memory/back", "POST") === "memory.write");
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

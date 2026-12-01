@@ -22,7 +22,7 @@ interface Way {
   when: string[];
   steps: string[];
   why?: string;
-  source: "answer" | "learned" | "written" | "imported";
+  source: "answer" | "learned" | "written" | "imported" | "self";
   more: boolean;
   files: WayFile[];
   before: number;
@@ -48,7 +48,8 @@ export interface WayDraft {
   add?: string[];
 }
 
-const SOURCE: Record<Way["source"], string> = { answer: "from an answer", learned: "from a job", written: "written", imported: "from a file" };
+// "self": Jarvis learned it by itself (src/worker/lib/learning.ts); changed here, it is yours.
+const SOURCE: Record<Way["source"], string> = { answer: "from an answer", learned: "from a job", written: "written", imported: "from a file", self: "learned by Jarvis" };
 
 const day = (at: number) => new Date(at).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -124,7 +125,7 @@ export class Specialties {
     this.list.replaceChildren(
       ...(all.length
         ? all.sort((a, b) => a.name.localeCompare(b.name)).map((w) => this.row(w))
-        : [el("p", "note", "None yet. When an answer takes Jarvis a few steps, say “save this as” and a name; when you put a job right as it works, its result offers to keep that; or write one here.")]),
+        : [el("p", "note", "None yet. Jarvis learns them by itself as you go, or say “learn this” after it does something for you; or press Keep for next time on a finished job, or write one here.")]),
     );
   }
 

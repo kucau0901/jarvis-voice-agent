@@ -3,7 +3,6 @@ import type { Env } from "../types.ts";
 import type { DraftCard } from "../lib/mail-draft.ts";
 import type { Weighed } from "../lib/proposals.ts";
 import type { MemoryStore } from "../lib/memory.ts";
-import type { Procedure } from "../lib/specialties.ts";
 import { allows, type Grant, type Scope } from "../lib/scopes.ts";
 import * as hermes from "./hermes.ts";
 import { memoryTools } from "./memory.ts";
@@ -109,8 +108,6 @@ export interface ToolContext {
    * it (tools/computer.ts).
    */
   overheard?: true;
-  /** The steps the answer before this question offered to save (lib/specialties.ts): all specialty_save may keep. */
-  procedure?: Procedure;
   /**
    * Told that the call did what was asked: a tool a job may propose says so
    * on success, since it says failure in words, not by throwing. Only what

@@ -8,9 +8,9 @@ import { MAX_STEP, MAX_STEPS } from "./specialty-more.ts";
 
 /**
  * What a finished job could be done the same way by, next time: drafted by
- * code, as a card its person may keep, change or leave (tools/specialties.ts
- * specialty_keep). Offered only when they corrected it as it worked, when one
- * like it failed before, or when they ask; never kept without a tap.
+ * code for the Jobs panel's "Keep for next time" (routes/memory.ts), which its
+ * person changes or keeps by hand. Jarvis also learns from jobs by itself
+ * (lib/learning.ts); this is the draft a person keeps themselves.
  *
  * It holds what they said to it, word for word, and how it was run. Never what
  * it read, found or wrote: a page or a mail that talked a job round would
@@ -64,12 +64,6 @@ export function learned(j: Job, opts: { failed?: Episode | null; used?: Specialt
     ...(opts.used?.why ? { why: opts.used.why } : opts.failed ? { why: "An earlier try at this did not work." } : {}),
   };
 }
-
-const numbered = (steps: readonly string[]) => steps.map((s, i) => `${i + 1}. ${s}`).join("\n");
-
-/** The draft as its card shows it: whole, and for a change what it was beside what it would be. */
-export const learnedBody = (d: Learned, used?: Specialty | null): string =>
-  used ? `Now:\n${numbered(used.steps)}\n\nIt would be:\n${numbered(d.steps)}` : `When you ask for: ${d.name}\n\n${numbered(d.steps)}${d.why ? `\n\nWhy: ${d.why}` : ""}`;
 
 /** The scripts a job ran that worked, by their names in its folder: what could be kept with it, shown whole first (routes/memory.ts). */
 export function scriptsOf(j: Pick<Job, "ran">): string[] {
