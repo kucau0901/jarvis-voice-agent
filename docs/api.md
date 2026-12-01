@@ -1495,6 +1495,7 @@ Signed in (a member or the owner key; never a device):
 | `POST /api/hub/lock` | a member | put this session aside: with a PIN, it is locked → `{locked}` |
 | `POST /api/hub/unlock` | a member | `{pin}`: take a locked session back up |
 | `PATCH /api/hub/members` | admin | `{user, clearPin: true}`: clear a forgotten PIN (the first person's: only the owner key or they) |
+| `GET/POST/PATCH/DELETE /api/hub/macpins` | a person with `computer` | their own pinned Mac commands ([DESIGN.md](DESIGN.md#pinned-commands)), never a device's. `GET` → `{pins, macs: [{id, name}]}`; `POST {mac, name, text, effect: "reads" \| "changes", routines?, gapMin?}` keeps one for one of their own Macs (`gapMin` 15 to 1440, 60 if absent; `routines` true by default only for `reads`); `PATCH {id, name?, effect?, routines?, gapMin?}`; `DELETE ?id=`. A pin's `text` and `mac` never change once kept (a `PATCH` carrying either is `400`), and a text that is not one line of printable ASCII, up to 1,000 characters, is refused |
 
 A locked session is answered `423` with `{locked: true}` everywhere except
 `GET /api/hub/me`, `/api/hub/unlock` and `/api/hub/signout`. Its `GET /api/hub/me`

@@ -242,6 +242,20 @@ console.log("\na command in the background on a person's Mac, and its end (lib/m
   globalThis.fetch = realFetch;
 }
 
+console.log("\npinned Mac commands (lib/mac-pins.ts): each pass-through forwards all it is given");
+{
+  const pin = await jarvis.macPinAdd("u_pin", { mac: "u_pin~d_mac", macName: "Pin's Mac", name: "Disk", text: "df -h /", effect: "reads", from: "hand" }, "u_pin", 4242);
+  const kept = await jarvis.macPinsOf("u_pin");
+  check("kept under its person, with the input, by whom and when", typeof pin !== "string" && kept.length === 1 && kept[0]!.text === "df -h /" && kept[0]!.mac === "u_pin~d_mac" && kept[0]!.by === "u_pin" && kept[0]!.createdAt === 4242, kept);
+  const id = typeof pin === "string" ? "" : pin.id;
+  const changed = await jarvis.macPinChange("u_pin", id, { routines: false, gapMin: 90 });
+  check("changed: the patch reached it", typeof changed !== "string" && changed.routines === false && changed.gapMin === 90, changed);
+  await jarvis.macPinAdd("u_pinkept", { mac: "u_pinkept~d_mac", macName: "Other Mac", text: "uptime", effect: "reads", from: "hand" }, "u_pinkept", 1);
+  await jarvis.forgetMember("u_pin");
+  check("someone leaving takes their pins, and leaves another person's", (await jarvis.macPinsOf("u_pin")).length === 0 && (await jarvis.macPinsOf("u_pinkept")).length === 1);
+  check("removed", (await jarvis.macPinRemove("u_pinkept", (await jarvis.macPinsOf("u_pinkept"))[0]!.id)) && (await jarvis.macPinsOf("u_pinkept")).length === 0);
+}
+
 console.log("\nsigning out closes that sign-in's open screens, and no others");
 {
   const screen = (tags: string[]) => ({ tags, closed: undefined as number | undefined, why: "", close(code: number, reason = "") { this.closed = code; this.why = reason; } });

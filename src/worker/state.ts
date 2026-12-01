@@ -7,6 +7,7 @@ import type { Changes } from "./lib/settings.ts";
 import { LiveHub, type LiveClient, type LiveSocket } from "./lib/live.ts";
 import { Computers, type BuildRequest, type ComputerRequest, type ProcessRequest } from "./lib/computer.ts";
 import { endAlert, MacCommands, type MacCommandEnd } from "./lib/mac-commands.ts";
+import { MacPins, type PinInput, type PinPatch } from "./lib/mac-pins.ts";
 import type { Alert, Delivery } from "./lib/alerts.ts";
 import type { PushRecord } from "./lib/state-host.ts";
 import { deliver, makeAlert } from "./lib/alerts.ts";
@@ -104,6 +105,8 @@ export class JarvisState extends DurableObject<Env> {
   private computers = new Computers();
   /** Commands run in the background on a person's Macs, until they end (lib/mac-commands.ts). */
   private macCmds: MacCommands;
+  /** Each person's pinned Mac commands, which routines run by code (lib/mac-pins.ts). */
+  private macPins: MacPins;
   private scheduler: Scheduler;
   private jobs: Jobs;
   /** Work going on that the alarm does not wait for (goesOn). */
@@ -170,6 +173,7 @@ export class JarvisState extends DurableObject<Env> {
     this.house = new House(ctx.storage);
     this.plan = new ChatGptPlan(ctx.storage, (input, init) => fetch(input, init));
     this.macCmds = new MacCommands(ctx.storage);
+    this.macPins = new MacPins(ctx.storage);
     this.relays = new Relays(ctx.storage, () => this.relayDeps());
     this.jobs = new Jobs(ctx.storage, async () => {
       const env = await this.localEnv();
@@ -402,6 +406,23 @@ export class JarvisState extends DurableObject<Env> {
     return this.macCmds.mine(person, Date.now());
   }
 
+  /** A person's pinned Mac commands (lib/mac-pins.ts), kept by their own hand. */
+  macPinsOf(person: string) {
+    return this.macPins.of(person);
+  }
+
+  macPinAdd(person: string, input: PinInput, by: string, now: number) {
+    return this.macPins.add(person, input, by, now);
+  }
+
+  macPinChange(person: string, id: string, patch: PinPatch) {
+    return this.macPins.change(person, id, patch);
+  }
+
+  macPinRemove(person: string, id: string) {
+    return this.macPins.remove(person, id);
+  }
+
   /** A Mac's report that one ended (routes/computer.ts): taken once, from that Mac, and its person told by an alert code wrote. */
   async macCommandEnded(who: string, id: string, report: MacCommandEnd) {
     const c = await this.macCmds.ended(who, id, report, Date.now());
@@ -476,6 +497,7 @@ export class JarvisState extends DurableObject<Env> {
     await this.habits.forget(person);
     await this.components.forget(person);
     await this.macCmds.forget(person);
+    await this.macPins.clear(person);
     await this.rearm();
   }
 

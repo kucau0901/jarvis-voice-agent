@@ -161,6 +161,8 @@ const MAX_TEXT = 1000;
 const MAX_TASK = 4000;
 const MAX_NAME = 60;
 export const EVENT_NAME = /^[a-z0-9][a-z0-9_.:-]{0,39}$/;
+/** A pinned Mac command's id (lib/mac-pins.ts): kept here, so that this file never imports that one. */
+export const PIN_ID = /^mp_[0-9a-z]{10}$/;
 const HHMM = /^([01]\d|2[0-3]):([0-5]\d)$/;
 export const LOCAL = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})$/;
 
