@@ -51,6 +51,18 @@ of every release, and in the [README](README.md#updating).
     name or a rule is kept only as you said it.
   - Which is true now?: Jarvis says the facts that may disagree, a few at a time, and
     keeps or forgets them as you say.
+- **Jarvis finds what was said up to a year ago**, where it kept a month: "what did you
+  say about the insurance in March?". Each person's chat is kept in Jarvis's own database
+  with a word index, searched between days or around a message found before, and by
+  Chat's Search too. Older than a year is deleted by itself, so it stays small (about
+  64 MB for a busy family of five, however long it runs). Settings → Usage says how much
+  is kept. What you had kept is moved over the first time it is used.
+
+### Changed
+
+- **Clear chat empties the screen; it no longer deletes what was said**, which Jarvis can
+  still find for a year. To delete it all, use **Memory → Chat history → Forget chat
+  history**.
 
 ### Fixed
 

@@ -4,6 +4,7 @@ import { SectionMenu, type NavGroup } from "./sections";
 import { showPast } from "./memory-recall";
 import { Specialties, type WayDraft } from "./Specialties";
 import { TrueNow } from "./TrueNow";
+import { forgetKept } from "../conversation";
 
 /**
  * What Jarvis remembers, where the owner can see it.
@@ -163,6 +164,14 @@ export class Memory {
               <div class="truelist"></div>
             </section>
 
+            <section class="svc" data-section="chat" data-title="Chat history">
+              <h3>Chat history</h3>
+              <p class="note">What you and Jarvis say is kept a year, so Jarvis and Search can find what was said
+                before, then deleted. Clear chat only empties the screen; this deletes all of it.</p>
+              <div class="rowbtns"><button class="forgetchat">Forget chat history</button></div>
+              <p class="note chatsaid"></p>
+            </section>
+
             <section class="svc" data-section="trash" data-title="Recently forgotten">
               <h3>Recently forgotten</h3>
               <div class="gonelist"></div>
@@ -176,6 +185,16 @@ export class Memory {
     this.ways = new Specialties(this.key, this.$(".speclist"), (n) => this.count("specialties", n));
 
     this.el.querySelector(".close")!.addEventListener("click", () => this.hide());
+    const chatSaid = this.$(".chatsaid");
+    arm(this.$<HTMLButtonElement>(".forgetchat"), "Forget all of it?", () =>
+      forgetKept(this.key).then(
+        () => {
+          chatSaid.textContent = "Forgotten: the year of chat is gone.";
+        },
+        (e) => {
+          chatSaid.textContent = `Not forgotten: ${e instanceof Error ? e.message : String(e)}`;
+        },
+      ));
     this.el.querySelector(".save")!.addEventListener("click", () => void this.add());
     this.el.querySelector(".ftext")!.addEventListener("keydown", (e) => {
       if ((e as KeyboardEvent).key === "Enter") void this.add();
@@ -504,7 +523,7 @@ export class Memory {
       ? gone.map(({ f, b }) => `<div class="gone">${esc(f.text)}${this.hasFamily && b === "family" ? ` <span class="dim">the family's</span>` : ""}</div>`).join("")
       : `<p class="note">Nothing forgotten lately.</p>`;
 
-    groups.push(["Add and check", ["add", "find", "reads", "true", "specialties", "past", "trash"]]);
+    groups.push(["Add and check", ["add", "find", "reads", "true", "specialties", "past", "chat", "trash"]]);
     // Their counts arrive after the menu is drawn: put in its buttons as they do.
     // Not while one is being written: what was typed stays.
     if (!this.ways.writing) void this.ways.load();

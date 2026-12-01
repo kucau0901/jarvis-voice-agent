@@ -14,6 +14,7 @@ import { STUCK_MS, weigh, type LaterDeps } from "../src/worker/lib/proposals.ts"
 import { carCommand } from "../src/worker/tools/tessie.ts";
 import { sha256Hex } from "../src/worker/lib/devices.ts";
 import { dayOf } from "../src/worker/lib/usage.ts";
+import { memorySql } from "./sql.ts";
 
 registerHooks({
   resolve(spec, ctx, next) {
@@ -54,6 +55,8 @@ function fakeStorage() {
     getAlarm: async () => alarmAt,
     setAlarm: async (t: number) => void (alarmAt = t),
     deleteAlarm: async () => void (alarmAt = null),
+    // The object's own SQLite: Node's, in memory.
+    sql: memorySql(),
   };
 }
 
@@ -161,6 +164,21 @@ try {
   const test = await deliver(env, jarvis, makeAlert({ title: "Jarvis test", text: "a test" }, "test", NOW)!, { every: true });
   check("Settings → Test is in nobody's conversation", !(await jarvis.conversationOf("owner", NOW)).some((s) => s.id === test.alert.id));
   check("no family yet: Jarvis talks about the first person's alerts", (await jarvis.talkAbout(makeAlert({ text: "Leave now" }, "routine", NOW)!)) === true);
+
+  // The year kept, in the object's own SQLite (lib/transcript.ts): every argument of each pass-through reaches it.
+  const at = Date.UTC(2026, 9, 10, 23, 30);
+  await jarvis.conversationAdd("u_sara", [{ id: "c_tyres01", at, role: "user", text: "When were the tyres changed?" }, { id: "c_tyres02", at: at + 1, role: "assistant", text: "The tyres were changed in March." }], at + 1);
+  const found = await jarvis.conversationLookBack("u_sara", "tyres", { from: "2026-10-11", to: "2026-10-11" }, null, "Asia/Kuala_Lumpur", at + 2);
+  check("look_back: the words, the days in the family's time zone (11 Oct there, 10 Oct in UTC)", found.map((s) => s.id).join() === "c_tyres01,c_tyres02", found);
+  check("…a day it was not said on finds nothing", (await jarvis.conversationLookBack("u_sara", "tyres", { from: "2026-10-10", to: "2026-10-10" }, null, "Asia/Kuala_Lumpur", at + 2)).length === 0);
+  check("…around a line", (await jarvis.conversationLookBack("u_sara", "", { from: null, to: null }, "c_tyres02", "UTC", at + 2)).length === 2);
+  check("Search: words, and how many", (await jarvis.conversationSearch("u_sara", "tyres march", 1, at + 2))[0]?.holds === 2);
+  check("the export's pages", (await jarvis.conversationPage("u_sara", 0, 1, at + 2)).map((r) => r.s.id).join() === "c_tyres01");
+  await jarvis.conversationClear("u_sara");
+  check("Clear chat: the screen empty, still found", (await jarvis.conversationOf("u_sara", at + 2)).length === 0 && (await jarvis.conversationSearch("u_sara", "tyres", 5, at + 2)).length === 2);
+  await jarvis.conversationClear("u_sara", true);
+  check("Forget chat history: gone", (await jarvis.conversationSearch("u_sara", "tyres", 5, at + 2)).length === 0);
+  check("how much is kept, for Settings → Usage", (await jarvis.conversationSize()).bytes > 0);
 } finally {
   globalThis.fetch = realFetch;
 }

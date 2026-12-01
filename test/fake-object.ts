@@ -9,6 +9,7 @@ import { registerHooks } from "node:module";
 import type { Alert, Delivery } from "../src/worker/lib/alerts.ts";
 import type { ComponentView } from "../src/worker/lib/components.ts";
 import { handleComponents } from "../src/worker/routes/components.ts";
+import { memorySql } from "./sql.ts";
 
 registerHooks({
   resolve(spec, ctx, next) {
@@ -43,6 +44,8 @@ export async function objectWith(people: readonly Person[], vars: Record<string,
     getAlarm: async () => alarmAt,
     setAlarm: async (t: number) => void (alarmAt = t),
     deleteAlarm: async () => void (alarmAt = null),
+    // The object's own SQLite: Node's, in memory.
+    sql: memorySql(),
   };
   const kv = new Map<string, string>();
   const CONFIG = {

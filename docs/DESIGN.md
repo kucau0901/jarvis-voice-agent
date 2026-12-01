@@ -1227,23 +1227,52 @@ questions see-through and quieter, so what Jarvis said stands out.
 (Live and push-to-talk), Jarvis's answers and what your routines said are
 there again when the app opens, on any screen of yours. Each message is sent
 to the object as it is finished (`src/app/conversation.ts`; a spoken row once
-it settles), and a routine's as it is delivered; one record per person
-(`lib/conversation.ts`), the last 200 messages of the past 30 days. Answers
-that went wrong are not kept. Clear chat, over the conversation in Chat, takes
-two taps and empties it on every open screen of yours; putting the person in
+it settles), and a routine's as it is delivered (`lib/conversation.ts`).
+Answers that went wrong are not kept. Chat shows the last 200 messages of the
+past 30 days. Clear chat, over the conversation in Chat, takes two taps and
+starts it again empty on every open screen of yours; putting the person in
 use aside on a shared screen takes theirs off it. Ending a live session no
 longer forgets the conversation: the next one is seeded with it.
 
+**Kept a year, in SQLite.** Each message is a row in the object's own SQLite
+(it is SQLite-backed already, so this needed no new binding), with a
+full-text index over its words (FTS5, `lib/transcript.ts`): a word said ten
+months ago is found in milliseconds, ranked by BM25, between days, and read
+around. Hermes keeps every session for ever; measured for a busy family of
+five (30 questions, 30 answers and 8 alerts each a day), that is 315 MB after
+five years and 630 after ten, growing without end. So it is kept a year,
+then deleted by code, a batch at a time as the next message is kept: about
+64 MB, flat, and a search in milliseconds. Cloudflare bills the rows each
+query reads (the free plan stops at 5 million a day), so every query reads by
+an index: keeping a message reads a few rows, not the year, and a search asks
+its index once rather than once a row (`test/transcript.test.ts` pins each
+plan). Forgetting writes two rows a message: a busy person's year is about
+50,000 of the free plan's 100,000 a day. What mattered in it lasts longer
+as memory and specialties, which learning keeps long before the year is up.
+What is searched is built from the words alone (each the start of a word
+said), so nothing a person or a model types is read by FTS5 as its own
+syntax. A year means everyone's: what is older goes whoever is talking, so a
+person who has gone quiet does not keep theirs for ever. Clear chat only
+empties the screen: what was said is still found, for its year. Memory →
+Forget chat history deletes all of it, as leaving the family does; for one
+who may not read memory (a guest), who cannot open Memory, Clear chat deletes
+it as it always did. Moving Jarvis to another place (`lib/move.ts`) carries
+the rows after the entries, as entries of their own. Settings → Usage says how
+many messages are kept and how much all Jarvis keeps takes. The conversation
+that was one record per person is copied in the first time it is touched,
+then deleted.
+
 Kept is not what the model reads. A question carries only the last twenty
-turns of the past three hours (`src/app/history.ts`); sending a month of chat
+turns of the past three hours (`src/app/history.ts`); sending a year of chat
 with every question would make each one dearer as the chat grew, for nothing
 most questions need. So nothing is "forgotten" when the chat reaches 200:
 the model stopped reading those messages long before. Two things reach
 further back. What lasts is memory's: the router saves it with `remember`,
 and it goes with every question however old the chat is. And when someone
 refers to something older ("what did you say last week about the
-insurance?"), the router can read back into the kept month with `look_back`
-(`tools/conversation.ts`), which costs nothing until it is used. It needs
+insurance?"), the router can read back into the kept year with `look_back`
+(`tools/conversation.ts`), by words, between days, or around a line it found
+before, which costs nothing until it is used. It needs
 `memory.read`, as the conversation shared between devices does: the chat
 says as much about a person as memory does. There is no summarising of old
 turns: that would be a model call every few exchanges, and a longer question
@@ -1347,10 +1376,11 @@ spoken to; nor does Assist, which hears first. Like the overheard words, the
 note goes to the model provider, so it carries nothing of what an event is.
 
 **Search, by words only.** Chat's Search box (`lib/search.ts`,
-`ui/Search.ts`) looks through the person's conversation, memory (their own
-book and the family's) and mail at once, as Hark's does, and groups what it
-finds as Top hit, Messages, Memory and Mail. It ranks by words, as look_back
-and memory's word recall do: no model and no embeddings, so it costs nothing
+`ui/Search.ts`) looks through the person's conversation of the past year (its
+full-text index), memory (their own book and the family's) and mail at once,
+as Hark's does, and groups what it finds as Top hit, Messages, Memory and
+Mail. It ranks by words, as look_back and memory's word recall do: no model
+and no embeddings, so it costs nothing
 and is the same on the ChatGPT plan or a key, and it counts no fact as used.
 Memory needs `memory.read` and mail `mail`; a person's own messages are
 theirs to search, as they are to read. It is a POST, so what was looked for

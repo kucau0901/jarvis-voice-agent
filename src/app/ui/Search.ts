@@ -107,10 +107,10 @@ export class Search {
       go = () => {
         if (m.routine) this.open.routine(m.routine);
         else if (m.job) this.open.job(m.job);
-        // Said on another screen since this one opened: it is in the chat once it is opened again.
+        // Not on this screen: from before what Chat shows (a month, since Clear chat), or said on another screen since this one opened.
         else if (!this.open.message(m.id)) {
           this.show();
-          row.appendChild(el("p", "note", "Said on another screen since this one opened: open Jarvis again to see it here."));
+          row.appendChild(el("p", "note", "Not in Chat on this screen: Chat shows the last month since it was cleared, and Search the past year. Jarvis can still find it: ask about it."));
         }
       };
     } else if (h.kind === "fact") {

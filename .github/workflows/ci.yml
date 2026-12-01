@@ -67,12 +67,19 @@ jobs:
           c -fs -X PUT http://127.0.0.1:8787/api/settings -H "X-Jarvis-Key: $KEY" \
             -H 'Content-Type: application/json' -d '{"changes":{"TIMEZONE":"Europe/London"}}' >/dev/null
 
+          # Chat is kept in the object's own SQLite with a full-text index (src/worker/lib/transcript.ts): this
+          # runtime's SQLite must have FTS5, or nothing said is found again.
+          c -fs -X POST http://127.0.0.1:8787/api/hub/conversation -H "X-Jarvis-Key: $KEY" -H 'Content-Type: application/json' \
+            -d '{"said":[{"id":"c_ci000001","role":"user","text":"When does the car insurance renew?"}]}' >/dev/null
+
           docker rm -f jarvis
           docker run -d --name jarvis -p 8787:8787 -e JARVIS_SHARED_SECRET=$KEY -v jarvis-ci-data:/data jarvis-ci
           wait_up
 
           c -fs http://127.0.0.1:8787/api/settings -H "X-Jarvis-Key: $KEY" \
             | node -e "const d=JSON.parse(require('fs').readFileSync(0,'utf8'));const t=d.settings.find(s=>s.name==='TIMEZONE');if(t.display!=='Europe/London'||t.source!=='saved'){console.error('lost across restart',t);process.exit(1)}console.log('setting survived the restart:',t.display)"
+          c -fs -X POST http://127.0.0.1:8787/api/hub/search -H "X-Jarvis-Key: $KEY" -H 'Content-Type: application/json' -d '{"q":"insur"}' \
+            | node -e "const d=JSON.parse(require('fs').readFileSync(0,'utf8'));const all=[d.top?.hit,...d.messages].filter(Boolean);if(!all.some(m=>m.id==='c_ci000001')){console.error('chat not found by its words',d);process.exit(1)}console.log('chat kept across the restart, and found by FTS5')"
           docker rm -f jarvis
 
       - name: The workshop keeps a job to itself, with no network

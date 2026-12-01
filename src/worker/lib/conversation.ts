@@ -2,23 +2,27 @@ import type { Storage } from "./state-host.ts";
 import type { Alert } from "./alerts.ts";
 import { tidy } from "./quote.ts";
 import { PAGE_ID } from "./pages.ts";
+import { asked, HOLD_MS, Transcript, type Sql } from "./transcript.ts";
+import { dayBegins } from "./routines.ts";
 
 /**
  * Each person's conversation with Jarvis, kept so it is still there when the
  * app opens again, as Hark's chat is: what they typed or said aloud (Live and
  * push-to-talk) and Jarvis's answers, which the app sends as each is
  * finished (src/app/conversation.ts), and what their alerts said (routines,
- * jobs, reminders, the house), put here as each is delivered (lib/alerts.ts). The last 200 of the past 30 days; Clear chat
- * empties it on every screen of theirs.
+ * jobs, reminders, the house), put here as each is delivered (lib/alerts.ts).
+ *
+ * Kept a year, as rows with a full-text index (lib/transcript.ts), then gone.
+ * Chat shows the last 200 of the past 30 days; Clear chat starts it again
+ * empty on every screen of theirs, and what was said before is still found
+ * by look_back and Search for its year. Memory → Forget chat history deletes
+ * it all.
  *
  * Kept is not what the model reads: a question goes with only the last
  * twenty turns of the past three hours (src/app/history.ts), so a long chat
  * costs no more to ask in than a short one. Older parts are read back only
  * when the person refers to them, by the look_back tool
- * (tools/conversation.ts); what lasts longer than a month is memory's.
- *
- * One record per person, as the family's conversations are (lib/chat.ts).
- * A stored value may be 2 MB; MAX_CHARS keeps one well under it.
+ * (tools/conversation.ts); what lasts longer than a year is memory's.
  */
 
 export interface Said {
@@ -60,7 +64,7 @@ export const KEEP = 200;
 export const KEEP_MS = 30 * 24 * 3_600_000;
 /** As much of one message as is kept: what the router is given of one turn (lib/history.ts). */
 export const MAX_TEXT = 4000;
-/** All of one person's kept words: a letter may take two bytes stored. */
+/** As much as Chat is sent at once (Conversation.list): the newest, within this many characters. */
 export const MAX_CHARS = 400_000;
 /** At most this many in one request: a question and its answer, or a few rows spoken. */
 export const MAX_POSTED = 10;
@@ -86,6 +90,7 @@ function linksOf(raw: unknown): { url: string; title: string }[] {
   return out;
 }
 
+/** The one record each person's conversation was before it was rows: copied in once (Conversation.ready). */
 const key = (person: string) => `conversation:${person}`;
 
 /** One message a screen sent, made safe to keep, at `at`; null when it is not one. */
@@ -151,7 +156,7 @@ export function botNoteSaid(alertId: string, skill: { id: string; name: string }
 /** What one message takes of the person's MAX_CHARS: its words, and its links. */
 const size = (s: Said) => s.text.length + (s.links ?? []).reduce((n, l) => n + l.url.length + l.title.length, 0);
 
-/** The log as kept: the newest KEEP of the past KEEP_MS, within MAX_CHARS. */
+/** The log as Chat is sent it: the newest KEEP of the past KEEP_MS, within MAX_CHARS. */
 export function trimmed(log: readonly Said[], now: number): Said[] {
   const kept = log.filter((s) => now - s.at <= KEEP_MS).slice(-KEEP);
   let chars = kept.reduce((n, s) => n + size(s), 0);
@@ -206,75 +211,74 @@ export function repeats(log: readonly Said[], s: Said): boolean {
   return false;
 }
 
-const wordsOf = (text: string) => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-
-/** The words looked for: two letters at least, each once. */
-export const asked = (words: string) => [...new Set(wordsOf(words).filter((w) => w.length >= 2))];
-
-/**
- * The messages with any of `words`, those with most of them first, then the
- * newest: each with its place in the log and how many it has (look_back, and
- * Chat's search, lib/search.ts). Each message's words are read once.
- */
-export function matching(log: readonly Said[], words: string): { s: Said; i: number; n: number }[] {
-  const ws = asked(words);
-  if (!ws.length) return [];
-  return log
-    .map((s, i) => {
-      const said = wordsOf(s.text);
-      // A word asked about is the start of one said: "insur" finds "insurance", "AC" is not in "each".
-      return { s, i, n: ws.filter((w) => said.some((t) => t.startsWith(w))).length };
-    })
-    .filter((x) => x.n > 0)
-    .sort((a, b) => b.n - a.n || b.i - a.i);
-}
-
-/** As much as a look back returns: enough to answer from, not the month. */
+/** As much as a look back returns: enough to answer from, not the year. */
 export const FOUND = 12;
 const FOUND_TEXT = 600;
+/** Read around a message: this many before it, and after. */
+export const AROUND = 5;
 
-/**
- * What look_back finds (tools/conversation.ts): the messages with most of the
- * words asked about, or a day's latest when no words are given, each with the
- * question it answers or the answer it got. Oldest first, each shortened.
- */
-export function lookBack(log: readonly Said[], words: string, day: string | null, dayOf: (at: number) => string): Said[] {
-  const ws = asked(words);
-  if (words.trim() && !ws.length) return [];
-  const best = ws.length
-    ? matching(log, words).filter(({ s }) => !day || dayOf(s.at) === day)
-    : log.map((s, i) => ({ s, i })).filter(({ s }) => !day || dayOf(s.at) === day).reverse();
-  const picked = new Set<number>();
-  for (const { s, i } of best) {
-    if (picked.size >= FOUND) break;
-    picked.add(i);
-    const pair = s.role === "user" ? i + 1 : i - 1;
-    if (log[pair] && log[pair]!.role !== s.role) picked.add(pair);
-  }
-  return [...picked]
-    .sort((a, b) => a - b)
-    .map((i) => log[i]!)
-    .map((s) => (s.text.length > FOUND_TEXT ? { ...s, text: `${s.text.slice(0, FOUND_TEXT)}…` } : s));
+const cut = (s: Said): Said => (s.text.length > FOUND_TEXT ? { ...s, text: `${s.text.slice(0, FOUND_TEXT)}…` } : s);
+
+/** Days a look back may be limited to, as YYYY-MM-DD in the family's time zone. */
+export interface Days {
+  from: string | null;
+  to: string | null;
 }
+
+/** When a YYYY-MM-DD day begins in a time zone, and (`after`) when the one after it does. */
+function begins(day: string, timeZone: string, after = false): number {
+  const [y, mo, d] = day.split("-").map(Number) as [number, number, number];
+  const at = new Date(Date.UTC(y, mo - 1, d + (after ? 1 : 0)));
+  return dayBegins(at.getUTCFullYear(), at.getUTCMonth() + 1, at.getUTCDate(), timeZone);
+}
+
+/** The times the days asked for run between, in the family's time zone: from the first's start to the last's end. */
+function bounds(days: Days, timeZone: string, now: number): [number, number] {
+  return [days.from ? begins(days.from, timeZone) : now - HOLD_MS, days.to ? begins(days.to, timeZone, true) : Number.MAX_SAFE_INTEGER];
+}
+
+const movedKey = (person: string) => `conversation-moved:${person}`;
+/** When they last pressed Clear chat: Chat shows what was said after it; look_back and Search still find what came before. */
+const clearedKey = (person: string) => `conversation-cleared:${person}`;
 
 export class Conversation {
   private storage: Storage;
+  private rows: Transcript;
+  private moved = new Set<string>();
 
-  constructor(storage: Storage) {
+  constructor(storage: Storage, sql: Sql) {
     this.storage = storage;
+    this.rows = new Transcript(sql);
   }
 
-  /** A person's conversation, oldest first. */
+  /** The record a person's conversation was (`key`), copied into the rows the first time theirs is touched, then deleted: the rows keep it a year. */
+  private async ready(person: string, now: number): Promise<void> {
+    if (this.moved.has(person)) return;
+    if (!(await this.storage.get<boolean>(movedKey(person)))) {
+      const old = (await this.storage.get<Said[]>(key(person))) ?? [];
+      if (old.length) this.rows.add(person, old, now);
+      await this.storage.put(movedKey(person), true);
+      await this.storage.delete(key(person));
+    }
+    this.moved.add(person);
+  }
+
+  /** What Chat shows from: the past KEEP_MS, after Clear chat. */
+  private async shownFrom(person: string, now: number): Promise<number> {
+    const cleared = (await this.storage.get<number>(clearedKey(person))) ?? 0;
+    return Math.max(now - KEEP_MS, cleared + 1);
+  }
+
+  /** A person's conversation as Chat shows it, oldest first: the newest KEEP of the past KEEP_MS, since Clear chat. */
   async list(person: string, now: number): Promise<Said[]> {
-    return trimmed((await this.storage.get<Said[]>(key(person))) ?? [], now);
+    await this.ready(person, now);
+    return trimmed(this.rows.recent(person, await this.shownFrom(person, now), KEEP).map((r) => r.s), now);
   }
 
-  /** Messages said, kept after the rest; one kept already (sent again) is not kept twice. */
-  async add(person: string, said: Said[], now: number): Promise<void> {
-    const log = (await this.storage.get<Said[]>(key(person))) ?? [];
-    const have = new Set(log.map((s) => s.id));
-    const fresh = said.filter((s) => !have.has(s.id) && !!have.add(s.id));
-    if (fresh.length) await this.storage.put(key(person), trimmed([...log, ...fresh], now));
+  /** Messages said, kept after the rest; one kept already (sent again) is not kept twice. How many were new. */
+  async add(person: string, said: Said[], now: number): Promise<number> {
+    await this.ready(person, now);
+    return this.rows.add(person, said, now);
   }
 
   /** Whether Jarvis has replied to them since `since` (answeredSince). */
@@ -284,17 +288,68 @@ export class Conversation {
 
   /** An alert's row (alertSaid), kept after the rest; false when it repeats what was just said there, and is not kept. */
   async addAlert(person: string, said: Said, now: number): Promise<boolean> {
-    const log = (await this.storage.get<Said[]>(key(person))) ?? [];
+    await this.ready(person, now);
     // Kept already: delivered again, after quiet hours.
-    if (log.some((s) => s.id === said.id)) return true;
-    const kept = trimmed(log, now);
-    if (repeats(kept, said)) return false;
-    await this.storage.put(key(person), trimmed([...kept, said], now));
+    if (this.rows.has(person, said.id)) return true;
+    const lately = this.rows.recent(person, Math.max(said.at - REPEAT_MS, await this.shownFrom(person, now)), KEEP).map((r) => r.s);
+    if (repeats(lately, said)) return false;
+    this.rows.add(person, [said], now);
     return true;
   }
 
-  /** Cleared, by them (Clear chat), or as they leave the family. */
-  async clear(person: string): Promise<void> {
+  /**
+   * What look_back finds (tools/conversation.ts): the messages with most of
+   * the words asked about, or the latest when no words are given, within the
+   * days asked for, each with the question it answers or the answer it got;
+   * or, with `around`, that message and AROUND either side of it. Oldest
+   * first, each shortened. The whole year kept, Clear chat or not.
+   */
+  async lookBack(person: string, words: string, days: Days, around: string | null, timeZone: string, now: number): Promise<Said[]> {
+    await this.ready(person, now);
+    if (around) return this.rows.around(person, around, AROUND).map((r) => cut(r.s));
+    if (words.trim() && !asked(words).length) return [];
+    const [from, to] = bounds(days, timeZone, now);
+    const found = asked(words).length ? this.rows.find(person, words, from, to, FOUND * 3) : this.rows.between(person, from, to, FOUND * 3);
+    const picked = new Map<number, Said>();
+    for (const r of found) {
+      if (picked.size >= FOUND) break;
+      picked.set(r.n, r.s);
+      const pair = this.rows.beside(person, r.n, r.s.role === "user" ? 1 : -1);
+      if (pair && pair.s.role !== r.s.role) picked.set(pair.n, pair.s);
+    }
+    return [...picked.entries()].sort((a, b) => a[0] - b[0]).map(([, s]) => cut(s));
+  }
+
+  /** Chat's search (lib/search.ts): the year's messages with most of the words, each with how many of them it holds. */
+  async search(person: string, words: string, limit: number, now: number): Promise<{ s: Said; holds: number }[]> {
+    await this.ready(person, now);
+    return this.rows.find(person, words, now - HOLD_MS, Number.MAX_SAFE_INTEGER, limit).map((r) => ({ s: r.s, holds: r.holds }));
+  }
+
+  /** The whole year kept, `limit` at a time after the row at `after` (routes/export.ts): each with its place, to ask for the next. */
+  async page(person: string, after: number, limit: number, now: number): Promise<{ n: number; s: Said }[]> {
+    await this.ready(person, now);
+    return this.rows.page(person, after, limit);
+  }
+
+  /** Clear chat: Chat starts again empty on every screen of theirs; what was said is still kept, and found, for its year. */
+  async clear(person: string, now: number): Promise<void> {
+    await this.ready(person, now);
+    await this.storage.put(clearedKey(person), now);
+  }
+
+  /** All of it gone: Memory → Forget chat history, or as they leave the family. */
+  async forget(person: string): Promise<void> {
+    this.rows.forget(person);
     await this.storage.delete(key(person));
+    await this.storage.delete(clearedKey(person));
+    // Marked moved, so the record just deleted is never looked for again.
+    await this.storage.put(movedKey(person), true);
+    this.moved.add(person);
+  }
+
+  /** How much is kept, for everyone (Settings → Usage). */
+  size(): { messages: number; bytes: number } {
+    return this.rows.size();
   }
 }

@@ -67,7 +67,11 @@ export function keep(key: string, said: Omit<Said, "at" | "routine" | "job" | "a
 
 export const kept = async (key: string): Promise<Said[]> => ((await api(key, "GET", PATH)) as { said: Said[] }).said;
 
+/** Clear chat: the screen starts again empty; what was said is still kept a year, for look_back and Search. */
 export const clearKept = (key: string): Promise<unknown> => api(key, "DELETE", PATH);
+
+/** Memory → Forget chat history: all of it deleted. */
+export const forgetKept = (key: string): Promise<unknown> => api(key, "DELETE", `${PATH}?forget=1`);
 
 /** A question as the model reads it: the answer it replies to, its words, the names of what was attached. */
 export const asked = (to: { text: string } | null, text: string, files: string[]): string =>

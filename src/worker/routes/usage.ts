@@ -30,8 +30,8 @@ export async function handleUsage(req: Request, env: Env, everyone: boolean): Pr
   if (!state) return err(503, "usage needs the STATE Durable Object");
   const timeZone = localeOf(env).timeZone;
   const r = await state.usageReport(dayOf(Date.now(), timeZone), everyone ? undefined : (env.JARVIS_PERSON ?? "owner"));
-  // The month's budget is the household's: for those who see everyone's, Settings → Usage shows how much of it is gone.
-  return json({ ...r, pricesAsOf: PRICES_AS_OF, timeZone, ...(everyone ? { budget: budgetOf(env.USAGE_BUDGET) } : {}) });
+  // The month's budget is the household's, as is how much chat is kept (a year of it, lib/transcript.ts): for those who see everyone's.
+  return json({ ...r, pricesAsOf: PRICES_AS_OF, timeZone, ...(everyone ? { budget: budgetOf(env.USAGE_BUDGET), chat: await state.conversationSize() } : {}) });
 }
 
 /**

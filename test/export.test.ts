@@ -21,7 +21,8 @@ const answers: Record<string, (...args: unknown[]) => unknown> = {
   loadReference: () => ({ rev: 1, facts: [{ id: "r1", text: "a reference" }] }),
   listRoutines: () => [{ id: "rt_1", name: "Mine", createdBy: "u_sam" }, { id: "rt_2", name: "Theirs", createdBy: "u_other" }],
   panelsOf: (p) => [{ id: "p_1", title: `${String(p)}'s panel`, items: [], at: 0 }],
-  conversationOf: (p) => [{ id: "c_1", at: 1, role: "user", text: `said by ${String(p)}` }],
+  // The year kept, a page at a time: one page here.
+  conversationPage: (p, after) => (after === 0 ? [{ n: 1, s: { id: "c_1", at: 1, role: "user", text: `said by ${String(p)}` } }] : []),
   listJobs: () => [
     { id: "j1", title: "Mine", task: "t", engine: "jarvis", status: "done", createdBy: "u_sam", grants: ["*"], responseId: "resp_secretish", draft: { text: "d" }, createdAt: 1, updatedAt: 2 },
     { id: "j2", title: "Theirs", task: "t", engine: "jarvis", status: "done", createdBy: "u_other", grants: ["*"], createdAt: 1, updatedAt: 2 },
@@ -59,7 +60,7 @@ console.log("an export");
   check("no secret anywhere in it, saved or in the environment", !/sk-test-secret|ha-test-secret|ha-env-secret|OWNERKEY12345678/.test(text));
   calls.length = 0;
   const owner = JSON.parse(await (await get({}, { kind: "owner" })).text()) as Bundle;
-  check("the owner's: the first book, and no family", owner.memory.facts[0]!.text === "a fact in the owner's book" && owner.family === null && calls.some((c) => c.m === "conversationOf" && c.args[0] === "owner"), owner.memory);
+  check("the owner's: the first book, and no family", owner.memory.facts[0]!.text === "a fact in the owner's book" && owner.family === null && calls.some((c) => c.m === "conversationPage" && c.args[0] === "owner"), owner.memory);
   check("read only", (await get({}, { kind: "owner" }, "POST")).status === 405);
   check("no state, said so", (await handleExport(new Request("https://j.test/api/export"), {} as never, { kind: "owner" } as never)).status === 503);
   check("for the owner and admins only", requiredScope("/api/export", "GET") === "owner");
