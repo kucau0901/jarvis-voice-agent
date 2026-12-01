@@ -1242,7 +1242,12 @@ around. Hermes keeps every session for ever; measured for a busy family of
 five (30 questions, 30 answers and 8 alerts each a day), that is 315 MB after
 five years and 630 after ten, growing without end. So it is kept a year,
 then deleted by code, a batch at a time as the next message is kept: about
-64 MB, flat, and a search in about 18 ms. What mattered in it lasts longer
+64 MB, flat, and a search in milliseconds. Cloudflare bills the rows each
+query reads (the free plan stops at 5 million a day), so every query reads by
+an index: keeping a message reads a few rows, not the year, and a search asks
+its index once rather than once a row (`test/transcript.test.ts` pins each
+plan). Forgetting writes two rows a message: a busy person's year is about
+50,000 of the free plan's 100,000 a day. What mattered in it lasts longer
 as memory and specialties, which learning keeps long before the year is up.
 What is searched is built from the words alone (each the start of a word
 said), so nothing a person or a model types is read by FTS5 as its own

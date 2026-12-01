@@ -86,5 +86,36 @@ console.log("\nread around a message, and beside it");
   check("the one said just after, and just before", t.beside("u_sam", r!.n, 1)?.s.id === "r5" && t.beside("u_sam", r!.n, -1)?.s.id === "r3");
 }
 
+// Cloudflare bills rows read, and the free plan stops at 5 million a day: a plan that reads a whole year, run on
+// every message or every look_back, would reach it. Each query as SQLite plans it, with no statistics, as in the object.
+console.log("\neach read by an index, never a whole table or a whole year");
+{
+  const db = memorySql();
+  const ran: { query: string; bindings: (string | number | null)[] }[] = [];
+  const t = new Transcript({ exec: (query, ...bindings) => (ran.push({ query, bindings }), db.exec(query, ...bindings)), get databaseSize() { return db.databaseSize; } });
+  const now = 400 * DAY;
+  t.add("u_sam", [said("p1", "user", "the boiler again", now - 2 * DAY), said("p2", "assistant", "The boiler is fine.", now - DAY)], now);
+  t.add("u_ana", [said("p3", "user", "the garden", now)], now);
+  ran.length = 0;
+  t.find("u_sam", "the boiler", 0, now + 1, 12);
+  const found = ran.length;
+  t.recent("u_sam", now - 3 * DAY, 20);
+  t.between("u_sam", 0, now + 1, 36);
+  const [mid] = t.around("u_sam", "p2", 5);
+  t.beside("u_sam", mid!.n, -1);
+  t.beside("u_sam", mid!.n, 1);
+  t.page("u_sam", 0, 10);
+  t.add("u_sam", [said("p4", "user", "and again", now + 1)], now + 1);
+  t.forget("u_ana");
+  const plans = ran.filter((r) => /^\s*(SELECT|DELETE|INSERT INTO chat_said_fts \(chat_said_fts)/.test(r.query))
+    .map((r, i) => ({ i, query: r.query.replace(/\s+/g, " "), plan: db.exec(`EXPLAIN QUERY PLAN ${r.query}`, ...r.bindings).toArray().map((x) => String(x.detail)).join(" | ") }));
+  check("none reads the whole table", plans.length > 8 && plans.every((p) => !/SCAN chat_said(?!_fts)/.test(p.plan)), plans.filter((p) => /SCAN chat_said(?!_fts)/.test(p.plan)));
+  // What sorts: the search, what it found by rank; and the rows of a window of time asked for, found by (person, at).
+  const sortsWhole = (p: { i: number; plan: string }) => p.i >= found && /TEMP B-TREE/.test(p.plan) && !/\(person=\? AND at>\?/.test(p.plan);
+  check("none sorts a person's rows whole: only what was found, or a window of time", plans.every((p) => !sortsWhole(p)), plans.filter(sortsWhole));
+  check("the search asks its index once, first, never once a row", /^SCAN chat_said_fts VIRTUAL TABLE/.test(plans[0]?.plan ?? ""), plans[0]);
+  check("…and still finds", t.find("u_sam", "the boiler", 0, now + 1, 12).length === 2 && t.find("u_ana", "garden", 0, now + 1, 12).length === 0);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

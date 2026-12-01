@@ -45,6 +45,8 @@ const SCHEMA = [
      UNIQUE (person, id)
    )`,
   `CREATE INDEX IF NOT EXISTS chat_said_person_at ON chat_said (person, at)`,
+  // A person's rows in the order kept (beside, around, the export): read one at a time, not sorted whole.
+  `CREATE INDEX IF NOT EXISTS chat_said_person ON chat_said (person)`,
   // Older than a year goes for everyone, whoever is talking: by time alone.
   `CREATE INDEX IF NOT EXISTS chat_said_at ON chat_said (at)`,
   `CREATE VIRTUAL TABLE IF NOT EXISTS chat_said_fts USING fts5 (text, content='chat_said', content_rowid='n', tokenize='unicode61 remove_diacritics 2')`,
@@ -167,14 +169,16 @@ export class Transcript {
   /**
    * What holds any of the words, between two times: by the index's rank
    * (BM25), then those with more of the words first, then the newest, at most
-   * `limit`. Each with how many of the words it holds.
+   * `limit`. Each with how many of the words it holds. The index is read
+   * first (CROSS JOIN keeps it outermost): the other way round, SQLite asks
+   * it again for every row of the person's year.
    */
   find(person: string, words: string, from: number, to: number, limit: number): (Row & { holds: number })[] {
     const match = matchOf(words);
     if (!match) return [];
     const found = this.q(
       `SELECT s.n AS n, s.id AS id, s.at AS at, s.role AS role, s.text AS text, s.rest AS rest
-         FROM chat_said_fts JOIN chat_said s ON s.n = chat_said_fts.rowid
+         FROM chat_said_fts CROSS JOIN chat_said s ON s.n = chat_said_fts.rowid
         WHERE chat_said_fts MATCH ? AND s.person = ? AND s.at >= ? AND s.at < ?
         ORDER BY bm25(chat_said_fts), s.n DESC LIMIT ?`,
       match,
@@ -244,15 +248,18 @@ export class Transcript {
     for (const r of rows) this.keep([r.person, r.id, r.at, r.role, r.text, r.rest]);
   }
 
-  /** Rows `where`, of one person or (null) of anyone's, out of the index and then the table, a batch at a time until none is left. */
+  /**
+   * Rows `where`, of one person or (null) of anyone's, out of the index and
+   * then the table, a batch at a time until none is left. A batch in the
+   * order of an index, (person, at) or (at): each reads its own rows, not all
+   * of them, as the year-old ones are looked for on every add.
+   */
   private drop(person: string | null, where: string, ...bindings: number[]): void {
     const whose = person === null ? [] : [person];
-    const batch = `SELECT n FROM chat_said WHERE ${person === null ? "" : "person = ? AND "}${where} ORDER BY n LIMIT ${BATCH}`;
+    const batch = `SELECT n FROM chat_said WHERE ${person === null ? "" : "person = ? AND "}${where} ORDER BY at, n LIMIT ${BATCH}`;
     for (;;) {
-      const gone = this.q(`SELECT COUNT(*) AS c FROM (${batch})`, ...whose, ...bindings)[0];
-      if (!Number(gone?.c)) return;
       this.q(`INSERT INTO chat_said_fts (chat_said_fts, rowid, text) SELECT 'delete', n, text FROM chat_said WHERE n IN (${batch})`, ...whose, ...bindings);
-      this.q(`DELETE FROM chat_said WHERE n IN (${batch})`, ...whose, ...bindings);
+      if (this.q(`DELETE FROM chat_said WHERE n IN (${batch}) RETURNING n`, ...whose, ...bindings).length < BATCH) return;
     }
   }
 }
