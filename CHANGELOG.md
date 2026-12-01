@@ -137,6 +137,8 @@ of every release, and in the [README](README.md#updating).
 - **A page watch reads at most 2 MB of a page.** A page that streams on for ever, or says
   it is bigger, is no longer read until Jarvis runs out of memory: the alert says "the
   page is too big to look at" instead.
+- **Saving a specialty Jarvis learned by itself without changing anything no longer
+  approves it.** Only a real change makes it yours.
 
 ## [2.13.0] - 2026-11-25
 

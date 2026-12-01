@@ -168,6 +168,28 @@ console.log("\nkept, changed, and put back");
     const w2 = (await m2.whole("u_sara", self.id))!;
     check("a look back never writes over one its person changed meanwhile: refused, and theirs as they made it", late === "it is theirs now" && w2.more.source === "written" && w2.specialty.steps.join() === "One,Theirs", { late, w2 });
   }
+  {
+    // Saved unchanged, a learned one is not approved: only a save that changes something makes it theirs.
+    const m3 = new SpecialtyMore(fakeStorage());
+    const way = { name: "Learned plan", when: ["plan the week"], steps: ["Read the calendar", "Add the gaps"], text: "Mind Mondays." };
+    const self = (await m3.save("u_sara", way, "self", false, T)) as Specialty;
+    const again = await m3.save("u_sara", { id: self.id, ...way, files: [] }, "written", false, T + 5);
+    const w3 = (await m3.whole("u_sara", self.id))!;
+    check("saved unchanged, one Jarvis learned is still Jarvis's: nothing kept again, nothing changed", typeof again !== "string" && w3.more.source === "self" && w3.more.before.length === 0 && w3.specialty.updatedAt === T, w3);
+    await m3.save("u_sara", { id: self.id, ...way, steps: ["Read the calendar", "Add the gaps", "Tell me"] }, "written", false, T + 6);
+    const w4 = (await m3.whole("u_sara", self.id))!;
+    check("saved with a step changed, it is theirs, and what it was is kept", w4.more.source === "written" && w4.more.before.length === 1 && w4.specialty.updatedAt === T + 6, w4.more);
+    const hist = JSON.stringify(w4.more.before);
+    for (let i = 0; i <= MAX_BEFORE; i++) await m3.save("u_sara", { id: self.id, ...way, steps: ["Read the calendar", "Add the gaps", "Tell me"] }, "written", false, T + 10 + i);
+    const w5 = (await m3.whole("u_sara", self.id))!;
+    check("unchanged saves of one of theirs keep no new before-version: what it was stays", JSON.stringify(w5.more.before) === hist && w5.specialty.updatedAt === T + 6, w5.more.before);
+    const st4 = fakeStorage();
+    const m4 = new SpecialtyMore(st4);
+    const from = (sha256: string) => ({ from: { kind: "file" as const, identifier: "plan.md", trust: "community" as const, sha256, at: T } });
+    const imp = (await m4.save("u_sara", way, "imported", false, T, from("a"))) as Specialty;
+    await m4.save("u_sara", { id: imp.id, ...way, files: [] }, "imported", false, T + 1, from("b"));
+    check("the same words brought again with where they came from anew: where they came from is still written", (st4._m.get(`specialtymeta:u_sara:${imp.id}`) as { from: { sha256: string } }).from.sha256 === "b", st4._m.get(`specialtymeta:u_sara:${imp.id}`));
+  }
 
   const b = (await m.save("u_sara", { id: a.id, name: "Weekly report", when: mine.when, steps: ["Read the mail"], text: "", files: [{ n: 1 }, { name: "../../x/new.sh", data: b64u(bytes("ls")) }] }, "imported", true, T + 1)) as Specialty;
   const wb = (await m.whole("u_sara", a.id))!;

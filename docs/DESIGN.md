@@ -731,7 +731,8 @@ it read (an MCP server's or a component's, `label__tool`, included), and
 never one that reaches a shell, a Mac, the family's signed-in browser or the
 workshop, or makes something that runs by itself; its phrases for when to use
 it must be in words of what was read. It changes only the ways it learned,
-and only one it was shown whole: one its person changes by hand is theirs
+and only one it was shown whole: one its person changes by hand (a save
+that changes something; an unchanged save leaves it Jarvis's) is theirs
 from then on, even mid-look. Where a learned way is followed it is said to be that, "not
 approved by the user"; its turn is read as if from outside, so the code gates
 for remember, the Mac and Hermes apply; and it is never given to a routine, a

@@ -270,7 +270,7 @@ export class Specialties {
   private async change(id: string): Promise<void> {
     try {
       const w = (await api(this.key, "GET", `/api/memory/specialties?id=${encodeURIComponent(id)}`)) as Whole;
-      this.edit({ id, name: w.specialty.name, when: w.specialty.when, steps: w.specialty.steps, why: w.specialty.why, text: w.text ?? "", files: w.files, notes: [] });
+      this.edit({ id, name: w.specialty.name, when: w.specialty.when, steps: w.specialty.steps, why: w.specialty.why, text: w.text ?? "", files: w.files, notes: w.source === "self" ? ["Jarvis learned this by itself. Saving a change makes it yours; saving it unchanged leaves it Jarvis's."] : [] });
     } catch (e) {
       this.say(why(e), true);
     }

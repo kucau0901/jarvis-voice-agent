@@ -29,7 +29,7 @@ import { wellFormed } from "./quote.ts";
 /**
  * An answer's steps, what a job was told, typed, chosen from a file; or
  * learned by Jarvis itself (lib/learning.ts), which only Jarvis changes,
- * until its person changes it by hand and it is theirs.
+ * until its person changes it by hand (a save that changes it) and it is theirs.
  */
 export type Source = "answer" | "learned" | "written" | "imported" | "self";
 
@@ -317,8 +317,14 @@ export class SpecialtyMore {
       if (total > MAX_OF_ALL) return `all your specialties' files come to more than ${MAX_OF_ALL / 1_000_000} MB`;
     }
 
+    // Saved as it was, with nothing new brought: nothing is kept again, and one Jarvis learned stays its own (nobody approved it).
+    const same =
+      !!was && !!had && !meta?.from && !fresh.length && name === was.name && JSON.stringify(when) === JSON.stringify(was.when) && JSON.stringify(steps) === JSON.stringify(was.steps) &&
+      why === (was.why ?? "") && text === (had.text ?? "") && files.map((f) => f.n).join() === had.files.map((f) => f.n).join();
+    if (same) return was;
+
     // Where it came from stays, whoever changes it since: an import changed by hand is still someone else's at heart.
-    // But one Jarvis learned by itself, changed by its person's hand, is theirs from then on (lib/learning.ts never touches it).
+    // But one Jarvis learned by itself, changed by its person's hand (a save that changes something), is theirs from then on (lib/learning.ts never touches it).
     const from = had && was ? (had.source === "self" && source !== "self" ? "written" : had.source) : source;
     const s = await this.records.keep(person, { ...(was ? { id: was.id } : { fresh: true }), name, when, steps, ...(why ? { why } : {}), byName: from === "imported" }, now);
     if (typeof s === "string") return s;
