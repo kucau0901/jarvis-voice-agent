@@ -3001,7 +3001,11 @@ said; the context a question carries (past attempts, a job's question, a family
 message, what is playing) is not counted as read, or Hermes would never run and
 a command asked twice would be refused the second time. Opening an app that runs
 what it is given (an editor's own terminal) is not refused. A process that
-detaches itself survives Stop. And a Mac's permission prompts (Files and
+detaches itself survives Stop. Nor does ending a command, at Stop or when it
+runs out of time, end what it started on another machine: over `ssh` with no
+terminal it goes on there. The Mac says so in its answer, and so does Jarvis
+when a command took too long, so that it is checked before it is run again.
+And a Mac's permission prompts (Files and
 Folders, Automation) wait for a person: a command that meets one waits until it
 runs out of time.
 

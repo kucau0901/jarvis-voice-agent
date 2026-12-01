@@ -123,7 +123,7 @@ export const computer: Tool = {
 
     const r = await state.computerAsk(me, whoOf(mac), req);
     if (r === "offline") return `${mac.name} did not answer: it may have just gone to sleep, or lost its connection.`;
-    if (r === "late") return `${mac.name} took too long to answer${op === "run" ? "; the command may still be running there" : ""}.`;
+    if (r === "late") return `${mac.name} took too long to answer${op === "run" ? "; the command may still be running there, and what it started elsewhere (over ssh, say) too: check before running it again" : ""}.`;
     if (op === "look") {
       const said = asQuotedData(`${mac.name}'s screen`, r.text, SCREEN);
       return r.image ? { text: said, images: [{ url: r.image, detail: "auto" }] } : said;

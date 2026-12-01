@@ -218,7 +218,8 @@ console.log("\nthe tool");
   reply = "offline";
   check("a Mac that did not answer: said so", /did not answer/.test((await run({}, "look at my Mac")).text));
   reply = "late";
-  check("a command that ran out of time may still be running", /may still be running/.test((await run({ op: "run", text: "brew upgrade" }, "update brew on my Mac")).text));
+  check("a command that ran out of time may still be running: checked before it runs again", /may still be running.*check before running it again/.test((await run({ op: "run", text: "brew upgrade" }, "update brew on my Mac")).text));
+  check("a look that took too long says nothing of commands", !/check before/.test((await run({}, "look at my Mac")).text));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
