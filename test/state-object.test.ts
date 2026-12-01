@@ -254,6 +254,10 @@ console.log("\npinned Mac commands (lib/mac-pins.ts): each pass-through forwards
   await jarvis.forgetMember("u_pin");
   check("someone leaving takes their pins, and leaves another person's", (await jarvis.macPinsOf("u_pin")).length === 0 && (await jarvis.macPinsOf("u_pinkept")).length === 1);
   check("removed", (await jarvis.macPinRemove("u_pinkept", (await jarvis.macPinsOf("u_pinkept"))[0]!.id)) && (await jarvis.macPinsOf("u_pinkept")).length === 0);
+  const card = { who: "u_pinkept", person: "u_pinkept", from: { kind: "suggestion" as const, id: "pin:abc", title: "You asked to pin a command" }, action: { tool: "mac_pin_keep", args: { mac: "u_pinkept~d_mac", name: "Other Mac", text: "uptime", title: "uptime" } }, weighed: { risk: "irreversible" as const, says: "Pin a command for routines on “Other Mac”", verb: "Pin" }, body: "uptime", grants: ["ask" as const] };
+  const filed = await jarvis.macPinPropose(card, 5151);
+  check("a pin's card: filed for that person, as given, at that time (no job asked after)", typeof filed !== "string" && filed.state === "pending" && filed.createdAt === 5151 && filed.body === "uptime" && (await jarvis.proposalsOf("u_pinkept", 5152)).length === 1, filed);
+  check("…and nothing else through it", typeof (await jarvis.macPinPropose({ ...card, action: { tool: "house_do", args: {} } }, 5151)) === "string" && typeof (await jarvis.macPinPropose({ ...card, from: { kind: "job", id: "j1", title: "x" } }, 5151)) === "string");
 }
 
 console.log("\nsigning out closes that sign-in's open screens, and no others");

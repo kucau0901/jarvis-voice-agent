@@ -7,7 +7,7 @@ import type { Changes } from "./lib/settings.ts";
 import { LiveHub, type LiveClient, type LiveSocket } from "./lib/live.ts";
 import { Computers, type BuildRequest, type ComputerRequest, type ProcessRequest } from "./lib/computer.ts";
 import { endAlert, MacCommands, type MacCommandEnd } from "./lib/mac-commands.ts";
-import { MacPins, runPin, type PinInput, type PinPatch } from "./lib/mac-pins.ts";
+import { MAC_PIN_KEEP, MacPins, runPin, type PinInput, type PinPatch } from "./lib/mac-pins.ts";
 import type { Alert, Delivery } from "./lib/alerts.ts";
 import type { PushRecord } from "./lib/state-host.ts";
 import { deliver, makeAlert } from "./lib/alerts.ts";
@@ -421,6 +421,12 @@ export class JarvisState extends DurableObject<Env> {
 
   macPinRemove(person: string, id: string) {
     return this.macPins.remove(person, id);
+  }
+
+  /** A command put to its person as a card to pin (tools/computer.ts op pin): filed here, as a habit's is, since it is no job's; that card only. */
+  async macPinPropose(input: ProposalInput, now: number) {
+    if (input.action.tool !== MAC_PIN_KEEP || input.from.kind !== "suggestion") return "Not filed: only a command to pin is filed here.";
+    return this.proposals.add(input, now);
   }
 
   /** A Mac's report that one ended (routes/computer.ts): taken once, from that Mac, and its person told by an alert code wrote. */

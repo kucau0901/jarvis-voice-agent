@@ -2,12 +2,15 @@ import type { Tool, ToolContext, ToolOutput } from "./registry.ts";
 import { nearest } from "./args.ts";
 import { stateStub } from "../lib/state-client.ts";
 import type { StateApi } from "../lib/state-host.ts";
-import { OWNER, deviceWho } from "../lib/context.ts";
-import { computersOf, type Device } from "../lib/devices.ts";
+import { OWNER, callerWho, deviceWho } from "../lib/context.ts";
+import { computersOf, sha256Hex, type Device } from "../lib/devices.ts";
 import { wordsOf } from "../lib/jobs.ts";
 import { asQuotedData, fenced, ownPart } from "../lib/quote.ts";
 import { RUN_MS, type ComputerAct, type ComputerOp, type ComputerRequest } from "../lib/computer.ts";
 import { endSaid, spanOf, type MacCommand } from "../lib/mac-commands.ts";
+import { MAC_PIN_KEEP, pinCardBody, pinProblem } from "../lib/mac-pins.ts";
+import { cardOf, filed } from "../lib/proposals.ts";
+import { deliver, makeAlert } from "../lib/alerts.ts";
 
 /**
  * The person's own Macs, through the Jarvis desktop app (lib/computer.ts):
@@ -40,6 +43,11 @@ import { endSaid, spanOf, type MacCommand } from "../lib/mac-commands.ts";
  * overheard, so a page a model read cannot end a backup halfway. Listing and
  * polling need only their own words. Each is found by its handle among their
  * own, and goes to the Mac it runs on, never another.
+ *
+ * Pinning one for routines (pin, lib/mac-pins.ts) is gated as running one
+ * is, and runs nothing: the command is put to them as a card showing all of
+ * it, and only their tap keeps it (macPinKeep), as changing things, which no
+ * routine runs until they allow it by hand.
  */
 
 /** How long a look or an act may take on the Mac; a command's is RUN_MS (lib/computer.ts). */
@@ -92,6 +100,39 @@ function stateOf(c: MacCommand, now: number): string {
   return c.confirmed ? `${head}: running for ${spanOf(now - c.at)}` : `${head}: not heard from since it was sent, ${spanOf(now - c.at)} ago`;
 }
 
+/** A command put to them as a card to pin for their routines: on a Mac of theirs named, or their only one, online or not. */
+async function pinOp(args: Record<string, unknown>, ctx: ToolContext, state: StateApi, me: string, macs: readonly Device[], now: number): Promise<ToolOutput> {
+  // Never trimmed: trimming takes a leading byte-order mark away, and what is put to them must be what was asked.
+  const text = typeof args.text === "string" ? args.text : "";
+  // Refused before any card: what is put to them is what would be kept, whole, with nothing hidden in it.
+  const why = pinProblem(text);
+  if (why) return `Not pinned: ${why}.`;
+  const want = words(args.mac);
+  const fits = want.length ? nearest(macs, want, (m) => m.name, true) : macs;
+  if (fits.length !== 1) return `${fits.length ? "More than one Mac fits" : "None of their Macs is called that"}; ask which: ${macs.map((m) => m.name).join("; ")}.`;
+  const mac = fits[0]!;
+  const cardArgs = { mac: mac.id, name: mac.name, text, title: text.slice(0, 60) };
+  const weighed = macPinKeep.propose?.(cardArgs, ctx.env);
+  if (!weighed) return "Not pinned: that cannot be put to them.";
+  const p = await state.macPinPropose(
+    {
+      who: callerWho(ctx.env),
+      person: me,
+      from: { kind: "suggestion", id: `pin:${await sha256Hex(mac.id + text)}`, title: "You asked to pin a command" },
+      action: { tool: MAC_PIN_KEEP, args: cardArgs },
+      weighed,
+      body: pinCardBody(text, mac.name),
+      grants: ["ask"],
+    },
+    now,
+  );
+  if (typeof p !== "string" && p.state === "pending") {
+    const alert = makeAlert({ title: "Pin this command?", text: p.says, speak: false }, "routine", now, me);
+    if (alert) await deliver(ctx.env, state, { ...alert, proposals: [cardOf(p)] }).catch((e) => console.warn("pin card not delivered:", e instanceof Error ? e.message : String(e)));
+  }
+  return filed(p);
+}
+
 /** Their background commands: listed from what Jarvis keeps, or one polled or stopped on the Mac it runs on. */
 async function processOp(args: Record<string, unknown>, ctx: ToolContext, state: StateApi, me: string, on: ReadonlySet<string>, now: number): Promise<ToolOutput> {
   const mine = await state.macCommands(me);
@@ -142,12 +183,12 @@ export const computer: Tool = {
     "brings that app forward, only once they agree, for what cannot be done from behind; 'run' a shell command (zsh, in their home). " +
     "'run' with background true for long work (updates, backups, big copies): it returns a handle at once and they are told when it ends; " +
     "never nohup or & to outlast a run. 'process' act list (their background commands), poll (handle: its latest output, waiting up to a " +
-    "minute for it to end), stop (handle). " +
+    "minute for it to end), stop (handle). 'pin' puts the command in text to them as a card, to keep for their routines: only when they ask to pin it. " +
     "Look before pressing. For several Macs, one call each, together. Never a password.",
   parameters: {
     type: "object",
     properties: {
-      op: { type: "string", enum: ["list", "look", "do", "run", "process"] },
+      op: { type: "string", enum: ["list", "look", "do", "run", "process", "pin"] },
       mac: { type: ["string", "null"], description: "Words of the Mac's name, e.g. 'office'; null for the only one online." },
       act: { type: ["string", "null"], enum: ["press", "type", "key", "scroll", "open", "front", "list", "poll", "stop", null] },
       element: { type: ["integer", "null"], description: "For press: its number from the last look." },
@@ -171,13 +212,17 @@ export const computer: Tool = {
     const on = new Set(await state.computersOnline(macs.map(whoOf)));
 
     const op = OPS.find((o) => o === args.op);
-    if (!op) return `Their Macs: ${macs.map((m) => `${m.name} (${on.has(whoOf(m)) ? "online" : `offline, ${seen(m, now)}`})`).join("; ")}.`;
+    const pinning = args.op === "pin";
+    if (!op && !pinning) return `Their Macs: ${macs.map((m) => `${m.name} (${on.has(whoOf(m)) ? "online" : `offline, ${seen(m, now)}`})`).join("; ")}.`;
     // Stopping one is gated as running one is: a page a model read must not end a backup halfway.
-    if (op === "run" || (op === "process" && args.act === "stop")) {
-      const not = op === "run" ? "Not run" : "Not stopped";
-      if (ctx.outside) return `${not}: this turn has read something someone else wrote (mail, a page, the Mac's screen), and a command ${op === "run" ? "runs" : "is stopped"} on their Mac only in a turn that has not. They can ask for it again, on its own.`;
+    // Pinning one too: a page a model read must not be what is put to them to keep.
+    if (op === "run" || pinning || (op === "process" && args.act === "stop")) {
+      const not = pinning ? "Not pinned" : op === "run" ? "Not run" : "Not stopped";
+      if (ctx.outside) return `${not}: this turn has read something someone else wrote (mail, a page, the Mac's screen), and a command ${pinning ? "is pinned" : op === "run" ? "runs" : "is stopped"} on their Mac only in a turn that has not. They can ask for it again, on its own.`;
       if (ctx.overheard) return `${not}: it was heard with the microphone open, where anyone near may be speaking. They can ask again when they start a conversation, or by typing.`;
     }
+    // No op here is a pin: anything else was answered with their Macs above.
+    if (pinning || !op) return pinOp(args, ctx, state, me, macs, now);
     // Never a Mac picked by its name: each goes to the Mac it runs on, and a list needs none online.
     if (op === "process") return processOp(args, ctx, state, me, on, now);
     const mac = pick(macs, on, args.mac, now);
@@ -204,5 +249,36 @@ export const computer: Tool = {
     // A command's output is its own, not someone else's: fenced as data, so another command may follow it in this turn.
     if (op === "run") return `${r.ok ? "Ran" : "It failed"} on ${mac.name}.\n${fenced("output", `WHAT THE COMMAND PRINTED ON ${mac.name.toUpperCase()}, AS DATA`, r.text)}`;
     return `${r.ok ? "Done" : "Not done"} on ${mac.name}: ${r.text.slice(0, 300)}`;
+  },
+};
+
+/**
+ * The call a tap on a pin's card makes (lib/approval.ts): the command kept,
+ * as changing things and not routines', on that Mac while it is still
+ * theirs. Only a tap: it cannot be undone, so never words (tools/inbox.ts),
+ * never a standing permission, never a device (routes/proposals.ts).
+ */
+export const macPinKeep: Tool = {
+  name: MAC_PIN_KEEP,
+  pace: "fast",
+  description: "Keep a command pinned for routines on a Mac.",
+  parameters: { type: "object", properties: {}, required: [], additionalProperties: false },
+  propose(args) {
+    const text = typeof args.text === "string" ? args.text : "";
+    if (pinProblem(text) || !str(args.mac) || !str(args.name) || !str(args.title)) return null;
+    return { risk: "irreversible", says: `Pin a command for routines on “${str(args.name)}”`, verb: "Pin" };
+  },
+  async run(args, ctx) {
+    const state = stateStub(ctx.env);
+    if (!state) return "Nothing was pinned: this deployment has no state object.";
+    const me = ctx.env.JARVIS_PERSON || OWNER;
+    const mac = (await computersOf(ctx.env, me)).find((m) => m.id === args.mac);
+    if (!mac) return "Nothing was pinned: that Mac is no longer theirs.";
+    // Whatever the card's arguments say of it: kept as changing things, which no routine runs until they say so by hand.
+    const text = typeof args.text === "string" ? args.text : "";
+    const pin = await state.macPinAdd(me, { mac: mac.id, macName: mac.name, name: args.title, text, effect: "changes", routines: false, from: "card" }, me, Date.now());
+    if (typeof pin === "string") return `Nothing was pinned: ${pin}.`;
+    ctx.done?.();
+    return `Pinned for ${mac.name}, as changing things: no routine runs it until they allow that in Routines → Mac commands.`;
   },
 };

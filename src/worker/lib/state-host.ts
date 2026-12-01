@@ -585,6 +585,8 @@ interface RoutineApi {
   macPinAdd(person: string, input: PinInput, by: string, now: number): Promise<MacPin | string>;
   macPinChange(person: string, id: string, patch: PinPatch): Promise<MacPin | string>;
   macPinRemove(person: string, id: string): Promise<boolean>;
+  /** A command put to its person as a card to pin, kept only by their tap (mac_pin_keep): the proposal, or why not. */
+  macPinPropose(input: ProposalInput, now: number): Promise<Proposal | string>;
 }
 
 /** Background jobs, which the object runs from the same alarm (lib/jobs.ts). */

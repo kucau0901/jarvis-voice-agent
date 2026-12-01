@@ -19,6 +19,10 @@ of every release, and in the [README](README.md#updating).
 
 ### Added
 
+- **Say "pin that command for my routines"** and Jarvis puts the exact command to you as a
+  card showing all of it. Only your tap on a signed-in screen keeps it, never a spoken yes or
+  a device. A pin kept this way is never run by a routine until you mark it so by hand in
+  Routines → Mac commands.
 - **Pinned Mac commands.** Routines → Mac commands keeps an exact command for one of your
   Macs, shown whole, to run later at times you set. You mark it as only reading or as
   changing things, and choose whether routines may run it. Only you, signed in with the

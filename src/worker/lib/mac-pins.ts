@@ -77,6 +77,9 @@ export interface PinPatch {
 const KEY = "macpins:";
 const ALPHABET = "0123456789abcdefghjkmnpqrstvwxyz";
 
+/** The approved call that keeps a pin put to its person as a card (tools/computer.ts macPinKeep, op pin). */
+export const MAC_PIN_KEEP = "mac_pin_keep";
+
 /** What a failure alert carries of what the command printed: its end. */
 const OUTPUT_MAX = 1000;
 const OUTPUT_WRITER = "A COMMAND ON THEIR MAC, WHICH CAN SHOW WHAT OTHERS WROTE";
@@ -87,6 +90,24 @@ export function pinProblem(text: string): string | null {
   if (text.length > MAX_PIN_TEXT) return `a pinned command is at most ${MAX_PIN_TEXT.toLocaleString("en-US")} characters: put the long part in a script on the Mac`;
   if (!/^[\x20-\x7e]+$/.test(text)) return "a pinned command is one line of plain characters (printable ASCII): no new lines or tabs, and nothing hidden or direction-changing";
   return null;
+}
+
+/** A command that fetches something and runs it, said on its card: a warning, never a list of what is refused. */
+const FETCH_AND_RUN = /(curl|wget)[^|]*\|\s*(ba|z)?sh|\bnc\b|base64\s+-d/;
+
+/**
+ * What a pin's card shows (tools/computer.ts op pin): the whole command
+ * first, never cut; the Mac; that it is kept as changing things, so no
+ * routine runs it until they say so by hand; and, if it fetches something
+ * and runs it, that.
+ */
+export function pinCardBody(text: string, macName: string): string {
+  return [
+    `The command, whole, exactly as it would be kept:\n${text}`,
+    `For: ${macName}`,
+    "Kept as changing things: no routine runs it until you allow that, by hand, in Routines → Mac commands.",
+    ...(FETCH_AND_RUN.test(text) ? ["It fetches something from the network and runs it: read it before you tap."] : []),
+  ].join("\n\n");
 }
 
 const nameOf = (v: unknown, fallback: string): string =>

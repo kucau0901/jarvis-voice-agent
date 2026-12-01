@@ -3227,8 +3227,18 @@ it runs one its person pinned, exactly, by code (`lib/mac-pins.ts`).
   command line of a skill they wrote or brought in (Memory → Specialties,
   **Commands…**), where code finds the shell lines and they pick the Mac and
   whether it changes things. Nothing is kept until they save it. Pins are
-  kept in the object under their own key. A command routine is made, switched on, changed and run
-  now only by them too. A device, whatever it holds, gets `403` on every one
+  kept in the object under their own key. A command routine is made,
+  switched on, changed and run now only by them too.
+- **Or asked for, and kept by a tap.** "Pin that command for my routines"
+  (the computer tool's `pin`) is gated as running one is: their own words, a
+  turn that read nothing someone else wrote, not overheard, never a device.
+  It runs nothing: code refuses a text that could not be pinned, then files a
+  card showing the whole command and its Mac, and saying when it fetches
+  something and runs it. The card cannot be undone, so only a tap keeps it,
+  on a signed-in screen (`mac_pin_keep`, approved only; never words, a
+  standing permission or a device), and only while the person and whoever
+  taps hold `computer` and the Mac is still theirs. A pin kept this way is
+  kept as changing things, which no routine runs until they allow it by hand. A device, whatever it holds, gets `403` on every one
   of those, and reads its runs without what it printed; it may still remove
   one. A routine runs with its person's environment, which says nothing of a
   device, so code checks again, when it is made and when it runs, that its
