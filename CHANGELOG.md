@@ -88,6 +88,9 @@ of every release, and in the [README](README.md#updating).
 
 ### Fixed
 
+- **On the ChatGPT plan, a page watch's look, a brief's opening and the other one-line asks
+  now use the model chosen for the plan in Settings**, as answers and jobs do. They used the
+  key's default model.
 - **A Build job told not to publish without your OK now still files its Publish card.**
   It used to take that as a reason to file nothing, and gave you only the zip.
 - **The browser now reads what a person can reach: the window open over a page, and the

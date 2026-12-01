@@ -361,7 +361,7 @@ console.log("a page watch's look, on the plan (lib/page-look.ts)");
   // string, and the plan's route takes only a list. The route below answers as the
   // real one did, so this would have caught it; lookAtPage's own tests pass a model
   // of their own and never reach the plan.
-  const look = async (route: (body: Body) => Response) => {
+  const look = async (route: (body: Body) => Response, planModel: string | null = null) => {
     const sent: { by: "plan" | "key"; body: Body }[] = [];
     const failed: string[] = [];
     const stub = new Proxy({}, {
@@ -369,7 +369,7 @@ console.log("a page watch's look, on the plan (lib/page-look.ts)");
         m === "then"
           ? undefined
           : async (...args: unknown[]) => {
-              if (m === "chatgptToken") return { token: "at_plan", model: null };
+              if (m === "chatgptToken") return { token: "at_plan", model: planModel };
               if (m === "chatgptFailed") return (failed.push(String(args[0])), { first: false });
               return undefined;
             },
@@ -411,6 +411,10 @@ console.log("a page watch's look, on the plan (lib/page-look.ts)");
     Array.isArray(first) && first.length === 1 && first[0]!.role === "user" && String(first[0]!.content).includes("THE PAGE'S AUTHOR"), first);
   check("read on the plan alone, and the reading comes back",
     ok.r.state === true && ok.r.text === "API 175 at 3 PM" && ok.sent.length === 1 && ok.sent[0]!.by === "plan" && ok.r.usage?.model === "chatgpt:gpt-6-luna", ok.r);
+
+  // The plan's own model, where its person chose one in Settings, as the router and jobs ask it (lib/openai-auth.ts respondOnce).
+  const chosen = await look(asTheRouteDoes, "gpt-6-sol");
+  check("asked with the model chosen for the plan, and counted as it", chosen.sent[0]?.body.model === "gpt-6-sol" && chosen.r.usage?.model === "chatgpt:gpt-6-sol", { model: chosen.sent[0]?.body.model, usage: chosen.r.usage });
 
   const bad = await look(() => Response.json({ detail: "Something the route did not like" }, { status: 400 }));
   check("a 400 from the plan is not its limit: said, not noted, and the key not spent",
