@@ -144,6 +144,12 @@ console.log("\na background command's request, only to a Mac whose app says it c
   const r = await p;
   check("…and from it, taken", typeof r === "object" && r.ok && r.text === "Started", r);
   check("someone else's Mac is never sent one", (await c.ask([mac], "u_bob", "u_ann~d_mac", PROC, "p4")) === "offline" && mac.sent.length === 1);
+  const quiet = c.ask([mac], "u_ann", "u_ann~d_mac", PROC, "p5");
+  advance(GOT_MS + 1);
+  check("a start sent with no word that it got it: late, since it may still start there", (await quiet) === "late" && mac.sent.length === 2);
+  const poll = c.ask([mac], "u_ann", "u_ann~d_mac", { ...PROC, act: "poll", text: null }, "p6");
+  advance(GOT_MS + 1);
+  check("…a poll with none: offline, as any other request", (await poll) === "offline");
   realTimers();
 }
 

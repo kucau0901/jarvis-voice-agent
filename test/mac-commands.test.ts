@@ -51,7 +51,7 @@ console.log("\nstarting one");
   check("refused by the Mac: dropped, in its words", (await cmds.started(no.id, { ok: false, text: "3 commands are running for Jarvis already.", image: null })) === "3 commands are running for Jarvis already." && !s.m.has(`maccmd:${no.id}`));
   const late = await cmds.begin("u_ann", MAC, "Office Mac", "brew upgrade", T);
   const said = await cmds.started(late.id, "late");
-  check("got it but said nothing in time: kept unconfirmed, its report will find it", typeof said === "string" && said.includes(late.id) && s.m.has(`maccmd:${late.id}`) && !(await s.get<MacCommand>(`maccmd:${late.id}`))!.confirmed, said);
+  check("sent, but no answer in time: kept unconfirmed, its report will find it", typeof said === "string" && said.includes(late.id) && s.m.has(`maccmd:${late.id}`) && !(await s.get<MacCommand>(`maccmd:${late.id}`))!.confirmed, said);
 
   const quick = await cmds.begin("u_ann", MAC, "Office Mac", "true", T);
   await cmds.ended(MAC, quick.id, { how: "exit", code: 0, ms: 10 }, T + 5);

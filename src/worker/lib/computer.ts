@@ -73,7 +73,7 @@ export interface ComputerAnswer {
   image: string | null;
 }
 
-/** "offline": it did not say it got the request; "late": it did, but did not answer in time; "old": its app cannot do this yet, so it was not sent. */
+/** "offline": it did not say it got the request; "late": it did, but did not answer in time, or it was sent a background command to start and said nothing (it may still start it); "old": its app cannot do this yet, so it was not sent. */
 export type ComputerResult = ComputerAnswer | "offline" | "late" | "old";
 
 /** How long a Mac has to say it got a request before it counts as asleep or gone. */
@@ -120,7 +120,8 @@ export class Computers {
         this.waiting.delete(id);
         resolve(r);
       };
-      let timer = setTimeout(() => end("offline"), GOT_MS);
+      // A start sent and not acknowledged may still start there (a Mac waking, its got lost): never counted as not reached.
+      let timer = setTimeout(() => end(req.op === "process" && req.act === "start" ? "late" : "offline"), GOT_MS);
       this.waiting.set(id, {
         who,
         got: () => {

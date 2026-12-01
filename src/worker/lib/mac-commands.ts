@@ -120,15 +120,16 @@ export class MacCommands {
 
   /**
    * What the Mac said to starting it: its handle, or what to say. Dropped
-   * when it surely did not start (not reached, too old, or refused: its
-   * words); kept unconfirmed when it got it but said nothing in time, since
-   * its report will still find it. An end already reported is kept as it is.
+   * when it surely did not start (not sent, too old, or refused: its words);
+   * kept unconfirmed when it was sent but no answer came in time ("late",
+   * lib/computer.ts), since it may have started it and its report will still
+   * find it. An end already reported is kept as it is.
    */
   async started(id: string, r: ComputerResult): Promise<{ handle: string } | string> {
     const c = await this.storage.get<MacCommand>(KEY + id);
     if (!c) return "It is no longer kept here.";
     if (c.end) return { handle: id };
-    if (r === "late") return `${c.name} got it but did not say it started it; it is kept as ${id}, and they will be told if it ends.`;
+    if (r === "late") return `${c.name} did not say it started it; it may have, so it is kept as ${id}, and they will be told if it ends.`;
     if (r === "offline" || r === "old" || !r.ok) {
       await this.storage.delete(KEY + id);
       return r === "old" ? "old" : r === "offline" ? `${c.name} did not answer: it may have just gone to sleep, or lost its connection.` : r.text.slice(0, 300);
