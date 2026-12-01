@@ -19,6 +19,9 @@ of every release, and in the [README](README.md#updating).
 
 ### Added
 
+- **Routines can run a pinned Mac command** once, daily or on a cron schedule, with no model
+  involved. Jarvis sends exactly the pinned text to that Mac and tells you only when it
+  fails, unless you ask to hear every time.
 - **Long commands on your Mac run in the background.** Ask Jarvis to run something long on
   your Mac (an update, a backup, a big copy) and it starts it there and comes back at once;
   you are told when it ends, even with every screen closed. Ask to see how it is going, list
@@ -122,6 +125,11 @@ of every release, and in the [README](README.md#updating).
   message box now also shows what it holds.
 
 ### Security
+
+- A routine that runs a pinned Mac command is made, switched on and run now only by its
+  person, signed in with the `computer` scope, never by a device token or Home Assistant.
+  It never runs on an event, a watch or a page, and at most once per the pin's minimum gap.
+  What the command printed is shown as quoted data, never in Jarvis's own words.
 
 - **A Claude Code build is started only by your tap, and is fenced on the Mac.** Its card
   shows all that goes to the Mac, and cannot be approved in words. On the Mac it runs in

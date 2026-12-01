@@ -1,5 +1,10 @@
-import { PIN_ID } from "./routines.ts";
+import { PIN_ID, type Routine } from "./routines.ts";
 import type { Storage } from "./state-host.ts";
+import { deviceWho, isPersonWho, personOfWho } from "./context.ts";
+import { allows, type Grant } from "./scopes.ts";
+import { asQuotedData } from "./quote.ts";
+import { RUN_MS, type ComputerRequest, type ComputerResult } from "./computer.ts";
+import type { Device } from "./devices.ts";
 
 /**
  * Pinned Mac commands (docs/DESIGN.md, "Pinned commands"): a person's exact
@@ -12,6 +17,12 @@ import type { Storage } from "./state-host.ts";
  * pin's text and Mac never change once kept: a different command is a new
  * pin, so nothing a routine runs is swapped underneath it. One that changes
  * things is not routines' until its person says so, by hand.
+ *
+ * A routine runs one by code (runPin): no model reads anything before the
+ * Mac gets the command, so nothing a page, a mail or the command's own
+ * output says can choose what runs, or when. Code writes what its person is
+ * told, from how it ended; what it printed comes only quoted, under a fixed
+ * label, and is never spoken.
  */
 
 export const MAX_PINS = 20;
@@ -65,6 +76,10 @@ export interface PinPatch {
 
 const KEY = "macpins:";
 const ALPHABET = "0123456789abcdefghjkmnpqrstvwxyz";
+
+/** What a failure alert carries of what the command printed: its end. */
+const OUTPUT_MAX = 1000;
+const OUTPUT_WRITER = "A COMMAND ON THEIR MAC, WHICH CAN SHOW WHAT OTHERS WROTE";
 
 /** Why this text cannot be pinned; null when it can. Never cleaned: what is shown is what runs. */
 export function pinProblem(text: string): string | null {
@@ -158,6 +173,32 @@ export class MacPins {
     return next;
   }
 
+  /** One a routine may name: theirs, and routines' to run. */
+  async forRoutine(person: string, id: string): Promise<MacPin | string> {
+    const pin = (await this.of(person)).find((p) => p.id === id);
+    if (!pin) return "no such pinned command of theirs";
+    if (!pin.routines) return `“${pin.name}” is not one routines may run: allow it in Routines → Mac commands first`;
+    return pin;
+  }
+
+  /**
+   * About to be sent by a routine: marked as run before anything is sent, as
+   * the Scheduler marks a routine handled before it runs, so a retry never
+   * sends it twice; or why not, its gap among them.
+   */
+  async claim(person: string, id: string, now: number): Promise<MacPin | { gap: string } | string> {
+    const pins = await this.of(person);
+    const pin = pins.find((p) => p.id === id);
+    if (!pin) return "that pinned command was removed";
+    if (!pin.routines) return `“${pin.name}” is no longer one routines may run`;
+    if (pin.lastAt !== undefined && now - pin.lastAt < pin.gapMin * 60_000) {
+      return { gap: `not run: it ran ${Math.max(0, Math.round((now - pin.lastAt) / 60_000))} min ago, and runs at most every ${pin.gapMin} min` };
+    }
+    const next = { ...pin, lastAt: now };
+    await this.save(person, pins.map((p) => (p.id === id ? next : p)));
+    return next;
+  }
+
   async remove(person: string, id: string): Promise<boolean> {
     const pins = await this.of(person);
     if (!PIN_ID.test(id) || !pins.some((p) => p.id === id)) return false;
@@ -169,4 +210,71 @@ export class MacPins {
   async clear(person: string): Promise<void> {
     await this.storage.delete(KEY + person);
   }
+}
+
+/** What running a pinned command by a routine needs (state.ts schedulerDeps). */
+export interface PinRunDeps {
+  /** What its maker may reach now (scopes.ts reachNow); null when they are no longer in the family. */
+  reach(): Promise<readonly Grant[] | null>;
+  pins: Pick<MacPins, "claim">;
+  /** The person's Macs (lib/devices.ts computersOf). */
+  macs(person: string): Promise<Device[]>;
+  /** One of the maker's Macs asked, by its `who` (lib/computer.ts). */
+  ask(who: string, req: ComputerRequest): Promise<ComputerResult>;
+}
+
+export interface PinRun {
+  ok: boolean;
+  /** Code's words only, never what it printed: for Routines' last run. */
+  detail: string;
+  /** What to tell its person; null for nothing. */
+  text: string | null;
+}
+
+const ELSEWHERE = "what it started elsewhere (over ssh, say) may still be running: check before running it again";
+
+/** How it ended, from the Mac's answer (jarvis-desktop src/run.ts ranHow, src/computer.ts), and what it printed. */
+function ended(r: ComputerResult): { ok: boolean; what: string; output: string } {
+  if (r === "offline") return { ok: false, what: "it did not answer: it may be asleep or off, or have control switched off", output: "" };
+  if (r === "late") return { ok: false, what: `it took too long to answer, and may still be running there; ${ELSEWHERE}`, output: "" };
+  if (r === "old") return { ok: false, what: "its Jarvis app could not take it", output: "" };
+  if (!r.ok && r.text.startsWith("This Mac is busy")) return { ok: false, what: "it was busy with something else Jarvis asked", output: "" };
+  const nl = r.text.indexOf("\n");
+  const head = nl < 0 ? r.text : r.text.slice(0, nl);
+  const rest = nl < 0 ? "" : r.text.slice(nl + 1);
+  const code = /^Exit code (-?\d+)\.$/.exec(head);
+  if (code) return { ok: r.ok && code[1] === "0", what: `exit code ${code[1]}`, output: rest };
+  if (head.startsWith("Stopped on the Mac")) return { ok: false, what: `stopped on the Mac; ${ELSEWHERE}`, output: rest };
+  const out = /^Out of time after (\d+) s/.exec(head);
+  if (out) return { ok: false, what: `out of time after ${out[1]} s; ${ELSEWHERE}`, output: rest };
+  // Anything else is the Mac's to say: quoted whole, as what it printed is.
+  return { ok: false, what: "the Mac did not run it", output: r.text };
+}
+
+/**
+ * A routine's pinned command, run by code: checked, claimed, sent exactly as
+ * pinned to the Mac it was pinned for, and read. Nothing the routine carries
+ * (an event's words, a page's reading) goes into it: only the pin's text.
+ */
+export async function runPin(r: Routine, now: number, d: PinRunDeps): Promise<PinRun> {
+  const refused = (why: string): PinRun => ({ ok: false, detail: `not run: ${why}`, text: `Not run: ${why}.` });
+  if (r.action.kind !== "command") return refused("it is not a pinned command's routine");
+  // A routine runs as its person, whoever made it: one a device made is never run.
+  if (!isPersonWho(r.createdBy)) return refused("it was made by a device");
+  const grants = await d.reach();
+  if (!grants || !allows(grants, "computer")) return refused("its maker may no longer use their Mac");
+  const person = personOfWho(r.createdBy);
+  // Theirs only: a pin is looked for among its maker's own.
+  const pin = await d.pins.claim(person, r.action.pin, now);
+  if (typeof pin === "string") return refused(pin);
+  if ("gap" in pin) return { ok: false, detail: pin.gap, text: null };
+  const mac = (await d.macs(person)).find((m) => m.id === pin.mac);
+  if (!mac) return refused(`${pin.macName} is no longer linked`);
+  const e = ended(await d.ask(deviceWho(mac.id, mac.owner), { op: "run", act: null, element: null, text: pin.text, picture: false, ms: RUN_MS }));
+  const detail = `${e.ok ? "ran" : "failed"} on ${mac.name}: ${e.what}`;
+  if (e.ok && r.action.report === "failed") return { ok: true, detail, text: null };
+  const output = e.output.trim();
+  // Under a fixed label, never the pin's name: the fence is known by its label (lib/quote.ts hasQuoted, ownPart).
+  const said = `${e.ok ? "Ran" : "Failed"} on ${mac.name}: ${e.what}.`;
+  return { ok: e.ok, detail, text: output ? `${said}\n${asQuotedData("output", output.slice(-OUTPUT_MAX), OUTPUT_WRITER)}` : said };
 }

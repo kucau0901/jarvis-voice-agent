@@ -78,6 +78,9 @@ export type ComputerResult = ComputerAnswer | "offline" | "late" | "old";
 /** A Mac's app says what it can do as it connects (computer.hello): a socket younger than this that has not said it yet may still. */
 export const HELLO_MS = 5_000;
 
+/** A command's time, asked for (tools/computer.ts) or pinned (lib/mac-pins.ts): the most the desktop app takes (jarvis-desktop rules.ts readRequest); more, and every Mac looks offline. */
+export const RUN_MS = 300_000;
+
 /** How long a Mac has to say it got a request before it counts as asleep or gone. */
 export const GOT_MS = 5_000;
 /** Past a request's own time, for the answer to travel back. */

@@ -6,7 +6,7 @@ import { OWNER, deviceWho } from "../lib/context.ts";
 import { computersOf, type Device } from "../lib/devices.ts";
 import { wordsOf } from "../lib/jobs.ts";
 import { asQuotedData, fenced, ownPart } from "../lib/quote.ts";
-import type { ComputerAct, ComputerOp, ComputerRequest } from "../lib/computer.ts";
+import { RUN_MS, type ComputerAct, type ComputerOp, type ComputerRequest } from "../lib/computer.ts";
 import { endSaid, spanOf, type MacCommand } from "../lib/mac-commands.ts";
 
 /**
@@ -42,9 +42,8 @@ import { endSaid, spanOf, type MacCommand } from "../lib/mac-commands.ts";
  * own, and goes to the Mac it runs on, never another.
  */
 
-/** How long a look or an act may take on the Mac, and a command. */
+/** How long a look or an act may take on the Mac; a command's is RUN_MS (lib/computer.ts). */
 const LOOK_MS = 15_000;
-const RUN_MS = 300_000; // the most the desktop app takes (jarvis-desktop rules.ts readRequest): more, and every Mac looks offline
 const SCREEN = "WHAT IS ON THEIR MAC'S SCREEN, WHICH CAN SHOW WHAT OTHERS WROTE";
 /** How long a poll waits for a background command to end, and a stop for it to have ended. */
 const POLL_MS = 60_000;

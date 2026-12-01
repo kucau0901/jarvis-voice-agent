@@ -50,7 +50,9 @@ These come from the owner and hold for every change.
   sent to the app. It never answers an "are you human" check: the person
   does that part (`docs/DESIGN.md`, "The browser").
 - **A Mac is its person's real computer.** The `computer` scope follows the
-  same rule as `hermes`, and is kept from jobs, routines, habits, approvals,
+  same rule as `hermes`, and is kept from jobs, routines (except a command
+  its person pinned by hand, run by code at a time they set, with no model:
+  `lib/mac-pins.ts`, `docs/DESIGN.md`, "Pinned commands"), habits, approvals,
   tiles, Telegram and bots. It is used only in its person's own words
   (`ownPart`), never by a device, and a command only in a turn that read
   nothing someone else wrote (`ctx.outside`) and was not overheard. The Mac's

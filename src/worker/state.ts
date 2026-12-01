@@ -7,7 +7,7 @@ import type { Changes } from "./lib/settings.ts";
 import { LiveHub, type LiveClient, type LiveSocket } from "./lib/live.ts";
 import { Computers, type BuildRequest, type ComputerRequest, type ProcessRequest } from "./lib/computer.ts";
 import { endAlert, MacCommands, type MacCommandEnd } from "./lib/mac-commands.ts";
-import { MacPins, type PinInput, type PinPatch } from "./lib/mac-pins.ts";
+import { MacPins, runPin, type PinInput, type PinPatch } from "./lib/mac-pins.ts";
 import type { Alert, Delivery } from "./lib/alerts.ts";
 import type { PushRecord } from "./lib/state-host.ts";
 import { deliver, makeAlert } from "./lib/alerts.ts";
@@ -697,6 +697,14 @@ export class JarvisState extends DurableObject<Env> {
         }
         return { ok: true, text: meetingsSaid(run, timeZone) };
       },
+      // A pinned Mac command (lib/mac-pins.ts): by code, as pinned, to that Mac of its maker's, while they may still use it.
+      command: async (r, now) =>
+        runPin(r, now, {
+          reach: async () => reachNow(r.grants, await this.people.personView(personOfWho(r.createdBy)).catch(() => null)),
+          pins: this.macPins,
+          macs: (person) => computersOf(env, person),
+          ask: (who, req) => this.computerAsk(personOfWho(r.createdBy), who, req),
+        }),
       // A chore, a check-in or medicine: passed on to whoever's turn it is.
       relay: async (r, to) => {
         if (r.action.kind !== "relay") return "not a routine that passes things on";
@@ -1998,6 +2006,12 @@ export class JarvisState extends DurableObject<Env> {
     if (typeof input.when === "string" && input.when.trim().toLowerCase() === "event" && typeof input.event === "string") {
       const why = await this.components.eventFor(input.event.trim().toLowerCase(), personOfWho(by.who), allows(by.grants, "components"));
       if (why) return why;
+    }
+    // A pinned Mac command: one of the maker's own, that routines may run; named as the pin is, unless named.
+    if (input.command !== undefined && input.command !== null && input.command !== "") {
+      const pin = await this.macPins.forRoutine(personOfWho(by.who), String(input.command));
+      if (typeof pin === "string") return pin;
+      if (!(typeof input.name === "string" && input.name.trim())) input = { ...input, name: pin.name };
     }
     const r = await this.scheduler.add(input, by);
     await this.rearm();

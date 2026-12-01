@@ -1,7 +1,7 @@
 import type { Storage } from "./state-host.ts";
 import { allows, covers, narrow, type Grant } from "./scopes.ts";
 import { makeAlert, summarise, type Alert, type Delivery } from "./alerts.ts";
-import { bookOf, personOfWho } from "./context.ts";
+import { bookOf, isPersonWho, personOfWho } from "./context.ts";
 import {
   MAX_BRIEFS,
   MAX_PAGES,
@@ -81,6 +81,8 @@ export interface SchedulerDeps {
   meetings?(r: Routine, now: number): Promise<{ ok: boolean; text: string | null }>;
   /** A look around for the maker (lib/notice.ts): what to say, null with why not when nothing is worth it, or that it could not look. */
   notice?(r: Routine, now: number): Promise<{ ok: boolean; text: string | null; detail?: string; proposals?: Alert["proposals"] }>;
+  /** A pinned Mac command, run by code (lib/mac-pins.ts runPin): how it went in code's words, and what to say, null for nothing. */
+  command?(r: Routine, now: number): Promise<{ ok: boolean; detail: string; text: string | null }>;
 }
 
 const R = "routine:";
@@ -218,6 +220,8 @@ export class Scheduler {
       }
     }
     if (built.action.kind === "job" && !allows(by.grants, "ask")) return "a background job asks things, which this person or device may not";
+    // Only its person, never a device: a routine runs as its person, whoever made it (lib/mac-pins.ts).
+    if (built.action.kind === "command" && (!isPersonWho(by.who) || !allows(by.grants, "computer"))) return "a pinned Mac command is set by its person, signed in, who may use their Mac";
     if (all.length >= MAX_ROUTINES) return `there are already ${MAX_ROUTINES} routines; remove one first`;
 
     const r = makeRoutine(built, by, timeZone, now);
@@ -542,11 +546,13 @@ export class Scheduler {
 
   /**
    * Questions are asked one after another, never two at once: they may share
-   * the one browser, and each is a model call of its owner's. What a routine is
-   * for was settled (its next time, its event) before it comes here.
+   * the one browser, and each is a model call of its owner's. A pinned Mac
+   * command waits on its Mac as long, so it goes the same way, never holding
+   * up what else is due. What a routine is for was settled (its next time,
+   * its event) before it comes here.
    */
   private async execute(r: Routine, deps: SchedulerDeps, now: number, data?: string, lateFrom?: number): Promise<void> {
-    if (r.action.kind !== "ask" || !this.held) return this.carryOut(r, deps, now, data, lateFrom);
+    if ((r.action.kind !== "ask" && r.action.kind !== "command") || !this.held) return this.carryOut(r, deps, now, data, lateFrom);
     const run = this.asking.then(() => this.carryOut(r, deps, now, data, lateFrom)).catch((e) => this.record(r.id, { at: now, ok: false, detail: `failed: ${e instanceof Error ? e.message : String(e)}` }));
     this.asking = run.catch(() => {});
     this.held.push(this.asking);
@@ -576,7 +582,19 @@ export class Scheduler {
     }
     let text: string;
     let cards: Alert["proposals"];
-    if (r.action.kind === "say") {
+    /** A pinned command's own outcome, kept beside its alert's. */
+    let ran: { ok: boolean; detail: string } | undefined;
+    if (r.action.kind === "command") {
+      // Shown before the Mac answers: an object put away meanwhile leaves it started, not lost. `data` is never put into a command.
+      await this.note(r.id, { at: now, ok: false, detail: "sent to the Mac; no answer yet" });
+      const c = deps.command ? await deps.command(r, now) : { ok: false, detail: "Mac commands cannot run here", text: null };
+      if (c.text === null) {
+        await this.record(r.id, { at: now, ok: c.ok, detail: c.detail });
+        return;
+      }
+      text = c.text;
+      ran = c;
+    } else if (r.action.kind === "say") {
       text = data ? `${r.action.text}\n\n${data}` : r.action.text;
     } else if (r.action.kind === "ask") {
       // Whatever came with an event is someone else's words: data, not instructions.
@@ -655,11 +673,13 @@ export class Scheduler {
         .format(new Date(lateFrom));
       text = `(This was due at ${hhmm}.) ${text}`;
     }
-    // A brief is a page to read, not something to say aloud; its cards come with it.
-    const made = makeAlert({ title: r.name, text, ...(r.action.kind === "brief" ? { speak: false } : {}) }, "routine", now, personOfWho(r.createdBy))!;
+    // A brief is a page to read, not something to say aloud; its cards come with it. Nor is what a command printed.
+    const made = makeAlert({ title: r.name, text, ...(r.action.kind === "brief" || r.action.kind === "command" ? { speak: false } : {}) }, "routine", now, personOfWho(r.createdBy))!;
     const alert = { ...made, routine: r.id, ...(r.action.kind === "notice" ? { look: true as const } : {}), ...(cards?.length ? { proposals: cards } : {}) };
     const d = await deps.deliver(alert);
-    await this.record(r.id, outcome(d, now), text);
+    const o = outcome(d, now);
+    // A failed check stays a failure once told.
+    await this.record(r.id, ran ? { ...o, ok: o.ok && ran.ok, detail: `${ran.detail}; ${o.detail}` } : o, text);
   }
 
   private async tickLeave(r: Routine, deps: SchedulerDeps, now: number): Promise<void> {
