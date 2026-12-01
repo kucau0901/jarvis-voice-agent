@@ -16,8 +16,14 @@ import { DEFAULT_ROUTER_MODEL } from "./router-model.ts";
 
 /** What the model reads of a page, at most: enough for a reading, little enough to stay cheap. */
 const MAX_TEXT = 12_000;
-/** What is fetched of a page, at most, before it is boiled down. */
+/** What of a page's text is boiled down, at most. */
 const MAX_FETCH = 600_000;
+/**
+ * What is read of a page, at most, in bytes: more than an ordinary page, and
+ * never more, whatever its headers say. A page that streams on for ever would
+ * otherwise fill the isolate's memory before the fetch's timeout.
+ */
+const MAX_BYTES = 2_000_000;
 /** Redirects followed, at most: each to an address checked as the first was. */
 const MAX_HOPS = 5;
 
@@ -120,6 +126,31 @@ export function pageCondition(condition: string): string {
   return /^\d+(\.\d+)?$/.test(c) ? `above ${c}` : c;
 }
 
+/** A response's body, up to `max` bytes; null, with the rest cancelled unread, once more arrives. */
+async function bodyOf(res: Response, max: number): Promise<Uint8Array | null> {
+  if (!res.body) return new Uint8Array(0);
+  const reader = res.body.getReader();
+  const parts: Uint8Array[] = [];
+  let n = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    n += value.length;
+    if (n > max) {
+      await reader.cancel();
+      return null;
+    }
+    parts.push(value);
+  }
+  const out = new Uint8Array(n);
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.length;
+  }
+  return out;
+}
+
 /**
  * One look: the page fetched and read for `condition`, with `question` saying
  * what it is about. Never throws: what went wrong comes back as `error`.
@@ -146,7 +177,14 @@ export async function lookAtPage(
     if (typeof res === "string") return { state: null, text: "", error: `the page ${res}` };
     if (!res.ok) return { state: null, text: "", error: `the page answered ${res.status}` };
     type = res.headers.get("content-type") ?? "";
-    body = (await res.text()).slice(0, MAX_FETCH);
+    const tooBig = { state: null, text: "", error: `the page is too big to look at (over ${MAX_BYTES / 1_000_000} MB)` };
+    if (Number(res.headers.get("content-length")) > MAX_BYTES) {
+      await res.body?.cancel();
+      return tooBig;
+    }
+    const read = await bodyOf(res, MAX_BYTES);
+    if (!read) return tooBig;
+    body = new TextDecoder().decode(read).slice(0, MAX_FETCH);
   } catch (e) {
     return { state: null, text: "", error: `the page could not be fetched: ${e instanceof Error ? e.message : String(e)}` };
   }
