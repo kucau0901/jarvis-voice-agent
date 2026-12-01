@@ -277,10 +277,12 @@ export function requiredScope(pathname: string, method: string): RouteRequiremen
     // What jobs built and a tap published (routes/sites.ts): for whoever may have one built.
     case "/api/v1/sites":
       return "workshop";
-    // A Mac's build for a job (routes/computer.ts): what it says of it, what it made, and a repository's files to start from; by that Mac, whose device holds `computer`.
+    // A Mac's build for a job (routes/computer.ts): what it says of it, what it made, and a repository's files to start from;
+    // and a background command's end; by that Mac, whose device holds `computer`.
     case "/api/v1/computer/build":
     case "/api/v1/computer/build/file":
     case "/api/v1/computer/build/source":
+    case "/api/v1/computer/command":
       return "computer";
 
     // Jarvis's component in Home Assistant: what to watch, and what changed. The route

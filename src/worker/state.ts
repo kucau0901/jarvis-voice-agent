@@ -5,7 +5,8 @@ import { tokenise, type Changeset, type RefChangeset } from "./lib/memory.ts";
 import type { Turn } from "./lib/history.ts";
 import type { Changes } from "./lib/settings.ts";
 import { LiveHub, type LiveClient, type LiveSocket } from "./lib/live.ts";
-import { Computers, type BuildRequest, type ComputerRequest } from "./lib/computer.ts";
+import { Computers, type BuildRequest, type ComputerRequest, type ProcessRequest } from "./lib/computer.ts";
+import { endAlert, MacCommands, type MacCommandEnd } from "./lib/mac-commands.ts";
 import type { Alert, Delivery } from "./lib/alerts.ts";
 import type { PushRecord } from "./lib/state-host.ts";
 import { deliver, makeAlert } from "./lib/alerts.ts";
@@ -101,6 +102,8 @@ export class JarvisState extends DurableObject<Env> {
   private hub = new LiveHub();
   /** Requests waiting on a person's Macs (lib/computer.ts), on the same sockets. */
   private computers = new Computers();
+  /** Commands run in the background on a person's Macs, until they end (lib/mac-commands.ts). */
+  private macCmds: MacCommands;
   private scheduler: Scheduler;
   private jobs: Jobs;
   /** Work going on that the alarm does not wait for (goesOn). */
@@ -166,6 +169,7 @@ export class JarvisState extends DurableObject<Env> {
     this.habits = new Habits(ctx.storage);
     this.house = new House(ctx.storage);
     this.plan = new ChatGptPlan(ctx.storage, (input, init) => fetch(input, init));
+    this.macCmds = new MacCommands(ctx.storage);
     this.relays = new Relays(ctx.storage, () => this.relayDeps());
     this.jobs = new Jobs(ctx.storage, async () => {
       const env = await this.localEnv();
@@ -382,8 +386,29 @@ export class JarvisState extends DurableObject<Env> {
   }
 
   /** Ask one of a person's Macs, and wait for its answer (lib/computer.ts). */
-  computerAsk(person: string, who: string, req: ComputerRequest) {
+  computerAsk(person: string, who: string, req: ComputerRequest | ProcessRequest) {
     return this.computers.ask(this.sockets(), person, who, req);
+  }
+
+  /** A command started in the background on one of a person's Macs (lib/mac-commands.ts): kept first, so a quick one's report finds it. */
+  async macCommandStart(person: string, who: string, name: string, text: string) {
+    const c = await this.macCmds.begin(person, who, name, text, Date.now());
+    const r = await this.computers.ask(this.sockets(), person, who, { op: "process", act: "start", handle: c.id, text, ms: 15_000 });
+    return this.macCmds.started(c.id, r);
+  }
+
+  /** A person's background commands, newest first. */
+  macCommands(person: string) {
+    return this.macCmds.mine(person, Date.now());
+  }
+
+  /** A Mac's report that one ended (routes/computer.ts): taken once, from that Mac, and its person told by an alert code wrote. */
+  async macCommandEnded(who: string, id: string, report: MacCommandEnd) {
+    const c = await this.macCmds.ended(who, id, report, Date.now());
+    if (!c) return false;
+    const a = endAlert(c, Date.now());
+    if (a) await deliver(await this.localEnv(), this, a);
+    return true;
   }
 
   /** A tap's start of a job's build on its person's Mac (lib/mac-build.ts): that Mac, while it is still theirs, says it got it. */
@@ -450,6 +475,7 @@ export class JarvisState extends DurableObject<Env> {
     await this.noticed.forget(person);
     await this.habits.forget(person);
     await this.components.forget(person);
+    await this.macCmds.forget(person);
     await this.rearm();
   }
 
@@ -473,6 +499,7 @@ export class JarvisState extends DurableObject<Env> {
       }
     }
     await this.host.forgetPushFor(who);
+    await this.macCmds.forgetMac(who);
   }
 
   /* ---------- routines (lib/scheduler.ts) ------------------------------------- */

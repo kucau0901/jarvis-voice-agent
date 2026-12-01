@@ -2,7 +2,7 @@
 // answers it, several at once; the tool is used only in its person's own words, never by a device, and a command runs
 // only in a turn that read nothing someone else wrote and was not overheard.
 import { baseTools } from "../src/worker/tools/registry.ts";
-import { Computers, GOT_MS, MAX_TEXT, type ComputerRequest } from "../src/worker/lib/computer.ts";
+import { Computers, GOT_MS, MAX_TEXT, type ComputerRequest, type ProcessRequest } from "../src/worker/lib/computer.ts";
 import type { LiveClient, LiveSocket } from "../src/worker/lib/live.ts";
 import { asQuotedData, FORWARDED, hasQuoted } from "../src/worker/lib/quote.ts";
 import { BOT_REACH, NEVER_FOR_BOTS } from "../src/worker/lib/skills.ts";
@@ -118,6 +118,31 @@ console.log("asking a Mac, and its answer");
   check("someone else's Mac is never asked", (await c.ask([office], "u_bob", "u_ann~d_office", REQ, "c")) === "offline" && office.sent.length === 1);
   check("a Mac with no socket open: offline at once", (await c.ask([office], "u_ann", "u_ann~d_gone", REQ, "d")) === "offline");
   check("online: only those with a socket open", JSON.stringify(c.online([office], ["u_ann~d_office", "u_ann~d_home"])) === JSON.stringify(["u_ann~d_office"]));
+  realTimers();
+}
+
+console.log("\na background command's request, only to a Mac whose app says it can");
+{
+  fakeTimers();
+  const c = new Computers();
+  const mac = sock("u_ann~d_mac");
+  const PROC: ProcessRequest = { op: "process", act: "start", handle: "c0123456789ab", text: "brew upgrade", ms: 15_000 };
+  check("a Mac that never said hello: old, and nothing sent", (await c.ask([mac], "u_ann", "u_ann~d_mac", PROC, "p0")) === "old" && mac.sent.length === 0);
+  check("a hello is a Mac's, never the screens' hub's", c.receive(mac, JSON.stringify({ type: "computer.hello", can: "process" })) === true);
+  check("…whose can is not a list: nothing it can do", !mac.client()?.can?.length && (await c.ask([mac], "u_ann", "u_ann~d_mac", PROC, "p1")) === "old");
+  c.receive(mac, JSON.stringify({ type: "computer.hello", can: ["teleport", 7] }));
+  check("…what it says it can do that is not known: nothing", JSON.stringify(mac.client()?.can) === "[]" && (await c.ask([mac], "u_ann", "u_ann~d_mac", PROC, "p2")) === "old" && mac.sent.length === 0);
+  c.receive(mac, JSON.stringify({ type: "computer.hello", can: ["process", "teleport"] }));
+  check("…process: kept on its socket, alone", JSON.stringify(mac.client()?.can) === JSON.stringify(["process"]) && mac.client()?.who === "u_ann~d_mac");
+  const p = c.ask([mac], "u_ann", "u_ann~d_mac", PROC, "p3");
+  check("then sent as a computer.do with every part of it", JSON.stringify(JSON.parse(mac.sent[0]!)) === JSON.stringify({ type: "computer.do", id: "p3", ...PROC }), mac.sent[0]);
+  const twin = sock("u_ann~d_air");
+  twin.update({ ...twin.client()!, can: ["process"] });
+  check("its answer only from that Mac", c.receive(twin, answer("p3", { text: "Started" })) === true && (await settled(p)) === "pending");
+  c.receive(mac, answer("p3", { text: "Started" }));
+  const r = await p;
+  check("…and from it, taken", typeof r === "object" && r.ok && r.text === "Started", r);
+  check("someone else's Mac is never sent one", (await c.ask([mac], "u_bob", "u_ann~d_mac", PROC, "p4")) === "offline" && mac.sent.length === 1);
   realTimers();
 }
 

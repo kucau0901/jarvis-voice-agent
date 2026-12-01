@@ -4,6 +4,7 @@ import { archive, GitHubError } from "../lib/github.ts";
 import { err, json, readBytes, readObject } from "../lib/http.ts";
 import type { MacReport } from "../lib/jobs.ts";
 import { FROM_MAC, MAX_FILE, MAX_SAID, isRoundEnd } from "../lib/mac-build.ts";
+import { END_HOWS, HANDLE, type MacCommandEnd } from "../lib/mac-commands.ts";
 import { stateStub } from "../lib/state-client.ts";
 import { WorkshopError, workshopBring, workshopConfig } from "../lib/workshop.ts";
 
@@ -18,9 +19,17 @@ import { WorkshopError, workshopBring, workshopConfig } from "../lib/workshop.ts
  *   commit the job was given them at, for Claude Code to start from.
  * Each only for a build its job still waits on, and only from the Mac it was
  * sent to. Nothing of what it made is published, or shown, here.
+ *
+ * And, by the same Mac's token, that a command it ran in the background ended
+ * (lib/mac-commands.ts): POST /api/v1/computer/command {id, how, code, ms},
+ * taken once, only for a handle of that Mac's that waits on it. Nothing it
+ * printed comes with it: its person's alert is written by code.
  */
 
 const BUILD = "/api/v1/computer/build";
+const COMMAND = "/api/v1/computer/command";
+/** The longest a background command's report may say it ran: past the Mac's own cap, with room for one that slept. */
+const MAX_RAN_MS = 30 * 86_400_000;
 const MAX_REPORT = 16_000 + MAX_SAID * 4;
 /** What may come back: its site, its source, and what its person installs (its out folder), each by a plain name. */
 const NAME = /^(?:site\.zip|source\.zip|out\/[A-Za-z0-9][A-Za-z0-9._ -]{0,79})$/;
@@ -52,14 +61,32 @@ function reportOf(body: Record<string, unknown>): MacReport | null {
   }
 }
 
+/** How a background command ended, as the Mac says it; null for anything else. */
+function endOf(body: Record<string, unknown>): MacCommandEnd | null {
+  const how = END_HOWS.find((h) => h === body.how);
+  const code = body.code === null ? null : typeof body.code === "number" && Number.isInteger(body.code) && body.code >= 0 && body.code <= 255 ? body.code : undefined;
+  const ms = typeof body.ms === "number" && Number.isFinite(body.ms) && body.ms >= 0 && body.ms <= MAX_RAN_MS ? body.ms : undefined;
+  return how && code !== undefined && ms !== undefined ? { how, code, ms } : null;
+}
+
 export async function handleComputer(req: Request, env: Env, url: URL, principal: Principal): Promise<Response | null> {
   const path = url.pathname;
-  if (path !== BUILD && path !== `${BUILD}/file` && path !== `${BUILD}/source`) return null;
+  if (path !== BUILD && path !== `${BUILD}/file` && path !== `${BUILD}/source` && path !== COMMAND) return null;
   // Only a Mac: the device that holds `computer` (lib/scopes.ts), never a person's own session.
   if (principal.kind !== "device") return err(403, "only a Mac takes part in its build");
   const state = stateStub(env);
   if (!state) return err(503, "builds need the STATE Durable Object");
   const who = whoOf(principal);
+
+  if (path === COMMAND) {
+    if (req.method !== "POST") return err(405, "POST how a background command ended");
+    const body = await readObject(req, 1_000);
+    if (!body) return err(400, "a JSON object of 1,000 bytes at most");
+    const id = typeof body.id === "string" && HANDLE.test(body.id) ? body.id : "";
+    const end = endOf(body);
+    if (!id || !end) return err(400, "id is a handle, how is exit, stopped, asked, cap or lost, code 0 to 255 or null, ms how long it ran");
+    return (await state.macCommandEnded(who, id, end)) ? json({ ok: true }) : err(404, "no command of this Mac's waits on that report");
+  }
 
   if (path === `${BUILD}/source`) {
     if (req.method !== "GET") return err(405, "GET a repository's files");

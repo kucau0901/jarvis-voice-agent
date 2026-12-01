@@ -154,7 +154,7 @@ existence, or argued around.
 | `home` | Home Assistant, `show_camera`, `look_at_camera`, `/api/camera`. |
 | `hermes` | `ask_hermes`: Hermes can run commands on its machine, so sharing the house never shares it. A device made before 2.0 with `home` keeps it. |
 | `browser` | `browser_open`, `browser_read`, `browser_press`, `browser_fill`, `browser_close_tab`, `browser_sign_in`, `browser_show`, and the app's Browser panel (`/api/browser/screen`, `/api/browser/input`, and `/api/browser/logins` for a person's saved sign-ins and `/api/browser/alone` for the sites their routines may use it on, both never a device's): a full browser Jarvis drives, signed in wherever the family signed it in ([DESIGN.md](DESIGN.md#the-browser)). No role has it but an admin's and no device has it unless ticked (a `*` device has every scope, this one too); in a routine only on the sites its maker chose; never in an approved step of a job, or over Telegram. |
-| `computer` | `computer`: the token's person's own Macs, through the Jarvis desktop app, where they turned control on: a command run as them, an app opened, the screen looked at, a press or typing ([DESIGN.md](DESIGN.md#the-mac)). No role has it but an admin's; never in a routine, a job, an approved step, a Home tile, over Telegram or for a bot; never used by a device, whatever it holds. On a device it marks one of its person's Macs (the desktop app makes it, with `alerts`), which uses it only to send what came of a build their tap started (`POST /api/v1/computer/build`); a `*` device is not one. The one approved step that reaches a Mac is that build, which needs `computer` at the tap. |
+| `computer` | `computer`: the token's person's own Macs, through the Jarvis desktop app, where they turned control on: a command run as them, an app opened, the screen looked at, a press or typing ([DESIGN.md](DESIGN.md#the-mac)). No role has it but an admin's; never in a routine, a job, an approved step, a Home tile, over Telegram or for a bot; never used by a device, whatever it holds. On a device it marks one of its person's Macs (the desktop app makes it, with `alerts`), which uses it only to send what came of a build their tap started (`POST /api/v1/computer/build`), and to say that a command it ran in the background ended (`POST /api/v1/computer/command`); a `*` device is not one. The one approved step that reaches a Mac is that build, which needs `computer` at the tap. |
 | `media` | Spotify. |
 | `mail` | Gmail: `mail_check`, `mail_search`, `mail_send`, `mail_manage`, `contacts_lookup`. Reads, sends, replies, drafts, trashes and archives — there is no read-only half. Also reads Google Contacts to turn a name into an address. |
 | `calendar` | Google Calendar: `calendar_check`, `calendar_add`, `calendar_change`. Reads the diary **and creates, moves, renames and removes events**. |
@@ -479,6 +479,8 @@ and connects to `/api/v1/events?ticket=…`. A ticket works once.
 | → | `{"type":"ack","id":…,"visible":true}` on each alert, if someone can see it |
 | ← | `{"type":"computer.do","id","op","act","element","text","picture","ms"}` to one of a person's Macs (a device holding `computer`, the desktop app): `op` is `look` (`text`: an app's name, or null for the one in front), `do` (`act`: `press`, `type`, `key`, `scroll`, `open` or `front`, in the app last looked at) or `run`; `ms`, how long it has |
 | → | From that Mac: `{"type":"computer.got","id"}` at once, then `{"type":"computer.answer","id","ok","text","image"}` (`image` a `data:image/jpeg;base64,` screenshot or null; at most 512 KB in all). Sent with `type` first. Not answered within 5 s it counts as offline; only the Mac it went to can answer it |
+| → | From a Mac, on connecting: `{"type":"computer.hello","can":["process"]}`, what its app can do. A Mac that never says it is never sent `process` |
+| ← | `{"type":"computer.do","id","op":"process","act","handle","text","ms"}`: a command it runs in the background ([DESIGN.md](DESIGN.md#background-commands)), by `handle` (`c` and 12 hex digits). `act` is `start`, with `text` the command, answered once it has started it or refused to; `poll`, answered when it ends or after `ms` less 15 s, with its state and the end of its log; or `stop`, answered once it has ended. `text` is null but for `start`. Answered with `computer.got` and then `computer.answer`, as above; how it ended comes later, by its request to `POST /api/v1/computer/command` |
 | ← | `{"type":"computer.do","id","op":"build","folder","session","name", …}`: a Claude Code session on that Mac for a build job, begun by its person's tap ([DESIGN.md](DESIGN.md#claude-code-on-the-mac)). `id` is the build's, `folder` its folder's name (letters, digits and dashes), `session` Claude Code's session id (a UUID), `name` the job's title; and one of: `start: {task, notes, repo}` to begin (`task` what they asked, 4,000 characters at most; `notes` what the job found, as reference, 3,500 at most; `repo` whether it starts from a repository's files, from `GET /api/v1/computer/build/source`); `round, reply` to go on with the job's answer (4,000 at most); `finish: true` to send back what it made; `stop: true` to stop. The Mac says `computer.got` at once and nothing more on the socket: the rest is by its requests to `/api/v1/computer/build` |
 | → / ← | `ping` / `pong`, every 25 seconds or so, to keep proxies from closing it |
 
@@ -631,6 +633,17 @@ person's own session gets 403; 404 when no job waits on that from this Mac):
   `source.zip` or `out/<name>`. It goes to the job's folder under `from-mac/`.
 - `GET /api/v1/computer/build/source?id=`, for a job on a repository, before its first
   round is over: the repository's files (`.tar.gz`) at the commit the job was given them.
+
+A command its person asked to run in the background on a Mac (`computer.do` with
+`op: "process"`) is said to have ended by that Mac, by its own token (needs `computer`;
+a person's own session gets 403):
+
+- `POST /api/v1/computer/command` `{id, how, code, ms}`: `id` its handle, `how` one of
+  `exit`, `stopped` (on the Mac), `asked` (stopped as its person asked), `cap` (ran out of
+  its time) or `lost` (ended while the app was closed, how not known), `code` its exit
+  code (0 to 255) or null, `ms` how long it ran. Taken once per handle, only from the Mac
+  it went to: `{ok: true}`, and its person is told by an alert Jarvis writes (`source`
+  `api`), with nothing it printed; 404 otherwise.
 
 `"helpers": true` (needs `routines`: it costs several times as much) lets an
 ordinary job of any mode give its work out once, in two or three parts, to helpers
