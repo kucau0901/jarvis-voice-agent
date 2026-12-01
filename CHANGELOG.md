@@ -123,6 +123,9 @@ of every release, and in the [README](README.md#updating).
   next words approve it, within ten minutes, with the same checks as a tap. A card that
   cannot be undone (sending a mail, opening a pull request, anything for the house) still
   needs the tap, and a device, Telegram, a routine or a bot cannot approve any.
+- **A page watch reads at most 2 MB of a page.** A page that streams on for ever, or says
+  it is bigger, is no longer read until Jarvis runs out of memory: the alert says "the
+  page is too big to look at" instead.
 
 ## [2.13.0] - 2026-11-25
 

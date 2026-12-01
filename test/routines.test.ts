@@ -1136,6 +1136,37 @@ console.log("\npage watches: one look");
   const gone = await lookAtPage(env, "https://air.example.gov/springfield", "q", "c", page("", 404), model("YES"));
   const drawn = await lookAtPage(env, "https://air.example.gov/springfield", "q", "c", page("<div id=app></div><script>render()</script>"), model("YES"));
   check("a page that cannot be read costs nothing", gone.state === null && gone.error === "the page answered 404" && drawn.state === null && /no words/.test(drawn.error ?? "") && told.length === 0, { gone, drawn });
+  // A page with no Content-Length that streams on for ever was once read whole, until the isolate ran out of memory.
+  let sent = 0;
+  let stopped = false;
+  const endless = (async () =>
+    new Response(new ReadableStream({
+      pull(c) {
+        if (sent > 10_000_000) return c.error(new Error("read on past any cap"));
+        sent += 65_536;
+        c.enqueue(new Uint8Array(65_536).fill(65));
+      },
+      cancel() { stopped = true; },
+    }), { headers: { "content-type": "text/html" } })) as typeof fetch;
+  const flood = await lookAtPage(env, "https://air.example.gov/springfield", "q", "c", endless, model("YES"));
+  check("a page that never ends is read no further than 2 MB, and the rest cancelled", flood.state === null && flood.error === "the page is too big to look at (over 2 MB)" &&
+    stopped && sent < 2_200_000 && told.length === 0, { flood, sent, stopped });
+  const declared = (async () => new Response(html, { headers: { "content-type": "text/html", "content-length": "5000000" } })) as typeof fetch;
+  const big = await lookAtPage(env, "https://air.example.gov/springfield", "q", "c", declared, model("YES"));
+  check("one that says it is bigger is not read at all", big.state === null && /too big/.test(big.error ?? "") && told.length === 0, big);
+  const bytes = new TextEncoder().encode(html.replace("Springfield", "Springfield café"));
+  const pieces = (async () =>
+    new Response(new ReadableStream({
+      start(c) {
+        // Split inside the é, as a network may.
+        const at = bytes.indexOf(0xc3) + 1;
+        c.enqueue(bytes.slice(0, at));
+        c.enqueue(bytes.slice(at));
+        c.close();
+      },
+    }), { headers: { "content-type": "text/html" } })) as typeof fetch;
+  const whole = await lookAtPage(env, "https://air.example.gov/springfield", "q", "c", pieces, model("YES\nAPI 175"));
+  check("while an ordinary page in pieces is read whole", whole.state === true && told.at(-1)!.input.includes("Springfield café air quality: API 175"), told.at(-1)?.input);
   // A public page that redirects: followed while each address is one Jarvis looks at, never on into the house.
   const hops = (to: Record<string, string>) =>
     (async (u: unknown, init?: RequestInit) => {
