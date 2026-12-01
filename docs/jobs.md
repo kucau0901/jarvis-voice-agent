@@ -173,8 +173,9 @@ are in **Memory → Specialties**, and they come four ways:
   for you next time, or makes one it was given better. Say "learn this" and it
   looks back at once. Each says **learned by Jarvis**, Chat shows a quiet
   **Learned** row, and **Earlier** puts back what it changed. One you change by hand
-  is yours from then on, and Jarvis leaves it be. It does the same for facts about
-  you, in Memory.
+  is yours from then on, and Jarvis leaves it be. One it learned that nobody uses for a
+  month is put away under **Archived**, where **Put back** returns it. It does the same
+  for facts about you, in Memory.
 - Press **Keep for next time** on a finished job: what you told it and how it was
   run, never what it read, in a form to change before you keep it.
 - **New** writes one in a form: when to use it, its steps, longer notes, and, for

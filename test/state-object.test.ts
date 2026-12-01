@@ -632,12 +632,27 @@ console.log("learning by itself, through the object");
   check("  changed by a look back with no notes or why: those it had stay", kept?.specialty.steps.length === 2 && kept.specialty.why === "Mondays are busy" && kept.more.text === "Mind the school run.", kept);
   check("  changed by their hand, it is theirs: no longer marked", typeof (await jarvis.specialtyKeep("u_sara", { id, name: "Week check", when: ["what's my week"], steps: ["calendar_check", "weather"] }, "written", false, now + 1)) !== "string" &&
     (await jarvis.recallFor("u_sara", "run my week check", false, true)).specialty?.id === id && (await jarvis.recallFor("u_sara", "run my week check", false, false)).learned === undefined);
+  // Read whole in chat, and listed by name for their other questions (lib/specialties.ts specialtyIndex): never to one alone.
+  check("  read whole in chat by its name, and marked used", /Week check/.test((await jarvis.specialtyRead("u_sara", "week CHECK", false, now + 2)) ?? "") &&
+    ((await storage.get("specialty-used:u_sara")) as Record<string, number>)[id] === now + 2);
+  await jarvis.specialtyKeep("u_sara", { name: "Garden plan", when: ["water the garden"], steps: ["weather"] }, "self", false, now);
+  const listed = await jarvis.recallFor("u_sara", "water the garden today", false, false);
+  check("  the rest listed by name for a question of theirs, the learned marked; the one it asks for not twice", listed.specialty?.name === "Garden plan" && JSON.stringify(listed.index) === JSON.stringify([{ name: "Week check", when: ["what's my week"], learned: false }]), listed);
+  check("  never listed, nor read, for one alone", (await jarvis.recallFor("u_sara", "water the garden today", false, true)).index === undefined && (await jarvis.specialtyRead("u_sara", "Garden plan", true, now)) === null && !!(await jarvis.specialtyRead("u_sara", "Garden plan", false, now)));
+  // Put away unused (lib/curator.ts), through the object: listed, put back, forgotten.
+  const curator: { curator: { curate(p: string, l: Set<string>, now: number): Promise<string[]> } } = jarvis as never;
+  const garden = (await jarvis.specialtiesAll("u_sara")).find((w) => w.name === "Garden plan")!;
+  check("  one it learned, unused a month, put away", (await curator.curator.curate("u_sara", new Set([garden.id]), now + 31 * 86_400_000)).join() === "Garden plan" &&
+    (await jarvis.specialtiesArchived("u_sara")).map((a) => a.name).join() === "Garden plan" && !(await jarvis.specialtiesAll("u_sara")).some((w) => w.id === garden.id));
+  check("  put back", typeof (await jarvis.specialtyUnarchive("u_sara", garden.id, now + 32 * 86_400_000)) !== "string" && (await jarvis.specialtiesAll("u_sara")).some((w) => w.id === garden.id) && (await jarvis.specialtiesArchived("u_sara")).length === 0);
+  await curator.curator.curate("u_sara", new Set([garden.id]), now + 70 * 86_400_000);
+  check("  forgotten while put away: its notes with it", (await jarvis.specialtyForget("u_sara", "Garden plan")) && (await jarvis.specialtiesArchived("u_sara")).length === 0 && (await storage.get(`specialtytext:u_sara:${garden.id}`)) === undefined);
   await jarvis.specialtyForget("u_sara", "Week check");
   await jarvis.conversationClear("u_sara", true);
   check("  forgetting their chat forgets what it was to read", (await storage.get("learn:u_sara")) === undefined && (await storage.get("learn-trail:u_sara")) === undefined);
-  await jarvis.learnNote("u_gone3", turn, 1, false, now);
+  await jarvis.learnNote("u_gone3", { ...turn, specialty: { id: "sx", name: "X" } }, 1, false, now);
   await jarvis.forgetMember("u_gone3");
-  check("  gone when they leave", ![...(await storage.list({ prefix: "learn" })).keys()].some((k) => k.includes("u_gone3")));
+  check("  gone when they leave, what was used with it", ![...(await storage.list({ prefix: "learn" })).keys(), ...(await storage.list({ prefix: "specialty-" })).keys()].some((k) => k.includes("u_gone3")));
 }
 
 // What a specialty holds besides its steps, and what a finished job may be kept as (lib/specialty-more.ts, lib/learn.ts), through the object.

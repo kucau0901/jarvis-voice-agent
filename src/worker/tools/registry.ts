@@ -9,6 +9,7 @@ import * as hermes from "./hermes.ts";
 import { memoryTools } from "./memory.ts";
 import { lookBackTool } from "./conversation.ts";
 import { specialtyTools } from "./specialties.ts";
+import { aboutUser } from "./about-user.ts";
 import { tessieTools } from "./tessie.ts";
 import { directionsTools } from "./directions.ts";
 import { placeTools } from "./place.ts";
@@ -288,6 +289,7 @@ const askHermes: Tool = {
 const ALL: Tool[] = [
   ...memoryTools,
   ...specialtyTools,
+  aboutUser,
   trueNow,
   lookBackTool,
   ...tessieTools,

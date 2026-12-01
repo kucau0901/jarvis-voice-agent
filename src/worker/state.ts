@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "./types.ts";
 import { StateHost } from "./lib/state-host.ts";
-import type { Changeset, RefChangeset } from "./lib/memory.ts";
+import { tokenise, type Changeset, type RefChangeset } from "./lib/memory.ts";
 import type { Turn } from "./lib/history.ts";
 import type { Changes } from "./lib/settings.ts";
 import { LiveHub, type LiveClient, type LiveSocket } from "./lib/live.ts";
@@ -29,8 +29,9 @@ import { Chat, dmId, talksAbout, type ChatMessage } from "./lib/chat.ts";
 import { Panels, type PanelItem, type PanelRefreshDeps, type Reading } from "./lib/panels.ts";
 import { alertSaid, Conversation, learnedSaid, type Days, type Said } from "./lib/conversation.ts";
 import { Images, type StoredImage } from "./lib/images.ts";
-import { MAX_SPECIALTIES, Specialties, type Specialty } from "./lib/specialties.ts";
+import { MAX_SPECIALTIES, nameOf, Specialties, type Specialty } from "./lib/specialties.ts";
 import { SpecialtyMore, type MoreInput, type Source } from "./lib/specialty-more.ts";
+import { Curator } from "./lib/curator.ts";
 import { TrueNow } from "./lib/true-now.ts";
 import { Projects } from "./lib/projects.ts";
 import { ASKED_MS, FAILED_MS, learned, scriptsOf, type Learned } from "./lib/learn.ts";
@@ -112,6 +113,8 @@ export class JarvisState extends DurableObject<Env> {
   private images: Images;
   private specialties: Specialties;
   private ways: SpecialtyMore;
+  /** Ways Jarvis learned by itself, put away when unused (lib/curator.ts). */
+  private curator: Curator;
   /** What its person said of facts that may no longer be true (lib/true-now.ts). */
   private trueNow: TrueNow;
   private projects: Projects;
@@ -141,6 +144,7 @@ export class JarvisState extends DurableObject<Env> {
     this.images = new Images(ctx.storage);
     this.specialties = new Specialties(ctx.storage);
     this.ways = new SpecialtyMore(ctx.storage);
+    this.curator = new Curator(ctx.storage);
     this.trueNow = new TrueNow(ctx.storage);
     this.projects = new Projects(ctx.storage);
     this.skills = new Skills(ctx.storage);
@@ -426,6 +430,7 @@ export class JarvisState extends DurableObject<Env> {
     await this.pages.clear(person);
     await this.specialties.clear(person);
     await this.ways.clear(person);
+    await this.curator.clear(person);
     await this.trueNow.clear(person);
     await this.projects.clear(person);
     await this.episodes.clear(person);
@@ -1104,8 +1109,12 @@ export class JarvisState extends DurableObject<Env> {
     if (gone) {
       const left = new Set((await this.specialties.of(person)).map((s) => s.id));
       for (const s of was) if (!left.has(s.id)) await this.ways.forget(person, s.id);
+      return true;
     }
-    return gone;
+    // One put away (lib/curator.ts): forgotten from there.
+    const away = await this.curator.drop(person, which);
+    if (away) await this.ways.forget(person, away);
+    return !!away;
   }
 
   memoryPairs(put: readonly { id: string; hash: string; v: string }[], ids: readonly string[], book: string) {
@@ -1134,6 +1143,29 @@ export class JarvisState extends DurableObject<Env> {
 
   specialtyPutBack(person: string, id: string, at: number, now: number) {
     return this.ways.putBack(person, id, at, now);
+  }
+
+  /** Those put away, unused (lib/curator.ts): Memory → Specialties → Archived. */
+  specialtiesArchived(person: string) {
+    return this.curator.archived(person);
+  }
+
+  /** One put away, back. */
+  specialtyUnarchive(person: string, id: string, now: number) {
+    return this.curator.putBack(person, id, now);
+  }
+
+  /**
+   * One read whole in chat (tools/specialties.ts specialty_read), by its name: as a job reads one, and marked used.
+   * `alone`: nobody's own question, so never one Jarvis learned by itself. Null when none is called that.
+   */
+  async specialtyRead(person: string, name: string, alone: boolean, now: number): Promise<string | null> {
+    const want = nameOf(name);
+    const s = want ? (await this.specialties.of(person)).find((x) => nameOf(x.name) === want) : undefined;
+    const w = s ? await this.ways.whole(person, s.id) : null;
+    if (!w || (alone && w.more.source === "self")) return null;
+    await this.curator.used(person, w.specialty.id, now);
+    return wholeWay(w.specialty, w.more);
   }
 
   specialtyFile(person: string, id: string, n: number) {
@@ -1180,6 +1212,7 @@ export class JarvisState extends DurableObject<Env> {
     if (!j || j.engine !== "jarvis" || !allows(j.grants, "memory.write")) return;
     const person = personOfWho(j.createdBy);
     const now = Date.now();
+    if (j.using) await this.curator.used(person, j.using.id, now);
     const read = this.jobRead(j);
     // A routine's job runs the same each time, with nobody there: looked back on only when its person put it right.
     if (j.routine && !read.told.length) return;
@@ -1190,6 +1223,8 @@ export class JarvisState extends DurableObject<Env> {
 
   /** A turn of theirs that used tools (lib/router.ts record): kept to be read, and a look back begun once enough rounds have gone by. */
   async learnNote(person: string, turn: LearnedTurn, rounds: number, remembered: boolean, now: number) {
+    // The way it was given was followed: not one to put away (lib/curator.ts).
+    if (turn.specialty) await this.curator.used(person, turn.specialty.id, now);
     if ((await this.learning.note(person, turn, rounds, remembered, now)) && (await this.mayLearn(person, now))) await this.learnLater(person, {});
   }
 
@@ -1263,6 +1298,7 @@ export class JarvisState extends DurableObject<Env> {
         never: new Set([...tools.filter((t) => scoped.has(t.scope)).map((t) => t.name), ...NEVER_NAMED_TOOLS, ...WORKSHOP_TOOLS]),
       },
       most: MAX_SPECIALTIES,
+      curate: async () => this.curator.curate(person, new Set((await this.ways.all(person)).filter((w) => w.source === "self").map((w) => w.id)), Date.now()),
     };
   }
 
@@ -1535,7 +1571,15 @@ export class JarvisState extends DurableObject<Env> {
     const more = of ? (await this.ways.whole(person, of.id))?.more : undefined;
     const learned = more?.source === "self";
     if (of && learned && alone) return { specialty: null, past };
-    return { specialty: of, past, ...(more?.text || more?.files.length ? { more: true as const } : {}), ...(named && more ? { whole: wholeWay(named, more) } : {}), ...(learned ? { learned: true as const } : {}) };
+    // The names of the rest, for a question of their own (lib/specialties.ts specialtyIndex): those like it first, then the newest.
+    const words = new Set(tokenise(ask));
+    const index = alone
+      ? []
+      : (await this.ways.all(person))
+          .filter((w) => w.id !== of?.id)
+          .sort((a, b) => b.keys.filter((k) => words.has(k)).length - a.keys.filter((k) => words.has(k)).length || b.updatedAt - a.updatedAt)
+          .map((w) => ({ name: w.name, when: w.when, learned: w.source === "self" }));
+    return { specialty: of, past, ...(more?.text || more?.files.length ? { more: true as const } : {}), ...(named && more ? { whole: wholeWay(named, more) } : {}), ...(learned ? { learned: true as const } : {}), ...(index.length ? { index } : {}) };
   }
 
   conversationOf(person: string, now: number) {

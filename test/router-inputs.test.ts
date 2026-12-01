@@ -57,6 +57,8 @@ const PROMPT_SHA256 = "c280befa091ac48db16658f79d8184ff1fd06b5b63e2fed1c926ea0b8
 // specialty_save and specialty_forget (tools/specialties.ts, scope memory.write): everyone but the guest (21 Oct 2026).
 // learn_now in place of specialty_save (tools/specialties.ts, scope memory.write): Jarvis learns by itself, and this
 // looks back now when asked to learn something (lib/learning.ts, 1 Dec 2026).
+// specialty_read and about_user (tools/specialties.ts, tools/about-user.ts, scope memory.read): everyone but the guest
+// (1 Dec 2026), as Hermes reads its skills by name and asks Honcho about its user.
 // make_page (tools/page.ts, scope screen): everyone but the guest (21 Oct 2026).
 // alert_talk (tools/alerts.ts, scope alerts): everyone but the guest, the owner key told it is no person's (27 Oct 2026).
 // reply_family_room (tools/family.ts, scope chat, with a family): as pass_on (27 Oct 2026).
@@ -86,6 +88,7 @@ const EXPECTED: Record<string, { model: string; tools: string[]; input: string }
  "owner key, nothing set up": {
   "model": "gpt-6-luna",
   "tools": [
+   "about_user",
    "alert_talk",
    "computer",
    "forget",
@@ -112,6 +115,7 @@ const EXPECTED: Record<string, { model: string; tools: string[]; input: string }
    "skill_address",
    "skill_remove",
    "specialty_forget",
+   "specialty_read",
    "start_job",
    "time_in",
    "true_now"
@@ -121,6 +125,7 @@ const EXPECTED: Record<string, { model: string; tools: string[]; input: string }
  "admin, everything set up": {
   "model": "gpt-6-luna",
   "tools": [
+   "about_user",
    "alert_talk",
    "answer_message",
    "ask_hermes",
@@ -179,6 +184,7 @@ const EXPECTED: Record<string, { model: string; tools: string[]; input: string }
    "skill_address",
    "skill_remove",
    "specialty_forget",
+   "specialty_read",
    "start_job",
    "time_in",
    "true_now"
@@ -188,6 +194,7 @@ const EXPECTED: Record<string, { model: string; tools: string[]; input: string }
  "adult": {
   "model": "gpt-6-luna",
   "tools": [
+   "about_user",
    "alert_talk",
    "answer_message",
    "calendar_add",
@@ -234,6 +241,7 @@ const EXPECTED: Record<string, { model: string; tools: string[]; input: string }
    "show_camera",
    "show_place",
    "specialty_forget",
+   "specialty_read",
    "start_job",
    "time_in",
    "true_now"
@@ -243,6 +251,7 @@ const EXPECTED: Record<string, { model: string; tools: string[]; input: string }
  "child": {
   "model": "gpt-6-luna",
   "tools": [
+   "about_user",
    "alert_talk",
    "answer_message",
    "calendar_add",
@@ -278,6 +287,7 @@ const EXPECTED: Record<string, { model: string; tools: string[]; input: string }
    "send_note",
    "show_place",
    "specialty_forget",
+   "specialty_read",
    "start_job",
    "time_in",
    "true_now"
@@ -312,11 +322,13 @@ const EXPECTED: Record<string, { model: string; tools: string[]; input: string }
 // where it is, behind their own, and brought forward only when they agree (27 Nov 2026).
 // Raised by 115 bytes for everyone with memory.read, at the owner's word (1 Dec 2026): look_back reads the year of
 // chat kept, between days or around a line it found (lib/transcript.ts).
+// Raised by 605 bytes for everyone with memory.read, at the owner's word (1 Dec 2026): specialty_read, to read one of
+// their ways whole by the name each question now lists, and about_user, what is known of them reasoned over, as Hermes has.
 const PREFIX_MAX: Record<string, number> = {
-  "owner key, nothing set up": 54_668,
-  "admin, everything set up": 86_682,
-  "adult": 74_517,
-  "child": 63_011,
+  "owner key, nothing set up": 55_273,
+  "admin, everything set up": 87_287,
+  "adult": 75_122,
+  "child": 63_616,
   "guest with a pass": 22_121,
 };
 
@@ -416,6 +428,10 @@ try {
   check("  a question is told there is more, where there is", /There is more to it/.test(await told({ more: true })) && !/There is more to it/.test(await told({})));
   const wholeOf = await told({ more: true, whole: "--- specialty Monday report:0a1b2c3d (x) ---\nMind the VAT." }, "routine");
   check("  a routine that names it is given it, and to follow it as far as it fits", /Mind the VAT/.test(wholeOf) && /Follow it only as far as it fits/.test(wholeOf) && !/A SPECIALTY THE USER SAVED AND APPROVED/.test(wholeOf));
+  // The names of their other ways (lib/specialties.ts specialtyIndex): theirs to read whole, as data.
+  const listed = await told({ index: [{ name: "School run", when: ["traffic for the school run"], learned: true }] });
+  check("  a question is given the names of their other ways, to read one whole, between marks", /- School run \(learned by Jarvis\): traffic for the school run/.test(listed) && /specialty_read first/.test(listed) && /NAMES AND WHAT THEY ARE FOR/.test(listed) && !/School run/.test(await told({})));
+  check("  …never a job, which has its own list", !/School run/.test(await told({ index: [{ name: "School run", when: [], learned: false }] }, "job")));
   const learnedOf = await told({ learned: true });
   check("  one Jarvis learned by itself is labelled so, never as the user's saved and approved", /A WAY JARVIS LEARNED BY ITSELF/.test(learnedOf) && !/SAVED AND APPROVED/.test(learnedOf));
   check("  a job reads its own", !/A SPECIALTY THE USER SAVED|Mind the VAT|There is more/.test(await told({ more: true, whole: "Mind the VAT." }, "job")));

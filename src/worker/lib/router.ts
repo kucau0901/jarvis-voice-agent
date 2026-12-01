@@ -21,7 +21,7 @@ import { sharedBlock, type Origin, type SharedTurn } from "./shared.ts";
 import { stateStub } from "./state-client.ts";
 import { memoryFor, type MemoryStore } from "./memory.ts";
 import { bookOf, callerWho, maySteer, OWNER } from "./context.ts";
-import { specialtyBlock, type Specialty } from "./specialties.ts";
+import { specialtyBlock, specialtyIndex, type Specialty } from "./specialties.ts";
 import type { Turn as LearnedTurn } from "./learning.ts";
 import { botAsks, botHides, type Skill } from "./skills.ts";
 import { askSkill } from "../tools/skills.ts";
@@ -350,6 +350,8 @@ export async function prepareRouter(
     ...(profile ? [{ role: "user" as const, content: profile }] : []),
     // A way to follow if it fits, theirs or learned by Jarvis and said so: a user message, as the profile is. A job is given them itself (lib/job-specialties.ts).
     ...(recalled?.specialty && opts.surface !== "job" ? [{ role: "user" as const, content: specialtyBlock(recalled.specialty, recalled.more, recalled.whole, recalled.learned) }] : []),
+    // The names of their other ways, to read one whole when it fits (lib/specialties.ts specialtyIndex): a question of their own; a job has its own list.
+    ...(recalled?.index?.length && opts.surface !== "job" ? [{ role: "user" as const, content: specialtyIndex(recalled.index) }] : []),
     // What happened before, quoted as data: it can carry what a site or a tool said.
     ...(recalled?.past?.length ? [{ role: "user" as const, content: pastBlock(recalled.past, localeOf(env).timeZone) }] : []),
     // What was asked on the glasses before a pause: dated, quoted as data, never the live conversation.

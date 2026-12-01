@@ -46,7 +46,7 @@ export async function handleExport(req: Request, env: Env, principal: Principal)
   const me = personOf(principal);
   const book = bookOf(env.JARVIS_PERSON);
   const now = Date.now();
-  const [memory, reference, familyMemory, familyReference, routines, panels, conversation, jobs, saved, specialties, past, proposals, projects] = await Promise.all([
+  const [memory, reference, familyMemory, familyReference, routines, panels, conversation, jobs, saved, specialties, archived, past, proposals, projects] = await Promise.all([
     state.loadMemory(book),
     state.loadReference(book),
     env.JARVIS_FAMILY ? state.loadMemory(env.JARVIS_FAMILY) : null,
@@ -57,6 +57,7 @@ export async function handleExport(req: Request, env: Env, principal: Principal)
     state.listJobs(),
     state.getSettings(),
     state.specialtiesAll(me),
+    state.specialtiesArchived(me),
     state.episodesOf(me, now),
     state.proposalsOf(me, now),
     state.projectsOf(me),
@@ -75,6 +76,8 @@ export async function handleExport(req: Request, env: Env, principal: Principal)
     routines: routines.filter((r) => isTheirs(r.createdBy, me)),
     panels,
     specialties: ways,
+    // Those Jarvis learned and put away unused (lib/curator.ts): their steps; their notes come back with them.
+    specialtiesArchived: archived,
     past,
     projects,
     conversation,

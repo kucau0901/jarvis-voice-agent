@@ -1,5 +1,6 @@
 import type { Storage } from "./state-host.ts";
 import { tokenise } from "./memory.ts";
+import { fenced } from "./quote.ts";
 
 /**
  * Specialties, as Hark calls them: a way of doing something for the user, to
@@ -10,6 +11,9 @@ import { tokenise } from "./memory.ts";
  * writes or changes one in Memory → Specialties. Offered to the router when a
  * question names one or plainly matches it (lib/router.ts), as a procedure to
  * follow only if it fits. By words, not meaning: no model call per question.
+ * Every other question of a person's own is given their names and what each is
+ * for (specialtyIndex), as Hermes lists its skills, to read one whole with
+ * specialty_read when it fits.
  *
  * Each person's own, under one key; gone when they leave (state.ts).
  */
@@ -98,6 +102,16 @@ export class Specialties {
     return s;
   }
 
+  /** One put away (lib/curator.ts), back as it was: not past the most there may be, nor over another of its name. */
+  async restore(person: string, s: Specialty): Promise<Specialty | string> {
+    const all = await this.of(person);
+    if (all.length >= MAX_SPECIALTIES) return `that is ${MAX_SPECIALTIES} already: forget one first`;
+    const alike = all.find((x) => nameOf(x.name) === nameOf(s.name));
+    if (alike) return `another is called "${alike.name}" now`;
+    await this.storage.put(key(person), [...all, s]);
+    return s;
+  }
+
   /** Forgotten, by its id or its name: whether there was one. */
   async forget(person: string, which: string): Promise<boolean> {
     const all = await this.of(person);
@@ -157,6 +171,29 @@ export function specialtyBlock(s: Specialty, more = false, whole?: string, learn
     "Follow it only if it fits this request, using only the tools you have now; if it does not fit, ignore it.\n" +
     s.steps.map((step, i) => `${i + 1}. ${step}`).join("\n") +
     (s.why ? `\nWhy: ${s.why}` : "") +
-    (more ? `\nThere is more to it, which a background job reads: to follow it all, start one whose brief says to use "${s.name}".` : "")
+    (more ? `\nThere is more to it: read it whole with specialty_read before you follow it, or start a background job whose brief says to use "${s.name}".` : "")
   );
+}
+
+/** At most this much of a question is the list of a person's ways: a name and a line each, as Hermes's index of skills. */
+export const INDEX_MAX = 1_000;
+
+/**
+ * The names of a person's ways and what each is for, for a question of their
+ * own (lib/router.ts): one to read whole with specialty_read when it fits. A
+ * user message between marks, as data: a name may be someone else's words (an
+ * import) or Jarvis's (one it learned, marked so). Empty when there are none.
+ */
+export function specialtyIndex(ways: readonly { name: string; when: readonly string[]; learned: boolean }[]): string {
+  const lines: string[] = [];
+  let used = 0;
+  for (const w of ways) {
+    const line = `- ${w.name}${w.learned ? " (learned by Jarvis)" : ""}${w.when.length ? `: ${w.when.join("; ").slice(0, 100)}` : ""}`;
+    if (used + line.length > INDEX_MAX) break;
+    lines.push(line);
+    used += line.length + 1;
+  }
+  return lines.length
+    ? `The user's specialties, ways of doing things for them, by name and what each is for. When one fits what they ask, read it whole with specialty_read first; leave the rest.\n${fenced("specialties", "NAMES AND WHAT THEY ARE FOR", lines.join("\n"))}`
+    : "";
 }

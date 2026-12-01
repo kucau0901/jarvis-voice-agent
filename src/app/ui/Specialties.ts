@@ -29,6 +29,8 @@ interface Way {
   before: number;
 }
 interface Before { at: number; name: string; steps: string[]; text?: string; files: WayFile[] }
+/** One Jarvis learned and put away unused (src/worker/lib/curator.ts). */
+interface Away { id: string; name: string; when: string[]; steps: string[]; archivedAt: number }
 interface Whole { specialty: Way; source: Way["source"]; text?: string; files: WayFile[]; before: Before[] }
 
 /** What the form holds: one kept, by its id, or a new one. */
@@ -69,6 +71,7 @@ export class Specialties {
   private key: string;
   private box: HTMLElement;
   private list = el("div", "rlist");
+  private away = el("div", "rlist");
   private form = el("div", "");
   private msg = el("div", "msg");
   private top = el("div", "rowbtns");
@@ -98,7 +101,7 @@ export class Specialties {
     bring.dataset.importing = "";
     this.top.append(button("New", () => this.edit({ name: "", when: [], steps: [], text: "", files: [], notes: [] })), bring, pick);
     this.msg.setAttribute("role", "status");
-    this.box.replaceChildren(this.top, this.msg, this.form, this.list);
+    this.box.replaceChildren(this.top, this.msg, this.form, this.list, this.away);
   }
 
   private say(text: string, bad = false): void {
@@ -116,8 +119,9 @@ export class Specialties {
   async load(): Promise<void> {
     await this.known();
     let all: Way[];
+    let away: Away[];
     try {
-      all = ((await api(this.key, "GET", "/api/memory/specialties")) as { specialties: Way[] }).specialties;
+      ({ specialties: all, archived: away } = (await api(this.key, "GET", "/api/memory/specialties")) as { specialties: Way[]; archived: Away[] });
     } catch (e) {
       this.list.replaceChildren(el("p", "note", `Could not load them: ${why(e)}`));
       return;
@@ -128,6 +132,28 @@ export class Specialties {
         ? all.sort((a, b) => a.name.localeCompare(b.name)).map((w) => this.row(w))
         : [el("p", "note", "None yet. Jarvis learns them by itself as you go, or say “learn this” after it does something for you; or press Keep for next time on a finished job, or write one here.")]),
     );
+    // Nothing put away: no list, and no space for one.
+    this.away.hidden = !away.length;
+    this.away.replaceChildren(
+      ...(away.length
+        ? [el("h4", "", "Archived"), el("p", "note", "Ways Jarvis learned that nobody used for a month, put away: no question or job is given them until you put one back."), ...away.sort((a, b) => a.name.localeCompare(b.name)).map((a) => this.awayRow(a))]
+        : []),
+    );
+  }
+
+  /** One put away: back, or forgotten. */
+  private awayRow(a: Away): HTMLElement {
+    const row = el("div", "routine");
+    const top = el("div", "rtop");
+    top.append(el("b", "", a.name), el("span", "chip off", `put away ${day(a.archivedAt)}`));
+    row.appendChild(top);
+    if (a.when.length) row.appendChild(el("div", "rwhen", `For: ${a.when.join(" · ")}`));
+    const btns = el("div", "rowbtns");
+    const forget = button("Forget", () => {});
+    arm(forget, "Forget it?", () => this.act(() => api(this.key, "DELETE", `/api/memory/specialties?id=${encodeURIComponent(a.id)}`), "Forgotten."));
+    btns.append(button("Put back", () => void this.act(() => api(this.key, "POST", "/api/memory/specialties/unarchive", { id: a.id }), `“${a.name}” is back.`)), forget);
+    row.appendChild(btns);
+    return row;
   }
 
   private async act(fn: () => Promise<unknown>, done = ""): Promise<void> {

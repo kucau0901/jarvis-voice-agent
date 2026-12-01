@@ -434,7 +434,7 @@ console.log("\nwhat a job is asked with, and what chat says");
   await m.save("owner", { id: weekly.id, name: "Weekly report", when: [], steps: ["Read the mail", "Not Sundays."], text: "Mind the VAT." }, "written", true, T + 1);
   const w = (await m.whole("owner", weekly.id))!;
   check("changed: its notes as they were, what it was kept with it", w.specialty.steps.length === 2 && w.more.text === "Mind the VAT." && w.more.before.length > 0, w.more);
-  check("chat is given its steps, and told there is more, and a routine that names it all of it, between its marks", /There is more to it, which a background job reads/.test(specialtyBlock(w.specialty, true)) && !/VAT/.test(specialtyBlock(w.specialty, true)) && /Follow it only as far as it fits[\s\S]*\n--- specialty Weekly report:\w{8} \(THE USER'S OWN WAY[\s\S]*VAT[\s\S]*\n--- end specialty Weekly report:\w{8} ---$/.test(specialtyBlock(w.specialty, true, whole(w.specialty, w.more))) && specialtyBlock(w.specialty) === specialtyBlock(w.specialty, false));
+  check("chat is given its steps, and told there is more, and a routine that names it all of it, between its marks", /There is more to it: read it whole with specialty_read/.test(specialtyBlock(w.specialty, true)) && !/VAT/.test(specialtyBlock(w.specialty, true)) && /Follow it only as far as it fits[\s\S]*\n--- specialty Weekly report:\w{8} \(THE USER'S OWN WAY[\s\S]*VAT[\s\S]*\n--- end specialty Weekly report:\w{8} ---$/.test(specialtyBlock(w.specialty, true, whole(w.specialty, w.more))) && specialtyBlock(w.specialty) === specialtyBlock(w.specialty, false));
 
   /* routes */
   const req = async (method: string, path: string, body?: unknown, grants: string[] = ["*"], device = false) => {
