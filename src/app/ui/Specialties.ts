@@ -6,6 +6,7 @@ import { saveFrom } from "./JobFiles";
 import { arm, button, el } from "./util";
 import { SkillFinder, TRUST, fromSaid, updatable, type WayFrom } from "./SkillFinder";
 import { headerShown, offerView, shareBox, textOf, type Offer } from "./SpecialtyShare";
+import { draftRow, draftView, type Suggested } from "./SpecialtyDraft";
 
 /**
  * Memory → Specialties: ways of doing something, kept to be done the same way
@@ -37,7 +38,7 @@ interface Way {
 interface Before { at: number; name: string; steps: string[]; text?: string; files: WayFile[] }
 /** One Jarvis learned and put away unused (src/worker/lib/curator.ts). */
 interface Away { id: string; name: string; when: string[]; steps: string[]; archivedAt: number }
-interface Whole { specialty: Way; source: Way["source"]; text?: string; files: WayFile[]; before: Before[] }
+interface Whole { specialty: Way; source: Way["source"]; text?: string; files: WayFile[]; before: Before[]; first?: Before }
 
 /** What the form holds: one kept, by its id, or a new one. */
 export interface WayDraft {
@@ -73,6 +74,8 @@ export class Specialties {
   private list = el("div", "rlist");
   private away = el("div", "rlist");
   private offered = el("div", "rlist");
+  /** Changes Jarvis suggests (src/worker/lib/specialty-drafts.ts). */
+  private suggested = el("div", "rlist");
   private finder: SkillFinder;
   private form = el("div", "");
   private msg = el("div", "msg");
@@ -110,7 +113,7 @@ export class Specialties {
     find.dataset.importing = "";
     this.top.append(button("New", () => this.edit({ name: "", when: [], steps: [], text: "", files: [], notes: [] })), find, bring, pick);
     this.msg.setAttribute("role", "status");
-    this.box.replaceChildren(this.top, this.msg, this.finder.el, this.form, this.offered, this.list, this.away);
+    this.box.replaceChildren(this.top, this.msg, this.finder.el, this.form, this.offered, this.suggested, this.list, this.away);
   }
 
   private say(text: string, bad = false): void {
@@ -130,8 +133,9 @@ export class Specialties {
     let all: Way[];
     let away: Away[];
     let offered: Offer[];
+    let suggested: Suggested[];
     try {
-      ({ specialties: all, archived: away, offered } = (await api(this.key, "GET", "/api/memory/specialties")) as { specialties: Way[]; archived: Away[]; offered: Offer[] });
+      ({ specialties: all, archived: away, offered, suggested } = (await api(this.key, "GET", "/api/memory/specialties")) as { specialties: Way[]; archived: Away[]; offered: Offer[]; suggested: Suggested[] });
     } catch (e) {
       this.list.replaceChildren(el("p", "note", `Could not load them: ${why(e)}`));
       return;
@@ -140,6 +144,13 @@ export class Specialties {
     // Shared with them by someone in the family: none, no list.
     this.offered.hidden = !offered.length;
     this.offered.replaceChildren(...(offered.length ? [el("h4", "", "Shared with you"), ...offered.map((o) => this.offerRow(o))] : []));
+    // Changes Jarvis suggests: none, no list.
+    this.suggested.hidden = !suggested.length;
+    this.suggested.replaceChildren(
+      ...(suggested.length
+        ? [el("h4", "", "Suggested by Jarvis"), ...suggested.map((d) => draftRow(d, () => void this.readDraft(d.id), () => void this.act(() => api(this.key, "POST", "/api/memory/specialties/suggested", { id: d.id, keep: false }), "Not kept.")))]
+        : []),
+    );
     this.list.replaceChildren(
       ...(all.length
         ? all.sort((a, b) => a.name.localeCompare(b.name)).map((w) => this.row(w))
@@ -176,6 +187,26 @@ export class Specialties {
     this.close();
     try {
       this.form.replaceChildren(await offerView(this.key, o, async (said) => {
+        this.form.replaceChildren();
+        this.say(said);
+        await this.load();
+      }));
+      this.form.scrollIntoView({ block: "start" });
+    } catch (e) {
+      this.say(why(e), true);
+      await this.load();
+    }
+  }
+
+  /** A change Jarvis suggests, whole: kept as it was read, or not. */
+  private async readDraft(id: string): Promise<void> {
+    if (this.draft && this.touched) {
+      this.form.scrollIntoView({ block: "start" });
+      return this.say("Save or cancel what is open first.", true);
+    }
+    this.close();
+    try {
+      this.form.replaceChildren(await draftView(this.key, id, async (said) => {
         this.form.replaceChildren();
         this.say(said);
         await this.load();
@@ -255,11 +286,12 @@ export class Specialties {
     const box = el("div", "wayearlier");
     row.appendChild(box);
     try {
-      const { before } = (await api(this.key, "GET", `/api/memory/specialties?id=${encodeURIComponent(w.id)}`)) as Whole;
-      for (const b of before) {
+      const { before, first } = (await api(this.key, "GET", `/api/memory/specialties?id=${encodeURIComponent(w.id)}`)) as Whole;
+      // And as it was before Jarvis's first suggestion was kept, never rolled out by later changes.
+      for (const b of [...before, ...(first && !before.some((x) => x.at === first.at) ? [first] : [])]) {
         const was = el("details", "");
         const all = el("div", "jobtext", [...b.steps.map((s, i) => `${i + 1}. ${s}`), b.text ?? ""].filter(Boolean).join("\n"));
-        was.append(el("summary", "", `Until ${day(b.at)}: ${b.name}`), all, button("Put this back", () => void this.act(() => api(this.key, "POST", "/api/memory/specialties/back", { id: w.id, at: b.at }), "Put back. What it was until now is under Earlier.")));
+        was.append(el("summary", "", b === first ? `Before Jarvis's first suggestion: ${b.name}` : `Until ${day(b.at)}: ${b.name}`), all, button("Put this back", () => void this.act(() => api(this.key, "POST", "/api/memory/specialties/back", { id: w.id, at: b.at }), "Put back. What it was until now is under Earlier.")));
         box.appendChild(was);
       }
     } catch (e) {
@@ -270,7 +302,7 @@ export class Specialties {
   private async change(id: string): Promise<void> {
     try {
       const w = (await api(this.key, "GET", `/api/memory/specialties?id=${encodeURIComponent(id)}`)) as Whole;
-      this.edit({ id, name: w.specialty.name, when: w.specialty.when, steps: w.specialty.steps, why: w.specialty.why, text: w.text ?? "", files: w.files, notes: [] });
+      this.edit({ id, name: w.specialty.name, when: w.specialty.when, steps: w.specialty.steps, why: w.specialty.why, text: w.text ?? "", files: w.files, notes: w.source === "self" ? ["Jarvis learned this by itself. Saving a change makes it yours; saving it unchanged leaves it Jarvis's."] : [] });
     } catch (e) {
       this.say(why(e), true);
     }

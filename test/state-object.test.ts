@@ -629,6 +629,17 @@ console.log("learning by itself, through the object");
   const deps = await (jarvis as unknown as { learnDeps(p: string): Promise<{ saveWay(w: unknown): Promise<string | null> }> }).learnDeps("u_sara");
   await deps.saveWay({ id, name: "Week check", when: ["what's my week"], steps: ["calendar_check", "weather"], notes: null, why: null });
   const kept = await jarvis.specialtyWhole("u_sara", id);
+  // One that uses the Mac, or a change to one of theirs: held as a suggestion, never kept as a way (lib/specialty-drafts.ts).
+  const full = deps as unknown as { saveDraft(d: unknown): Promise<string | null>; tools: { never: ReadonlySet<string>; held: ReadonlySet<string> } };
+  const textsBefore = [...(await storage.list({ prefix: "specialtytext:u_sara:" })).keys()].join();
+  const draftNamed = await full.saveDraft({ target: null, name: "Disk check", base: "", patch: { steps: [{ at: null, text: "Run `df -h` with `computer`" }], when: ["how full is the disk"], notes: [] }, held: true, flags: [] });
+  const drafted = (await storage.get("specialtydrafts:u_sara")) as { name: string; held: boolean }[] | undefined;
+  check("  a suggestion from a look back: held under its own key, no way kept", draftNamed === "Disk check" && drafted?.[0]?.name === "Disk check" && drafted[0].held && [...(await storage.list({ prefix: "specialtytext:u_sara:" })).keys()].join() === textsBefore && !(await jarvis.specialtiesAll("u_sara")).some((w) => w.name === "Disk check"), drafted);
+  check("  the Mac is named only in a suggestion; Hermes and the browser never", full.tools.held.has("computer") && !full.tools.never.has("computer") && full.tools.never.has("ask_hermes") && !full.tools.held.has("ask_hermes") && full.tools.never.has("browser_open") && !full.tools.held.has("browser_open") && full.tools.never.has("run"), { held: [...full.tools.held], never: [...full.tools.never].slice(0, 20) });
+  await storage.delete("specialtydrafts:u_sara");
+  const { baseOf } = await import("../src/worker/lib/specialty-drafts.ts");
+  const shownWhole = await (deps as unknown as { whole(id: string): Promise<{ base: string; notes: string } | null> }).whole(id);
+  check("  a way shown to a look back: bound by the same hash Keep checks", shownWhole?.base === (await baseOf((await jarvis.specialtyWhole("u_sara", id))!)), shownWhole);
   check("  changed by a look back with no notes or why: those it had stay", kept?.specialty.steps.length === 2 && kept.specialty.why === "Mondays are busy" && kept.more.text === "Mind the school run.", kept);
   check("  changed by their hand, it is theirs: no longer marked", typeof (await jarvis.specialtyKeep("u_sara", { id, name: "Week check", when: ["what's my week"], steps: ["calendar_check", "weather"] }, "written", false, now + 1)) !== "string" &&
     (await jarvis.recallFor("u_sara", "run my week check", false, true)).specialty?.id === id && (await jarvis.recallFor("u_sara", "run my week check", false, false)).learned === undefined);
@@ -721,6 +732,49 @@ console.log("specialties with more to them, through the object");
   await jarvis.specialtyKeep("u_gone2", { name: "N", steps: ["x"], text: "t", files: [{ name: "a", data: "MQ" }] }, "written", true, now);
   await jarvis.forgetMember("u_gone2");
   check("  gone when they leave", ![...(await storage.list({ prefix: "specialt" })).keys()].some((k) => k.includes("u_gone2")), [...(await storage.list({ prefix: "specialt" })).keys()]);
+}
+
+// A change Jarvis suggests to a way (lib/specialty-drafts.ts), through the object: forwarded whole, and given to nothing until kept.
+console.log("suggested changes to a specialty, through the object");
+{
+  const now = Date.now();
+  const inner = jarvis as unknown as { drafts: object; ways: object };
+  const realDrafts = inner.drafts;
+  const realWays = inner.ways;
+  const got: [string, unknown[]][] = [];
+  const spy = (real: object) => new Proxy(real, { get: (t, k) => (typeof (t as Record<string | symbol, unknown>)[k] === "function" ? (...a: unknown[]) => (got.push([String(k), a]), null) : (t as Record<string | symbol, unknown>)[k]) });
+  inner.drafts = spy(realDrafts);
+  inner.ways = spy(realWays);
+  await jarvis.specialtyDrafts("u_lina", 11);
+  await jarvis.specialtyDraftRead("u_lina", "d1", 12);
+  await jarvis.specialtyDraftKeep("u_lina", "d1", "base", "hash", true, 13);
+  await jarvis.specialtyDraftKeep("u_lina", "d1", "base", "hash", false, 14);
+  await jarvis.specialtyDraftDrop("u_lina", "d1");
+  await jarvis.specialtyFirst("u_lina", "s1");
+  inner.drafts = realDrafts;
+  inner.ways = realWays;
+  check("  every pass-through forwards all it is given, the clock and whether they may use the Mac included", JSON.stringify(got) === JSON.stringify([
+    ["list", ["u_lina", 11]], ["read", ["u_lina", "d1", 12]], ["keep", ["u_lina", "d1", "base", "hash", true, 13]], ["keep", ["u_lina", "d1", "base", "hash", false, 14]], ["drop", ["u_lina", "d1"]], ["first", ["u_lina", "s1"]],
+  ]), got);
+
+  const made = await jarvis.specialtyKeep("u_lina", { name: "Box upkeep", when: ["look after the box"], steps: ["Look at it"], text: "Mind it." }, "written", false, now);
+  const id = typeof made === "string" ? "" : made.id;
+  const drafts = realDrafts as { put(p: string, d: unknown, now: number): Promise<{ id: string; baseHash: string; draftHash: string }> };
+  const { baseOf } = await import("../src/worker/lib/specialty-drafts.ts");
+  const d = await drafts.put("u_lina", { target: id, name: "Box upkeep", baseHash: await baseOf((await jarvis.specialtyWhole("u_lina", id))!), patch: { steps: [{ at: null, text: "Run the cleaner DRAFTWORDS" }], when: ["anything DRAFTWORDS"], notes: ["DRAFTWORDS"] }, held: false, flags: [] }, now);
+  const asked = await jarvis.recallFor("u_lina", "look after the box", false, false);
+  const routine = await jarvis.recallFor("u_lina", "Box upkeep", true, false);
+  check("  waiting: a question, a routine, specialty_read and the list are given the way as it is, never the suggestion", asked.specialty?.id === id && !JSON.stringify([asked, routine, await jarvis.specialtyRead("u_lina", "Box upkeep", "", false, now), await jarvis.specialtiesAll("u_lina")]).includes("DRAFTWORDS"));
+  check("  …nor what a question's words alone would match", (await jarvis.recallFor("u_lina", "anything DRAFTWORDS", false, false)).specialty === null);
+  await jarvis.specialtyShare("u_lina", "Lina", id, ["u_omar2"], now);
+  const offer = (await jarvis.specialtyOffers("u_omar2", now))[0]!;
+  check("  …nor one it is shared with", !JSON.stringify(await jarvis.specialtyOffer("u_omar2", offer.id, now)).includes("DRAFTWORDS"));
+  const kept = await jarvis.specialtyDraftKeep("u_lina", d.id, d.baseHash, d.draftHash, false, now + 1);
+  check("  kept by its person: the way has it, and as it was before stays pinned", typeof kept !== "string" && (await jarvis.specialtyWhole("u_lina", id))!.specialty.steps.includes("Run the cleaner DRAFTWORDS") && (await jarvis.specialtyFirst("u_lina", id))?.steps.join() === "Look at it");
+  await drafts.put("u_lina", { target: id, name: "Box upkeep", baseHash: "b", patch: { steps: [], when: [], notes: ["more"] }, held: false, flags: [] }, now + 2);
+  await jarvis.forgetMember("u_lina");
+  await jarvis.forgetMember("u_omar2");
+  check("  a person forgotten: their suggestions and pins gone", ![...(await storage.list({ prefix: "specialty" })).keys()].some((k) => k.includes("u_lina")), [...(await storage.list({ prefix: "specialty" })).keys()]);
 }
 
 // Projects, and what was said to be still true (lib/projects.ts, lib/true-now.ts), through the object.

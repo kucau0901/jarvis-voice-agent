@@ -30,6 +30,16 @@ const quoted = (line: string): string => {
   return `“${t.length > 100 ? `${t.slice(0, 100)}…` : t}”`;
 };
 
+/** Which of LOOKS a text's lines match, and the first line each does. */
+function looked(lines: readonly string[]): { what: string; at: number }[] {
+  return LOOKS.map((look) => ({ what: look.what, at: lines.findIndex((l) => look.re.test(l)) })).filter((x) => x.at >= 0);
+}
+
+/** What in a text a person should read closely, as scanSkill says it of a file: for a change suggested to one (lib/specialty-drafts.ts). */
+export function looksIn(text: string): string[] {
+  return looked(text.split("\n").map((l) => l.slice(0, LINE))).map((x) => x.what);
+}
+
 /** The notes on a skill's SKILL.md and files, as they came: what a person should read closely, and where. */
 export function scanSkill(files: readonly { name: string; bytes: Uint8Array }[]): string[] {
   const notes: string[] = [];
@@ -41,10 +51,7 @@ export function scanSkill(files: readonly { name: string; bytes: Uint8Array }[])
       continue;
     }
     const lines = text.split("\n").map((l) => l.slice(0, LINE));
-    for (const look of LOOKS) {
-      const at = lines.findIndex((l) => look.re.test(l));
-      if (at >= 0) notes.push(`Read closely: ${f.name} ${look.what} (line ${at + 1}, ${quoted(lines[at]!)}).`);
-    }
+    for (const { what, at } of looked(lines)) notes.push(`Read closely: ${f.name} ${what} (line ${at + 1}, ${quoted(lines[at]!)}).`);
   }
   const one = opaque.length === 1;
   if (opaque.length) notes.push(`${one ? "One of its files is" : `${opaque.length} of its files are`} not text, so ${one ? "it" : "they"} cannot be shown here, and ${one ? "it" : "they"} could be a program: ${opaque.slice(0, 5).join(", ")}${opaque.length > 5 ? "…" : ""}.`);

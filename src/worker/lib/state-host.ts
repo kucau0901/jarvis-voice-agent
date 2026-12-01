@@ -10,8 +10,9 @@ import {
 import type { StoredImage } from "./images.ts";
 import type { Specialty } from "./specialties.ts";
 import type { Turn as LearnedTurn } from "./learning.ts";
-import type { Draft, Meta, More, MoreInput, Source, Way } from "./specialty-more.ts";
+import type { Before, Draft, Meta, More, MoreInput, Source, Way } from "./specialty-more.ts";
 import type { Offer } from "./specialty-share.ts";
+import type { DraftListed, DraftWay, SpecialtyDraft } from "./specialty-drafts.ts";
 import type { Archived } from "./curator.ts";
 import type { Learned } from "./learn.ts";
 import type { Pair } from "./true-now.ts";
@@ -713,6 +714,11 @@ interface RecallApi {
   specialtyOfferKeep(person: string, offerId: string, mayFiles: boolean, now: number): Promise<{ specialty: Specialty; left: number } | string>;
   specialtyOfferDecline(person: string, offerId: string): Promise<boolean>;
   specialtyPutBack(person: string, id: string, at: number, now: number): Promise<Specialty | string>;
+  specialtyFirst(person: string, id: string): Promise<Before | null>;
+  specialtyDrafts(person: string, now: number): Promise<DraftListed[]>;
+  specialtyDraftRead(person: string, id: string, now: number): Promise<{ draft: SpecialtyDraft; way: DraftWay | null; stale: boolean } | string>;
+  specialtyDraftKeep(person: string, id: string, baseHash: string, draftHash: string, mayComputer: boolean, now: number): Promise<Specialty | string>;
+  specialtyDraftDrop(person: string, id: string): Promise<boolean>;
   specialtiesArchived(person: string): Promise<Archived[]>;
   specialtyUnarchive(person: string, id: string, now: number): Promise<Specialty | string>;
   specialtyRead(person: string, name: string, file: string, alone: boolean, now: number): Promise<string | null>;

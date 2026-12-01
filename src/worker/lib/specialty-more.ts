@@ -29,7 +29,7 @@ import { wellFormed } from "./quote.ts";
 /**
  * An answer's steps, what a job was told, typed, chosen from a file; or
  * learned by Jarvis itself (lib/learning.ts), which only Jarvis changes,
- * until its person changes it by hand and it is theirs.
+ * until its person changes it by hand (a save that changes it) and it is theirs.
  */
 export type Source = "answer" | "learned" | "written" | "imported" | "self";
 
@@ -131,6 +131,8 @@ const asWas = (s: Specialty, m: More, now: number): Before => ({ at: now, name: 
 const textKey = (person: string, id: string) => `specialtytext:${person}:${id}`;
 const fileKey = (person: string, id: string, n: number) => `specialtyfile:${person}:${id}:${n}`;
 const metaKey = (person: string, id: string) => `specialtymeta:${person}:${id}`;
+/** As it was before the first change Jarvis suggested for it was kept (lib/specialty-drafts.ts): never rolled out of what it was before. */
+const firstKey = (person: string, id: string) => `specialtyfirst:${person}:${id}`;
 
 const line = (v: unknown): string => (typeof v === "string" ? seen(v).text.replace(/\s+/g, " ").trim() : "");
 const lines = (v: unknown): string[] => (Array.isArray(v) ? v : []).map(line).filter(Boolean);
@@ -312,13 +314,21 @@ export class SpecialtyMore {
     if (files.reduce((n, f) => n + f.size, 0) > MAX_OF_ONE) return `its files come to more than ${MAX_OF_ONE / 1_000_000} MB`;
     if (fresh.length) {
       const held = new Map<string, number>();
-      for (const [k, m] of await this.storage.list<More>({ prefix: `specialtytext:${person}:` })) for (const f of [...m.files, ...m.before.flatMap((b) => b.files)]) held.set(`${k} ${f.n}`, f.size);
+      for (const [k, m] of await this.storage.list<More>({ prefix: `specialtytext:${person}:` })) for (const f of [...m.files, ...m.before.flatMap((b) => b.files)]) held.set(`${k.slice("specialtytext:".length)} ${f.n}`, f.size);
+      // And those kept for as it was before Jarvis's first suggestion (put() keeps them), once each.
+      for (const [k, b] of await this.storage.list<Before>({ prefix: `specialtyfirst:${person}:` })) for (const f of b.files) held.set(`${k.slice("specialtyfirst:".length)} ${f.n}`, f.size);
       const total = [...held.values(), ...fresh.map((f) => f.file.size)].reduce((n, x) => n + x, 0);
       if (total > MAX_OF_ALL) return `all your specialties' files come to more than ${MAX_OF_ALL / 1_000_000} MB`;
     }
 
+    // Saved as it was, with nothing new brought: nothing is kept again, and one Jarvis learned stays its own (nobody approved it).
+    const same =
+      !!was && !!had && !meta?.from && !fresh.length && name === was.name && JSON.stringify(when) === JSON.stringify(was.when) && JSON.stringify(steps) === JSON.stringify(was.steps) &&
+      why === (was.why ?? "") && text === (had.text ?? "") && files.map((f) => f.n).join() === had.files.map((f) => f.n).join();
+    if (same) return was;
+
     // Where it came from stays, whoever changes it since: an import changed by hand is still someone else's at heart.
-    // But one Jarvis learned by itself, changed by its person's hand, is theirs from then on (lib/learning.ts never touches it).
+    // But one Jarvis learned by itself, changed by its person's hand (a save that changes something), is theirs from then on (lib/learning.ts never touches it).
     const from = had && was ? (had.source === "self" && source !== "self" ? "written" : had.source) : source;
     const s = await this.records.keep(person, { ...(was ? { id: was.id } : { fresh: true }), name, when, steps, ...(why ? { why } : {}), byName: from === "imported" }, now);
     if (typeof s === "string") return s;
@@ -338,23 +348,43 @@ export class SpecialtyMore {
   /** Kept, and the files nothing of it refers to any more let go. */
   private async put(person: string, id: string, more: More): Promise<void> {
     await this.storage.put(textKey(person, id), more);
-    const used = new Set([...more.files, ...more.before.flatMap((b) => b.files)].map((f) => fileKey(person, id, f.n)));
+    const first = await this.first(person, id);
+    const used = new Set([...more.files, ...more.before.flatMap((b) => b.files), ...(first?.files ?? [])].map((f) => fileKey(person, id, f.n)));
     for (const k of (await this.storage.list({ prefix: `specialtyfile:${person}:${id}:` })).keys()) if (!used.has(k)) await this.storage.delete(k);
   }
 
-  /** As it was before a change of it (`at`): what it is now takes that one's place, so this too can be put back. */
+  /**
+   * As it was before a change of it (`at`): what it is now takes that one's place, so this too can be put back.
+   * Or as it was before the first suggestion of Jarvis's was kept (first), which stays to put back again.
+   */
   async putBack(person: string, id: string, at: number, now: number): Promise<Specialty | string> {
     const w = await this.whole(person, id);
-    const b = w?.more.before.find((x) => x.at === at);
+    const first = w ? await this.first(person, id) : null;
+    const b = w?.more.before.find((x) => x.at === at) ?? (first?.at === at ? first : undefined);
     if (!w || !b) return "that is not kept any more";
     const s = await this.records.keep(person, { id, name: b.name, when: b.when, steps: b.steps, ...(b.why ? { why: b.why } : {}), byName: w.more.source === "imported" }, now);
     if (typeof s === "string") return s;
     const asItIs = await this.wasNow(person, w.specialty, w.more, now);
-    await this.put(person, id, { source: w.more.source, ...(b.text ? { text: b.text } : {}), files: b.files, before: [asItIs, ...w.more.before.filter((x) => x !== b)], next: w.more.next });
+    await this.put(person, id, { source: w.more.source, ...(b.text ? { text: b.text } : {}), files: b.files, before: [asItIs, ...w.more.before.filter((x) => x !== b)].slice(0, MAX_BEFORE), next: w.more.next });
     // Where it came from as it was then: Check for update compares with that, and export writes that header.
     if (b.meta?.from) await this.storage.put(metaKey(person, id), b.meta);
     else await this.storage.delete(metaKey(person, id));
     return s;
+  }
+
+  /**
+   * Just after a suggestion of Jarvis's for it was kept (lib/specialty-drafts.ts): what it was until then, the
+   * newest of what it was before, kept as it was before the first one: once, never written over.
+   */
+  async pinFirst(person: string, id: string): Promise<void> {
+    if (await this.first(person, id)) return;
+    const was = (await this.whole(person, id))?.more.before[0];
+    if (was) await this.storage.put(firstKey(person, id), was);
+  }
+
+  /** As it was before the first suggestion of Jarvis's for it was kept; null when none was. */
+  async first(person: string, id: string): Promise<Before | null> {
+    return (await this.storage.get<Before>(firstKey(person, id))) ?? null;
   }
 
   /** What it is now, to keep as what it was: with where it came from, when it came from elsewhere. */
@@ -381,10 +411,11 @@ export class SpecialtyMore {
   async forget(person: string, id: string): Promise<void> {
     await this.storage.delete(textKey(person, id));
     await this.storage.delete(metaKey(person, id));
+    await this.storage.delete(firstKey(person, id));
     for (const k of (await this.storage.list({ prefix: `specialtyfile:${person}:${id}:` })).keys()) await this.storage.delete(k);
   }
 
   async clear(person: string): Promise<void> {
-    for (const prefix of [`specialtytext:${person}:`, `specialtyfile:${person}:`, `specialtymeta:${person}:`]) for (const k of (await this.storage.list({ prefix })).keys()) await this.storage.delete(k);
+    for (const prefix of [`specialtytext:${person}:`, `specialtyfile:${person}:`, `specialtymeta:${person}:`, `specialtyfirst:${person}:`]) for (const k of (await this.storage.list({ prefix })).keys()) await this.storage.delete(k);
   }
 }

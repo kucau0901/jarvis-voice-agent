@@ -86,6 +86,10 @@ of every release, and in the [README](README.md#updating).
   specialty's file when its notes send it there.
 - **Share a specialty with the family.** **Share…** on one of yours offers it to others in
   the family; each reads it under **Shared with you** and keeps it or not.
+- **Jarvis can suggest changes to your own and imported specialties**, and to ways that use
+  your Mac (a lesson for a NAS skill, say). Each waits in Memory → Specialties under
+  **Suggested by Jarvis**, showing exactly what it adds or changes, and is kept only by your
+  tap.
 
 ### Changed
 
@@ -137,6 +141,12 @@ of every release, and in the [README](README.md#updating).
 - **A page watch reads at most 2 MB of a page.** A page that streams on for ever, or says
   it is bigger, is no longer read until Jarvis runs out of memory: the alert says "the
   page is too big to look at" instead.
+- **Saving a specialty Jarvis learned by itself without changing anything no longer
+  approves it.** Only a real change makes it yours.
+- **A learned change that would use your Mac is never kept by itself.** It is shown with
+  what code found in it: commands that delete or reboot, commands never seen run whole,
+  addresses new to the way, and changes to when it is used. Keeping it needs the Mac
+  permission and the exact suggestion you read.
 
 ## [2.13.0] - 2026-11-25
 

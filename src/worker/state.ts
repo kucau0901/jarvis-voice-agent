@@ -32,6 +32,7 @@ import { Images, type StoredImage } from "./lib/images.ts";
 import { MAX_SPECIALTIES, nameOf, Specialties, type Specialty } from "./lib/specialties.ts";
 import { SpecialtyMore, type Meta, type MoreInput, type Source } from "./lib/specialty-more.ts";
 import { SpecialtyShares } from "./lib/specialty-share.ts";
+import { SpecialtyDrafts, baseOf } from "./lib/specialty-drafts.ts";
 import { textIn } from "./lib/skill-md.ts";
 import { Curator } from "./lib/curator.ts";
 import { asQuotedData } from "./lib/quote.ts";
@@ -39,7 +40,7 @@ import { TrueNow } from "./lib/true-now.ts";
 import { Projects } from "./lib/projects.ts";
 import { ASKED_MS, FAILED_MS, learned, scriptsOf, type Learned } from "./lib/learn.ts";
 import { fileSaid, whole as wholeWay } from "./lib/job-specialties.ts";
-import { Learning, learnFor, MEMORY_EVERY, NEVER_NAMED_SCOPES, NEVER_NAMED_TOOLS, SPECIALTY_EVERY, wayText, WORKSHOP_TOOLS, type Cause, type JobRead, type LearnDeps, type Turn as LearnedTurn } from "./lib/learning.ts";
+import { HELD_SCOPES, Learning, learnFor, MEMORY_EVERY, NEVER_NAMED_SCOPES, NEVER_NAMED_TOOLS, SPECIALTY_EVERY, wayText, WORKSHOP_TOOLS, type Cause, type JobRead, type LearnDeps, type Turn as LearnedTurn } from "./lib/learning.ts";
 import { toolAvailability } from "./tools/registry.ts";
 import { heldToRelease, Skills } from "./lib/skills.ts";
 import { Components, didAlert, type Listed } from "./lib/components.ts";
@@ -117,6 +118,8 @@ export class JarvisState extends DurableObject<Env> {
   private specialties: Specialties;
   private ways: SpecialtyMore;
   private shares: SpecialtyShares;
+  /** Changes Jarvis suggests to a way, each kept or not by its person (lib/specialty-drafts.ts). */
+  private drafts: SpecialtyDrafts;
   /** Ways Jarvis learned by itself, put away when unused (lib/curator.ts). */
   private curator: Curator;
   /** What its person said of facts that may no longer be true (lib/true-now.ts). */
@@ -149,6 +152,7 @@ export class JarvisState extends DurableObject<Env> {
     this.specialties = new Specialties(ctx.storage);
     this.ways = new SpecialtyMore(ctx.storage);
     this.shares = new SpecialtyShares(ctx.storage, this.ways);
+    this.drafts = new SpecialtyDrafts(ctx.storage, this.ways);
     this.curator = new Curator(ctx.storage);
     this.trueNow = new TrueNow(ctx.storage);
     this.projects = new Projects(ctx.storage);
@@ -436,6 +440,7 @@ export class JarvisState extends DurableObject<Env> {
     await this.specialties.clear(person);
     await this.ways.clear(person);
     await this.shares.clear(person);
+    await this.drafts.clear(person);
     await this.curator.clear(person);
     await this.trueNow.clear(person);
     await this.projects.clear(person);
@@ -1179,6 +1184,29 @@ export class JarvisState extends DurableObject<Env> {
     return this.ways.putBack(person, id, at, now);
   }
 
+  /** As one was before the first suggestion of Jarvis's for it was kept, to put back. */
+  specialtyFirst(person: string, id: string) {
+    return this.ways.first(person, id);
+  }
+
+  /* ---------- A change Jarvis suggests to a way, kept by its person's tap (lib/specialty-drafts.ts) ---------- */
+
+  specialtyDrafts(person: string, now: number) {
+    return this.drafts.list(person, now);
+  }
+
+  specialtyDraftRead(person: string, id: string, now: number) {
+    return this.drafts.read(person, id, now);
+  }
+
+  specialtyDraftKeep(person: string, id: string, baseHash: string, draftHash: string, mayComputer: boolean, now: number) {
+    return this.drafts.keep(person, id, baseHash, draftHash, mayComputer, now);
+  }
+
+  specialtyDraftDrop(person: string, id: string) {
+    return this.drafts.drop(person, id);
+  }
+
   /** Those put away, unused (lib/curator.ts): Memory → Specialties → Archived. */
   specialtiesArchived(person: string) {
     return this.curator.archived(person);
@@ -1314,6 +1342,7 @@ export class JarvisState extends DurableObject<Env> {
     const timeZone = localeOf(env).timeZone;
     const tools = toolAvailability(env);
     const scoped = new Set<string>(NEVER_NAMED_SCOPES);
+    const held = new Set<string>(HELD_SCOPES);
     return {
       learning: this.learning,
       env: await this.personEnv(env, person),
@@ -1324,7 +1353,7 @@ export class JarvisState extends DurableObject<Env> {
       ways: async () => (await this.ways.all(person)).map((w) => ({ id: w.id, name: w.name, when: w.when, self: w.source === "self" })),
       whole: async (id) => {
         const w = await this.ways.whole(person, id);
-        return w ? wayText(w.specialty, w.more) : null;
+        return w ? { text: wayText(w.specialty, w.more), when: w.specialty.when, steps: w.specialty.steps, notes: w.more.text ?? "", base: await baseOf(w) } : null;
       },
       like: async (words) => (await this.specialties.match(person, words))?.id ?? null,
       saveWay: async (w) => {
@@ -1333,11 +1362,14 @@ export class JarvisState extends DurableObject<Env> {
         const s = await this.ways.save(person, { ...(w.id ? { id: w.id } : {}), name: w.name, when: w.when, steps: w.steps, why: w.why ?? had?.specialty.why ?? "", text: w.notes ?? had?.more.text ?? "" }, "self", false, Date.now());
         return typeof s === "string" ? null : s.name;
       },
+      // Held for its person to keep in Memory → Specialties, given to nothing until then (lib/specialty-drafts.ts).
+      saveDraft: async (d) => (await this.drafts.put(person, { target: d.target, name: d.name, baseHash: d.base, patch: d.patch, held: d.held, flags: d.flags }, Date.now())).name,
       tell: (text) => this.conversationAdd(person, [learnedSaid(text, Date.now())], Date.now()),
       record: (e) => this.recordUsage(e, dayOf(e.at, timeZone)),
       tools: {
         all: new Set([...tools.map((t) => t.name), ...WORKSHOP_TOOLS]),
         never: new Set([...tools.filter((t) => scoped.has(t.scope)).map((t) => t.name), ...NEVER_NAMED_TOOLS, ...WORKSHOP_TOOLS]),
+        held: new Set(tools.filter((t) => held.has(t.scope)).map((t) => t.name)),
       },
       most: MAX_SPECIALTIES,
       curate: async () => this.curator.curate(person, new Set((await this.ways.all(person)).filter((w) => w.source === "self").map((w) => w.id)), Date.now()),

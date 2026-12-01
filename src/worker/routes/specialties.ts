@@ -7,6 +7,7 @@ import { hubStub } from "../lib/hub-client.ts";
 import { MAX_FILE, MAX_OF_ONE, MAX_ZIP, importedDraft, type Draft, type Meta, type Provenance } from "../lib/specialty-more.ts";
 import { NOT_AN_ADDRESS, digestOf, fromSigned, newerOf, openHub, searchHub, signFrom } from "../lib/skill-hub.ts";
 import { GONE } from "../lib/specialty-share.ts";
+import { DRAFT_CHANGED, DRAFT_GONE, DRAFT_STALE, NEEDS_COMPUTER } from "../lib/specialty-drafts.ts";
 import { b64u, fromB64u } from "../lib/webauthn.ts";
 import { wellFormed } from "../lib/quote.ts";
 import { WorkshopError, fileHeaders, workshopAsk, workshopConfig, workshopGiven } from "../lib/workshop.ts";
@@ -15,9 +16,11 @@ import { WorkshopError, fileHeaders, workshopAsk, workshopConfig, workshopGiven 
  * Each person's own specialties, as Memory → Specialties keeps them
  * (lib/specialty-more.ts). A device only reads here (routes/memory.ts).
  *
- *   GET    /api/memory/specialties              {specialties, archived, offered}: yours, those Jarvis put away unused (lib/curator.ts),
- *                                                and those others in the family shared with you (lib/specialty-share.ts)
- *   GET    /api/memory/specialties?id=          {specialty, source, text?, files, before}: one, whole
+ *   GET    /api/memory/specialties              {specialties, archived, offered, suggested}: yours, those Jarvis put away unused (lib/curator.ts),
+ *                                                those others in the family shared with you (lib/specialty-share.ts), and changes
+ *                                                Jarvis suggests to them (lib/specialty-drafts.ts; none to a device)
+ *   GET    /api/memory/specialties?id=          {specialty, source, text?, files, before, first?}: one, whole; first, as it was before
+ *                                                the first suggestion of Jarvis's for it was kept
  *   POST   /api/memory/specialties              {id?, name, when, steps, why?, text?, files?, source?, front?, from?, sig?}: written, or changed;
  *                                                one brought from elsewhere with its header and where it came from, as the Worker signed it
  *   DELETE /api/memory/specialties?id=          one forgotten
@@ -34,6 +37,9 @@ import { WorkshopError, fileHeaders, workshopAsk, workshopConfig, workshopGiven 
  *   GET    /api/memory/specialties/export?id=   one as a zip other agents take
  *   GET    /api/memory/specialties/file?id=&n=  a file of one, to save
  *   GET    /api/memory/specialties/draft?job=   {draft, title}: how a finished job of yours was done, to read over; keeps nothing
+ *   GET    /api/memory/specialties/suggested?id=  {draft, way, stale}: a change Jarvis suggests, with the way as it is now. Not a device
+ *   POST   /api/memory/specialties/suggested    {id, baseHash, draftHash, keep}: kept as it was shown, onto the way as it was, or not
+ *                                                wanted. Not a device; one held for the Mac only by whoever may use it
  */
 
 /** A save with its files, as base64url. */
@@ -59,9 +65,12 @@ export async function handleSpecialties(req: Request, env: Env, url: URL, grants
   const admin = !device && grants.includes(WILDCARD);
 
   if (p === "" && req.method === "GET") {
-    if (!id) return json({ specialties: await state.specialtiesAll(person), archived: await state.specialtiesArchived(person), offered: await state.specialtyOffers(person, now) });
+    if (!id) {
+      return json({ specialties: await state.specialtiesAll(person), archived: await state.specialtiesArchived(person), offered: await state.specialtyOffers(person, now), suggested: device ? [] : await state.specialtyDrafts(person, now) });
+    }
     const w = await state.specialtyWhole(person, id);
-    return w ? json({ specialty: w.specialty, source: w.more.source, ...(w.more.text ? { text: w.more.text } : {}), files: w.more.files, before: w.more.before }) : err(404, "no such specialty");
+    const first = w ? await state.specialtyFirst(person, id) : null;
+    return w ? json({ specialty: w.specialty, source: w.more.source, ...(w.more.text ? { text: w.more.text } : {}), files: w.more.files, before: w.more.before, ...(first ? { first } : {}) }) : err(404, "no such specialty");
   }
   if (p === "" && req.method === "DELETE") return (await state.specialtyForget(person, id)) ? json({ ok: true }) : err(404, "no such specialty");
   if (p === "" && req.method === "POST") {
@@ -154,6 +163,22 @@ export async function handleSpecialties(req: Request, env: Env, url: URL, grants
     if (b?.keep !== true) return (await state.specialtyOfferDecline(person, which)) ? json({ ok: true }) : err(410, "that is no longer offered to you");
     const r = await state.specialtyOfferKeep(person, which, allows(grants, "workshop"), now);
     return typeof r === "string" ? err(r === GONE ? 410 : 409, r) : json({ ok: true, specialty: r.specialty, left: r.left });
+  }
+
+  // A change Jarvis suggests: read on a screen, and kept only as it was read, never from what the request says it is.
+  if (p === "/suggested") {
+    if (device) return err(403, "a suggestion is kept by its person, on a screen");
+    if (req.method === "GET") {
+      const r = await state.specialtyDraftRead(person, id, now);
+      return typeof r === "string" ? err(410, r) : json(r);
+    }
+    if (req.method !== "POST") return err(405, "GET or POST");
+    const b = await readObject(req, 4_000);
+    const which = typeof b?.id === "string" ? b.id : "";
+    if (b?.keep !== true) return (await state.specialtyDraftDrop(person, which)) ? json({ ok: true }) : err(410, DRAFT_GONE);
+    const r = await state.specialtyDraftKeep(person, which, String(b.baseHash), String(b.draftHash), allows(grants, "computer"), now);
+    if (typeof r !== "string") return json({ ok: true, specialty: r });
+    return err(r === DRAFT_GONE ? 410 : r === DRAFT_CHANGED || r === DRAFT_STALE ? 409 : r === NEEDS_COMPUTER ? 403 : 400, r);
   }
 
   if (p === "/export" && req.method === "GET") {
