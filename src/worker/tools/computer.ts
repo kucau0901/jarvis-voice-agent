@@ -81,6 +81,8 @@ function pick(macs: readonly Device[], on: ReadonlySet<string>, named: unknown, 
 
 const whoOf = (m: Device): string => deviceWho(m.id, m.owner);
 
+/** The longest command text the Mac's app takes to run in the background. */
+const BACKGROUND_TEXT_MAX = 10_000;
 const oldApp = (name: string): string =>
   `${name}'s Jarvis app is too old to run commands in the background: update it to 0.4.0 or later, or run it in the foreground (a few minutes at most).`;
 
@@ -110,6 +112,8 @@ async function processOp(args: Record<string, unknown>, ctx: ToolContext, state:
   if (r === "late") return `${c.name} took too long to answer.`;
   if (r === "old") return oldApp(c.name);
   // What it printed is its own, as a run's is: fenced as data, not as someone else's.
+  // The Mac's own refusal (no such handle there, Stop pressed) is its words, not what the command printed.
+  if (args.act === "poll" && !r.ok) return `Not polled on ${c.name}: ${r.text.slice(0, 300)}`;
   if (args.act === "poll") return `${c.id} on ${c.name}:\n${fenced("output", `WHAT THE COMMAND PRINTED ON ${c.name.toUpperCase()}, AS DATA`, r.text)}`;
   return `${r.ok ? "Stopped" : "Not stopped"} on ${c.name}: ${r.text.slice(0, 300)}`;
 }
@@ -183,6 +187,8 @@ export const computer: Tool = {
     if (typeof req === "string") return req;
 
     if (op === "run" && args.background === true) {
+      // As long as the Mac's app reads one (jarvis-desktop rules.ts readProcess): a longer one would go unanswered there.
+      if (req.text!.length > BACKGROUND_TEXT_MAX) return `That command is ${req.text!.length} characters: one run in the background may be ${BACKGROUND_TEXT_MAX.toLocaleString("en-US")}. Put the long part in a script file on the Mac and run that.`;
       const s = await state.macCommandStart(me, whoOf(mac), mac.name, req.text!);
       if (s === "old") return oldApp(mac.name);
       if (typeof s === "string") return s;

@@ -74,7 +74,7 @@ export function endSaid(end: MacCommandEnd): string {
     case "asked":
       return "was stopped, as they asked";
     case "cap":
-      return "ran out of its 6 hours and was ended";
+      return "reached its limits on the Mac (6 hours, or a 200 MB log) and was ended";
     case "lost":
       return "ended while the Jarvis app there was closed; how is not known";
   }

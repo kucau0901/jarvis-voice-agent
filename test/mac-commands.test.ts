@@ -85,7 +85,7 @@ console.log("\nits alert, written by code");
   const long = endAlert({ ...base, text: "y".repeat(300), end: { at: T, how: "exit", code: 1, ms: 1000 } }, T)!;
   check("the command cut to 120", long.text === `“${"y".repeat(119)}…” failed with exit code 1, after 1 second.`, long.text);
   const said = (how: (typeof END_HOWS)[number], code: number | null) => endAlert({ ...base, end: { at: T, how, code, ms: 45_000 } }, T)?.text ?? null;
-  check("stopped on the Mac, out of time, ended while the app was closed: each in words", said("stopped", null) === "“brew upgrade” was stopped on the Mac, after 45 seconds." && /ran out of its 6 hours and was ended/.test(said("cap", null)!) && /ended while the Jarvis app there was closed; how is not known/.test(said("lost", null)!));
+  check("stopped on the Mac, out of time, ended while the app was closed: each in words", said("stopped", null) === "“brew upgrade” was stopped on the Mac, after 45 seconds." && /reached its limits on the Mac \(6 hours, or a 200 MB log\) and was ended/.test(said("cap", null)!) && /ended while the Jarvis app there was closed; how is not known/.test(said("lost", null)!));
   check("stopped as they asked: none, they were told in their own turn", said("asked", null) === null);
   check("how long, in words", spanOf(0) === "0 seconds" && spanOf(60_000) === "1 minute" && spanOf(3_600_000) === "1 hour" && spanOf(6 * 3_600_000 + 60_000) === "6 hours 1 minute");
 }

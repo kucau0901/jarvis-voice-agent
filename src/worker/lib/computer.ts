@@ -75,6 +75,8 @@ export interface ComputerAnswer {
 
 /** "offline": it did not say it got the request; "late": it did, but did not answer in time, or it was sent a background command to start and said nothing (it may still start it); "old": its app cannot do this yet, so it was not sent. */
 export type ComputerResult = ComputerAnswer | "offline" | "late" | "old";
+/** A Mac's app says what it can do as it connects (computer.hello): a socket younger than this that has not said it yet may still. */
+export const HELLO_MS = 5_000;
 
 /** How long a Mac has to say it got a request before it counts as asleep or gone. */
 export const GOT_MS = 5_000;
@@ -113,7 +115,8 @@ export class Computers {
   ask(sockets: LiveSocket[], person: string, who: string, req: ComputerRequest | ProcessRequest, id: string = crypto.randomUUID()): Promise<ComputerResult> {
     const newest = newestOf(sockets, person, who);
     if (!newest) return Promise.resolve("offline");
-    if (req.op === "process" && !newest.client()?.can?.includes("process")) return Promise.resolve("old");
+    // Not said it can: too old; or just connected, its hello still on its way, so not there yet rather than old.
+    if (req.op === "process" && !newest.client()?.can?.includes("process")) return Promise.resolve(Date.now() - (newest.client()?.since ?? 0) < HELLO_MS ? "offline" : "old");
     return new Promise((resolve) => {
       const end = (r: ComputerResult) => {
         clearTimeout(timer);
