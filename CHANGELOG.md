@@ -56,6 +56,13 @@ of every release, and in the [README](README.md#updating).
 
 - **A Build job told not to publish without your OK now still files its Publish card.**
   It used to take that as a reason to file nothing, and gave you only the zip.
+- **The browser now reads what a person can reach: the window open over a page, and the
+  card in view of a reel.** Opening a post's comments on a social site puts them in a window
+  over the feed; Jarvis used to number the feed's hundreds of buttons first, so the comments
+  and their Reply buttons were parts away, with other posts' comment boxes among them. On a
+  reel, reading further ran the reel viewer down to another reel ("Facebook took me to a
+  different reel"), and the next reel's buttons were listed with this one's. A comment or
+  message box now also shows what it holds.
 
 ### Security
 

@@ -12,6 +12,7 @@ import { runGrants } from "../src/worker/lib/proposals.ts";
 import { noteworthy } from "../src/worker/lib/habits.ts";
 import { settingDef } from "../src/worker/lib/settings.ts";
 import { DRAWS_ON_SCREEN } from "../src/worker/tools/place.ts";
+import { Script } from "node:vm";
 
 let pass = 0;
 let fail = 0;
@@ -181,12 +182,24 @@ console.log("\na long page, and a page of frames");
   await browserRead(c.deps);
   const scripts = () => c.sent.filter((s) => s.method === "Runtime.evaluate").map((s) => String(s.params.expression));
   const reading = scripts().find((x) => x.includes("data-jarvis") && x.includes("innerText"))!;
-  check("the start: from the first word and the first thing", reading.includes("const first = 0, from = 0;") && !scripts().some((x) => x.includes("scrollHeight")), reading.slice(0, 80));
+  // Going down is setting a scroller's scrollTop: the reading itself only measures (a feed of cards, below).
+  const down = (x: string) => x.includes("el.scrollTop = el.scrollHeight");
+  check("the start: from the first word and the first thing", reading.includes("const first = 0, from = 0;") && !scripts().some(down), reading.slice(0, 80));
   check("frames of the same site are read with the page, and found in by number", reading.includes("contentDocument") && reading.includes('querySelectorAll("iframe, frame")'));
+  // A social site opens a post's comments in a window over its feed: the feed's hundreds of things were numbered first.
+  check("with a window open over the page (aria-modal, a <dialog> opened as one), only what is in it: its things and its words", reading.includes(`'[aria-modal="true"], dialog'`) && reading.includes('m.matches(":modal")') && reading.includes("const root = over || d;") && reading.includes("const body = over || d.body;") && reading.includes("dialog = dialog || !!over;"));
+  check("…and frames behind it are not gone into", reading.includes('(held(doc) || doc).querySelectorAll("iframe, frame")'));
+  // A reel opened to answer its comments listed the next reel's Comment button too, and a press on it moved there.
+  check("in a feed that moves a card at a time (mandatory snapping, up and down), only the card in view", reading.includes("/^(y|block|both) mandatory/") && reading.includes("if (!visible(e) || apart(e, fs)) continue;") && reading.includes("scrollSnapAlign"));
+  check("what a page's own editor holds (a comment box, a message box) is read as a box's value is", reading.includes("e.isContentEditable ? e.innerText : e.value") && reading.includes('!e.hasAttribute("data-jarvis-secret")'));
   const p3 = chrome({ page: { ...PAGE, part: 3, cut: true, more: 4 } });
   const out = await browserRead(p3.deps, 3);
   const s3 = p3.sent.filter((s) => s.method === "Runtime.evaluate").map((s) => String(s.params.expression));
-  check("a later part: down to the page's end first, so what loads when reached has loaded", s3.findIndex((x) => x.includes("scrollHeight")) >= 0 && s3.findIndex((x) => x.includes("scrollHeight")) < s3.findIndex((x) => x.includes("const first =")));
+  check("a later part: down to the page's end first, so what loads when reached has loaded", s3.findIndex(down) >= 0 && s3.findIndex(down) < s3.findIndex((x) => x.includes("const first =")));
+  const toEnd = s3.find(down)!;
+  check("…inside the window open over the page, when one is", toEnd.includes("const over = held(d);") && toEnd.includes("[over || d.scrollingElement, ...(over || d).querySelectorAll(\"*\")]"), toEnd.slice(-400));
+  // Down a reel viewer's feed is the tenth reel after it: the routine said Facebook had taken it to another reel.
+  check("…and never down a feed of cards, whose end is another card", toEnd.includes("const fs = feeds(over || d);") && toEnd.includes("!fs.includes(el)"));
   check("then from where that part starts", s3.some((x) => x.includes("const first = 240, from = 12000;")));
   check("the reading says which part it is, and which to ask for next", out.includes("(part 3 of the page)") && out.includes("more words further down: read part 4") && out.includes("and 4 more further down: read part 4"), out);
   const silly = chrome();
@@ -415,6 +428,25 @@ console.log("\nwhat the model is told of a page");
   check("more than was read: said, with how to read on", long.includes("more words further down: read part 2") && long.includes("and 7 more further down: read part 2") && !long.includes("(part 1"));
   check("a ticked box, and a thing with no name", long.includes('[1] checkbox "Gift", ticked') && long.includes("[2] button\n"), long);
   check("a page with no words: said", describe({ ...PAGE, text: "", items: [] }).includes("(the page shows no words)"));
+  const over = describe({ ...PAGE, dialog: true });
+  check("a window open over the page: said, in our words, outside the fence", over.indexOf("A window is open over this page") > over.search(/--- end web page:/) && over.includes("close button"), over.slice(-300));
+  check("none: nothing said of one", !plain.includes("A window is open"));
+  check("a page's own editor, with what it holds", describe({ ...PAGE, items: [{ n: 4, kind: "box", name: "Write a comment", holds: "Terima kasih!" }] }).includes('[4] box "Write a comment", holding "Terima kasih!"'));
+}
+
+console.log("\nthe scripts that run in the page");
+{
+  // Each is put together from parts (FRAMES, FOCUSED and its own): a name declared twice is an error only the page would see.
+  const c = chrome({ spots: [{ x: 1, y: 1, shown: true, popup: true, tag: "input", type: "text", editable: true }] });
+  await browserRead(c.deps, 2);
+  await browserPress(c.deps, 1);
+  await browserFill(c.deps, 2, "hello", true);
+  await browserFill(chrome({ spot: { x: 1, y: 1, shown: true, popup: false, tag: "select", type: "", editable: false } }).deps, 3, "two", false);
+  const signed = chrome();
+  await browserSignIn(signed.deps, async () => ({ user: "pat", password: "pw" }));
+  const all = [...c.sent, ...signed.sent].filter((s) => s.method === "Runtime.evaluate").map((s) => String(s.params.expression));
+  const broken = all.filter((x) => { try { new Script(x); return false; } catch { return true; } });
+  check("every one compiles", all.length > 8 && broken.length === 0, broken.map((x) => x.slice(0, 120)));
 }
 
 console.log("\nwho is offered it");

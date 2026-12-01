@@ -62,11 +62,27 @@ export function webAddress(raw: string): URL | string {
  * so). `docs` is every one this page may read, which is its own and any frame
  * from the same site; another site's frame (a payment box, a human check) is
  * closed to it, and stays so. `find` is a numbered thing, wherever it is.
+ *
+ * Only what a person can reach is read. `held` is the window open over a
+ * document that holds it (aria-modal, or a <dialog> opened as one), the top
+ * one: nothing behind it can be pressed, so nothing behind it is read, as a
+ * screen reader takes it. A social site opens a post's comments so, over a
+ * feed of hundreds of things that used to be numbered first. `feeds` are the
+ * lists that move a card at a time, up and down (reels, stories: mandatory
+ * scroll snapping): their end is another card, not more of this one.
  */
 const FRAMES = `
+  const visible = (e) => {
+    const r = e.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2) return false;
+    const s = e.ownerDocument.defaultView.getComputedStyle(e);
+    return s.visibility !== "hidden" && s.display !== "none";
+  };
+  const held = (d) => [...d.querySelectorAll('[aria-modal="true"], dialog')].filter((m) => (m.tagName !== "DIALOG" || m.matches(":modal")) && visible(m)).pop() || null;
+  const feeds = (root) => [...root.querySelectorAll("*")].filter((el) => el.scrollHeight > el.clientHeight + 1 && /^(y|block|both) mandatory/.test(el.ownerDocument.defaultView.getComputedStyle(el).scrollSnapType));
   const docs = (doc, out) => {
     out.push(doc);
-    for (const f of doc.querySelectorAll("iframe, frame")) {
+    for (const f of (held(doc) || doc).querySelectorAll("iframe, frame")) {
       let d = null;
       try { d = f.contentDocument; } catch (e) {}
       if (d && d.body) docs(d, out);
@@ -85,27 +101,33 @@ const FRAMES = `
  * Run in the page: its words, and each thing that can be pressed or filled,
  * numbered. The number is left on the element (data-jarvis), so a later press
  * finds the same one. A password box's contents are never read. A long page
- * is read a part at a time: `part` 1 is its start.
+ * is read a part at a time: `part` 1 is its start. With a window open over
+ * the page, only that window; in a feed of cards, only the card in view.
  */
 const read = (part: number): string => `(() => {${FRAMES}
   const clean = (s) => String(s || "").replace(/\\s+/g, " ").trim();
   const all = docs(document, []);
   for (const d of all) for (const e of d.querySelectorAll("[data-jarvis]")) e.removeAttribute("data-jarvis");
-  const seen = (e) => {
-    const r = e.getBoundingClientRect();
-    if (r.width < 2 || r.height < 2) return false;
-    const s = e.ownerDocument.defaultView.getComputedStyle(e);
-    return s.visibility !== "hidden" && s.display !== "none";
-  };
+  // On another card of a feed than the one in view: pressing it would move the feed there. Its card is
+  // what the feed stops at (scroll-snap-align), or else its own part of the feed; a thing lower in a card's
+  // own list (its comments) is on that card still.
+  const apart = (e, fs) => fs.some((f) => {
+    if (f === e || !f.contains(e)) return false;
+    let card = e;
+    while (card.parentElement !== f && card.ownerDocument.defaultView.getComputedStyle(card).scrollSnapAlign === "none") card = card.parentElement;
+    const a = card.getBoundingClientRect(), b = f.getBoundingClientRect();
+    return Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) < 2;
+  });
+  const isBox = (e) => /^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName) || e.isContentEditable;
   const nameOf = (e) => {
     const label = e.labels && e.labels[0] ? e.labels[0].innerText : "";
     const img = e.querySelector ? e.querySelector("img[alt]") : null;
     // What it is called, not what it holds: a box's contents and a choice's options are said apart.
-    const own = /^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName) ? (/^(submit|button|reset)$/.test(e.type) ? e.value : "") : e.innerText;
-    const named = clean(e.getAttribute("aria-label") || label || own || e.getAttribute("placeholder") || e.getAttribute("title") ||
+    const own = isBox(e) ? (/^(submit|button|reset)$/.test(e.type) ? e.value : "") : e.innerText;
+    const named = clean(e.getAttribute("aria-label") || label || own || e.getAttribute("placeholder") || e.getAttribute("aria-placeholder") || e.getAttribute("title") ||
       (img ? img.getAttribute("alt") : "") || e.getAttribute("name"));
     // A link or button with no words of its own (a table's row pressed through an empty link): the words of its row.
-    const row = named || /^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName) ? null : e.closest("tr, li, [role=row]");
+    const row = named || isBox(e) ? null : e.closest("tr, li, [role=row]");
     return (named || clean(row ? row.innerText : "")).slice(0, 80);
   };
   const kindOf = (e) => {
@@ -118,27 +140,34 @@ const read = (part: number): string => `(() => {${FRAMES}
   };
   const first = ${(part - 1) * ITEMS_MAX}, from = ${(part - 1) * TEXT_MAX};
   const items = [];
-  let n = 0, text = "", password = false, check = false;
+  let n = 0, text = "", password = false, check = false, dialog = false;
   for (const d of all) {
-    for (const e of d.querySelectorAll("a[href], button, input:not([type=hidden]), textarea, select, summary, [role=button], [role=link], [role=tab], [role=menuitem], [role=checkbox], [role=radio], [role=option], [contenteditable=true]")) {
-      if (!seen(e)) continue;
+    const over = held(d);
+    dialog = dialog || !!over;
+    const root = over || d;
+    const fs = feeds(root);
+    for (const e of root.querySelectorAll("a[href], button, input:not([type=hidden]), textarea, select, summary, [role=button], [role=link], [role=tab], [role=menuitem], [role=checkbox], [role=radio], [role=option], [contenteditable=true]")) {
+      if (!visible(e) || apart(e, fs)) continue;
       n++;
       e.setAttribute("data-jarvis", String(n));
       if (n <= first || items.length >= ${ITEMS_MAX}) continue;
       const kind = kindOf(e);
       const item = { n, kind, name: nameOf(e) };
-      if (kind === "box" && e.value && !e.hasAttribute("data-jarvis-secret")) item.holds = clean(e.value).slice(0, 80);
+      // What a box holds: its value, or the words in it for a box that is a page's own editor (a comment box, a message box).
+      const holds = kind === "box" && !e.hasAttribute("data-jarvis-secret") ? (e.isContentEditable ? e.innerText : e.value) : "";
+      if (holds && clean(holds)) item.holds = clean(holds).slice(0, 80);
       if ((kind === "checkbox" || kind === "radio") && e.checked) item.on = true;
       if (kind === "choice") item.holds = clean(e.selectedOptions && e.selectedOptions[0] ? e.selectedOptions[0].text : "");
       items.push(item);
     }
-    const words = (d.body && d.body.tagName !== "FRAMESET" ? d.body.innerText : "").replace(/[ \\t]+/g, " ").replace(/\\n\\s*\\n+/g, "\\n").trim();
+    const body = over || d.body;
+    const words = (body && body.tagName !== "FRAMESET" ? body.innerText : "").replace(/[ \\t]+/g, " ").replace(/\\n\\s*\\n+/g, "\\n").trim();
     if (words) text += (text ? "\\n" : "") + words;
     password = password || !!d.querySelector("input[type=password]");
     check = check || !!d.querySelector('iframe[src*="recaptcha"], iframe[src*="hcaptcha"], iframe[src*="challenges.cloudflare.com"], iframe[src*="arkoselabs"], .g-recaptcha, .h-captcha, .cf-turnstile, #challenge-form');
   }
   return JSON.stringify({ title: clean(document.title).slice(0, 200), url: location.href, text: text.slice(from, from + ${TEXT_MAX}), cut: text.length > from + ${TEXT_MAX},
-    items, more: Math.max(0, n - first - items.length), part: ${part}, password, check });
+    items, more: Math.max(0, n - first - items.length), part: ${part}, password, check, dialog });
 })()`;
 
 /** Run in the page: where number `n` is on the browser's screen, brought into view, and what it is. A link that would open another tab opens here. */
@@ -249,10 +278,19 @@ const FOCUSED = `
   };
 `;
 
-/** Run in the page: down to its end and back to where it was not, so what a page only loads when reached is there to read. */
+/**
+ * Run in the page: down to its end and back to where it was not, so what a
+ * page only loads when reached is there to read. Inside the window open over
+ * it, when there is one; and never a feed of cards, whose end is another card
+ * (a reel opened to read its comments was left for another reel).
+ */
 const TO_END = `(() => {${FRAMES}
-  for (const d of docs(document, [])) for (const el of [d.scrollingElement, ...d.querySelectorAll("*")]) {
-    if (el && el.scrollHeight > el.clientHeight + 200 && el.clientHeight > 200) el.scrollTop = el.scrollHeight;
+  for (const d of docs(document, [])) {
+    const over = held(d);
+    const fs = feeds(over || d);
+    for (const el of [over || d.scrollingElement, ...(over || d).querySelectorAll("*")]) {
+      if (el && !fs.includes(el) && el.scrollHeight > el.clientHeight + 200 && el.clientHeight > 200) el.scrollTop = el.scrollHeight;
+    }
   }
   return true;
 })()`;
@@ -281,6 +319,8 @@ interface Reading {
   part: number;
   password: boolean;
   check: boolean;
+  /** A window is open over the page, and this is only what is in it. */
+  dialog?: boolean;
 }
 
 interface Spot {
@@ -559,6 +599,8 @@ export function describe(r: Reading): string {
   if (r.replaced)
     notes.push("The tab that was open had hung and answered nothing, so it was closed and this new one opened in its place. Whatever was on the old one is gone: open its address again if it is still wanted, and tell the user the browser had to start a fresh tab.");
   if (r.behind) notes.push(`This is the browser's newest tab; ${r.behind} more ${r.behind === 1 ? "is" : "are"} open behind it. browser_close_tab closes this one and goes back to the one behind.`);
+  if (r.dialog)
+    notes.push("A window is open over this page, and only what is in it was read: nothing behind it can be pressed until it is closed (with its own close button).");
   if (r.check)
     notes.push("This page is asking whoever is there to prove they are human. Do not try to answer it, and press nothing on it: call browser_show, which puts the page in front of the user to do it themselves, and tell them it wants a human check. When they say it is done, read the page again.");
   if (r.password)

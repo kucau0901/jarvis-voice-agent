@@ -2489,6 +2489,17 @@ Chrome (`lib/browser.ts`, `tools/browser.ts`), run beside it
   A long page is read a part at a time, after going down to its end so that
   what loads only when reached has loaded. Pointing without pressing opens a
   menu that opens under the mouse.
+- **Only what a person can reach.** A window open over the page that holds
+  it (`aria-modal`, or a `<dialog>` opened as one) is all that is read, its
+  words and what can be pressed, and the reading says one is open: nothing
+  behind it can be pressed, as a screen reader takes it. A social site opens
+  a post's comments so, over a feed whose hundreds of buttons used to be
+  numbered first, with other posts' comment boxes among them. A feed that
+  moves a card at a time, up and down (reels, stories: mandatory scroll
+  snapping), is read for the card in view only, and never run down to its
+  end, which is another card: a reel opened to read its comments was left
+  for another reel that way. A page's own editor (a comment or message box,
+  `contenteditable`) is read with what it holds, as a box is.
 - **The newest tab is the one in front.** Chrome lists its tabs newest
   first, so a window a page opens is where the next call works, with nothing
   for Jarvis to remember; the reading says when tabs are open behind it, and
