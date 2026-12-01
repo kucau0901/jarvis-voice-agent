@@ -128,6 +128,10 @@ export function applyPatch(w: { specialty: Specialty; more: More } | null, name:
   };
 }
 
+/** The commands it carries, part by part, so a fence in one part never spans into another: not a tool's own name (`computer`). */
+export const commandsOf = (patch: DraftPatch, toolNames: ReadonlySet<string>) =>
+  [...patch.steps.map((s) => s.text), ...patch.when, patch.notes.join("\n")].flatMap(commandLines).filter((c) => !toolNames.has(c));
+
 /** Its words, one line each: its steps, its lines of when, its notes. */
 export const addedText = (patch: DraftPatch) => [...patch.steps.map((s) => s.text), ...patch.when, ...patch.notes].join("\n");
 
@@ -174,7 +178,7 @@ export function flagsOf(patch: DraftPatch, targetText: string, own: string, ran:
   const flags: DraftFlag[] = [];
   for (const s of strangers(added, `${own}\n${targetText}`)) flags.push({ kind: "identifier", text: `An address or number new to this way: ${shown(s)}` });
   for (const line of added.split("\n")) for (const r of RISKY) if (r.re.test(line)) flags.push({ kind: "destructive", text: `It ${r.what}: ${shown(line.trim())}` });
-  for (const c of commandLines(added)) if (!toolNames.has(c) && !ran.has(c)) flags.push({ kind: "unseen", text: `Never seen run whole: may be cut short or changed: ${shown(c)}` });
+  for (const c of commandsOf(patch, toolNames)) if (!ran.has(c)) flags.push({ kind: "unseen", text: `Never seen run whole: may be cut short or changed: ${shown(c)}` });
   for (const w of patch.when) flags.push({ kind: "when", text: `Used for more questions: ${shown(w)}` });
   const had = new Set(looksIn(targetText));
   for (const what of looksIn(added)) if (!had.has(what)) flags.push({ kind: "scan", text: `Read closely: it ${what}` });

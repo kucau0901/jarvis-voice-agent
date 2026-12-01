@@ -728,18 +728,50 @@ itself, or one of theirs in their own words, and the one replaced goes to
 Recently forgotten, where Put back undoes it; one of theirs that already says
 the same stays theirs. A way it learned may name only the tools used in what
 it read (an MCP server's or a component's, `label__tool`, included), and
-never one that reaches a shell, a Mac, the family's signed-in browser or the
-workshop, or makes something that runs by itself; its phrases for when to use
-it must be in words of what was read. It changes only the ways it learned,
-and only one it was shown whole: one its person changes by hand (a save
-that changes something; an unchanged save leaves it Jarvis's) is theirs
-from then on, even mid-look. Where a learned way is followed it is said to be that, "not
-approved by the user"; its turn is read as if from outside, so the code gates
-for remember, the Mac and Hermes apply; and it is never given to a routine, a
-Home tile (pressed, or read with nobody pressing) or a bot, which run with
-nobody there, nor learned from an MCP client's questions. The person is told in a quiet
-row in Chat ("Learned: …", never pushed, and never read back to the model as
-Jarvis's words), and every specialty keeps its last five versions.
+never one that reaches a shell through Hermes, the family's signed-in
+browser or the workshop, or makes something that runs by itself; its phrases
+for when to use it must be in words of what was read. It changes by itself
+only the ways it learned, and only one it was shown whole: one its person
+changes by hand (a save that changes something; an unchanged save leaves it
+Jarvis's) is theirs from then on, even mid-look. Where a learned way is
+followed it is said to be that, "not approved by the user"; its turn is read
+as if from outside, so the code gates for remember, the Mac and Hermes apply;
+and it is never given to a routine, a Home tile (pressed, or read with nobody
+pressing) or a bot, which run with nobody there, nor learned from an MCP
+client's questions. The person is told in a quiet row in Chat ("Learned: …",
+never pushed, and never read back to the model as Jarvis's words), and every
+specialty keeps its last five versions.
+
+One that names their Mac (`computer`), or a change to a way that is not its
+own (written, brought in, kept from a job), is never kept by itself: it is a
+suggestion (`lib/specialty-drafts.ts`), as Hermes appends a lesson to a skill
+but with its person's tap in between. A suggestion is a patch, not a whole
+way: steps added or put right in their place, and lines of when and of notes
+added. It never takes anything out and never touches the way's name or why,
+so keeping one cannot cut a long skill short; a long one's notes are read
+only to their first 8,000 characters, since a suggestion only adds lines to
+them. What it would add is held as the rest is (an instruction's shape or a
+secret drops it, and so does an address or a number in its name, its why or
+a line of when); what the person never gave in its steps and notes is shown
+to them instead. Code shows with it what to watch for: addresses and numbers
+new to the way, commands that delete, stop, reboot, update or run code they
+do not show, commands never seen run whole and worked in what it read (only
+one sent whole, as the router keeps a call, can be: a longer one is always
+flagged), lines of when that would have it used for more, and what a skill's
+scan notes that the way did not have. It waits in Memory → Specialties,
+under "Suggested by Jarvis", for up to fourteen days, one for each way and
+ten for each person, and Chat says only that it is there, by the way's name.
+It is kept only by its person's tap on a screen (never a device, live voice
+or the glasses), holding `computer` when it names the Mac or carries a
+command. Keep is bound to the way as it was when it was suggested and to the
+suggestion as it was shown: Jarvis changing either since refuses it, and the
+Worker applies the patch it holds, never one the request carries. Kept, the
+way keeps where it came from and its header, a new one is theirs as written,
+one Jarvis learned is theirs, and the way as it was before Jarvis's first
+suggestion was kept stays, never rolled out of the last five, to put back.
+Until it is kept a suggestion is given to nothing: no question, routine,
+job, `specialty_read`, list of names or share. A way it learned and nobody
+kept is still read as from outside.
 
 Most of it is the person's own, so most is what they would have kept
 themselves; what a page said is held by the code above, not by trust. Each
@@ -2987,6 +3019,10 @@ So the boundary is who may ask and when, and it is drawn in code:
   named, and one is picked by its name's words, or is the only one online.
   "All my Macs" is one call per Mac in the same hop, run at once. A Mac asleep,
   off or with control off is offline; Jarvis says so and never wakes it.
+- **A learned way never runs a command by itself.** A way Jarvis learned that
+  names the Mac, or a change it learned to one of its person's ways, waits as
+  a suggestion for their tap ("Learned by itself", above); once kept, it runs
+  only under the gates above.
 
 Why the app's own process and not the page: the page in its window is the web
 app, signed in as its person. Had the page been able to run commands, anything
@@ -3000,7 +3036,9 @@ command in the same turn (a page fetched with `curl`); a past answer that
 carried someone else's words, followed by their own "yes, do it", runs what it
 said; the context a question carries (past attempts, a job's question, a family
 message, what is playing) is not counted as read, or Hermes would never run and
-a command asked twice would be refused the second time. Opening an app that runs
+a command asked twice would be refused the second time. A suggestion Jarvis
+learned is kept by a tap, so a shared screen left signed in as its person can
+keep one, as it can save a way by hand. Opening an app that runs
 what it is given (an editor's own terminal) is not refused. A process that
 detaches itself survives Stop. Nor does ending a command, at Stop or when it
 runs out of time, end what it started on another machine: over `ssh` with no

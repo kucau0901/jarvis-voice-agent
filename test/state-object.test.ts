@@ -629,6 +629,17 @@ console.log("learning by itself, through the object");
   const deps = await (jarvis as unknown as { learnDeps(p: string): Promise<{ saveWay(w: unknown): Promise<string | null> }> }).learnDeps("u_sara");
   await deps.saveWay({ id, name: "Week check", when: ["what's my week"], steps: ["calendar_check", "weather"], notes: null, why: null });
   const kept = await jarvis.specialtyWhole("u_sara", id);
+  // One that uses the Mac, or a change to one of theirs: held as a suggestion, never kept as a way (lib/specialty-drafts.ts).
+  const full = deps as unknown as { saveDraft(d: unknown): Promise<string | null>; tools: { never: ReadonlySet<string>; held: ReadonlySet<string> } };
+  const textsBefore = [...(await storage.list({ prefix: "specialtytext:u_sara:" })).keys()].join();
+  const draftNamed = await full.saveDraft({ target: null, name: "Disk check", base: "", patch: { steps: [{ at: null, text: "Run `df -h` with `computer`" }], when: ["how full is the disk"], notes: [] }, held: true, flags: [] });
+  const drafted = (await storage.get("specialtydrafts:u_sara")) as { name: string; held: boolean }[] | undefined;
+  check("  a suggestion from a look back: held under its own key, no way kept", draftNamed === "Disk check" && drafted?.[0]?.name === "Disk check" && drafted[0].held && [...(await storage.list({ prefix: "specialtytext:u_sara:" })).keys()].join() === textsBefore && !(await jarvis.specialtiesAll("u_sara")).some((w) => w.name === "Disk check"), drafted);
+  check("  the Mac is named only in a suggestion; Hermes and the browser never", full.tools.held.has("computer") && !full.tools.never.has("computer") && full.tools.never.has("ask_hermes") && !full.tools.held.has("ask_hermes") && full.tools.never.has("browser_open") && !full.tools.held.has("browser_open") && full.tools.never.has("run"), { held: [...full.tools.held], never: [...full.tools.never].slice(0, 20) });
+  await storage.delete("specialtydrafts:u_sara");
+  const { baseOf } = await import("../src/worker/lib/specialty-drafts.ts");
+  const shownWhole = await (deps as unknown as { whole(id: string): Promise<{ base: string; notes: string } | null> }).whole(id);
+  check("  a way shown to a look back: bound by the same hash Keep checks", shownWhole?.base === (await baseOf((await jarvis.specialtyWhole("u_sara", id))!)), shownWhole);
   check("  changed by a look back with no notes or why: those it had stay", kept?.specialty.steps.length === 2 && kept.specialty.why === "Mondays are busy" && kept.more.text === "Mind the school run.", kept);
   check("  changed by their hand, it is theirs: no longer marked", typeof (await jarvis.specialtyKeep("u_sara", { id, name: "Week check", when: ["what's my week"], steps: ["calendar_check", "weather"] }, "written", false, now + 1)) !== "string" &&
     (await jarvis.recallFor("u_sara", "run my week check", false, true)).specialty?.id === id && (await jarvis.recallFor("u_sara", "run my week check", false, false)).learned === undefined);

@@ -36,7 +36,9 @@ enough) or run it yourself with **Docker**.
 - **It learns by itself** — now and then Jarvis looks back over what was said and
   done, and keeps what will help: facts about you, and *specialties*, how you like
   something done, so it is done that way next time; or say "learn this". Nothing
-  waits for your OK: each shows as learned by Jarvis, and can be put back. Write
+  waits for your OK: each shows as learned by Jarvis, and can be put back. A change
+  to one of your own specialties, or one that uses your Mac, is only suggested: you
+  read what it changes, with what to watch for, and keep it or not. Write
   one in a form too, share one with the family, or bring in a skill made for another
   agent (`SKILL.md`): from a file, or found among those Hermes uses, skills.sh and ClawHub.
 - **It speaks first** — alerts reach an open Jarvis screen and are said aloud
