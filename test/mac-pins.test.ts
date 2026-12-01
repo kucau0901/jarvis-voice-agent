@@ -205,6 +205,9 @@ console.log("\nrun by a routine, by code");
     const r = await runPin(routine(disk.id), next(), deps);
     check(`${what}: a failure, said`, !r.ok && /^Failed on Office Mac/.test(r.text ?? ""), r);
   }
+  answer = { ok: false, text: "Exit code null.\npartial", image: null };
+  const killed = await runPin(routine(disk.id), next(), deps);
+  check("no exit code (killed, or could not start): said so, not that the Mac did not run it", !killed.ok && /^Failed on Office Mac: it ended without an exit code/.test(killed.text ?? "") && !/did not run it/.test(killed.detail), killed);
   answer = "late";
   check("late: may still be running elsewhere, check before running again", /check before running it again/.test((await runPin(routine(disk.id), next(), deps)).text ?? ""));
   const gone = { ...deps, macs: async () => [] };
@@ -221,6 +224,11 @@ console.log("\ncommand lines in a skill, to pin by hand (src/app/pinLines.ts)");
   check("31 lines: 30", commandLines("```sh\n" + Array.from({ length: 31 }, (_, i) => `echo ${i}`).join("\n") + "\n```").length === 30);
   check("a line too long to pin: left out", commandLines("```sh\n" + "x".repeat(1001) + "\n```").length === 0);
   check("a python block: nothing", commandLines("```python\nimport os\nos.system('ls')\n```").length === 0);
+  const blocks = "```bash\ncat > ~/bin/tidy.sh <<EOF\nrm -rf ~/Backups/old\nEOF\nif [ -d /x ]; then\n  sudo docker compose down\nfi\nfor f in a b; do\n  rm \"$f\"\ndone\nuptime\n```";
+  check("a heredoc and the lines of if and for blocks: left out, what follows them offered", JSON.stringify(commandLines(blocks)) === JSON.stringify(["uptime"]), commandLines(blocks));
+  check("a block ended on its own line, and a here-string: offered", JSON.stringify(commandLines("```sh\nfor f in a b; do echo $f; done\nif true; then ls; fi\ngrep x <<< \"$y\"\n```")) === JSON.stringify(["for f in a b; do echo $f; done", "if true; then ls; fi", 'grep x <<< "$y"']), commandLines("```sh\nfor f in a b; do echo $f; done\nif true; then ls; fi\ngrep x <<< \"$y\"\n```"));
+  check("an unended heredoc in one block: the next block is still read", JSON.stringify(commandLines("```sh\ncat <<EOF\nx\n```\n\n```sh\nuptime\n```")) === JSON.stringify(["uptime"]));
+  check("a heredoc on a $ line: left out, and the $ lines after it offered", JSON.stringify(commandLines("$ cat > f <<'END'\n> text\n$ df -h")) === JSON.stringify(["df -h"]));
   check("the same line twice: once", commandLines("$ ls\n$ ls").length === 1);
   check("a line with something hidden: offered as it is, refused when pinned", commandLines("$ ls \u202E x")[0] === "ls \u202E x" && pinProblem(commandLines("$ ls \u202E x")[0]!) !== null);
 }

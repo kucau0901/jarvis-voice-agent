@@ -426,7 +426,9 @@ export class JarvisState extends DurableObject<Env> {
   /** A command put to its person as a card to pin (tools/computer.ts op pin): filed here, as a habit's is, since it is no job's; that card only. */
   async macPinPropose(input: ProposalInput, now: number) {
     if (input.action.tool !== MAC_PIN_KEEP || input.from.kind !== "suggestion") return "Not filed: only a command to pin is filed here.";
-    return this.proposals.add(input, now);
+    // Asked for, not suggested: the card still waiting is that one again, but one answered or lapsed never stops a new ask (proposals dedupe by from.id for a month).
+    const waiting = (await this.proposals.list(input.person, now)).find((p) => p.state === "pending" && p.action.tool === MAC_PIN_KEEP && p.from.id.startsWith(`${input.from.id}:`));
+    return waiting ?? this.proposals.add({ ...input, from: { ...input.from, id: `${input.from.id}:${now}` } }, now);
   }
 
   /** A Mac's report that one ended (routes/computer.ts): taken once, from that Mac, and its person told by an alert code wrote. */

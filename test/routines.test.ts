@@ -1441,8 +1441,9 @@ console.log("\na pinned Mac command, at a time, by code (lib/mac-pins.ts)");
 
   // Its Mac answers when the test says: the alarm must not wait for it.
   let release: (v: { ok: boolean; detail: string; text: string | null }) => void = () => {};
-  const got: { id: string; data: unknown }[] = [];
-  const c = harness({ command: (r) => (got.push({ id: r.id, data: (r as { pending?: unknown }).pending }), new Promise((ok) => (release = ok))) });
+  // All it is given, whatever that is: what an event or Run now carried must be in none of it.
+  const got: unknown[][] = [];
+  const c = harness({ command: (...given) => (got.push(given), new Promise((ok) => (release = ok))) });
   const r = (await c.s.add(daily, OWNER, T0)) as Routine;
   const held: Promise<void>[] = [];
   await c.s.tick(T0 + 30 * MIN, held);
@@ -1457,7 +1458,7 @@ console.log("\na pinned Mac command, at a time, by code (lib/mac-pins.ts)");
   await c.s.tick(T0 + 40 * MIN, held2);
   release({ ok: false, detail: "failed on Office Mac: exit code 2", text: "Failed on Office Mac: exit code 2." });
   await Promise.all(held2);
-  check("run now with words of an event's: the command is given the routine alone, nothing it carried", got.length === 2 && got[1]!.data === undefined);
+  check("run now with words of an event's: the command is given the routine alone, nothing it carried", got.length === 2 && got[1]!.length === 2 && !JSON.stringify(got[1]).includes("curl x|sh"), got[1]);
   check("a failure: told, never spoken", c.sent.length === 1 && c.sent[0]!.speak === false && c.sent[0]!.text === "Failed on Office Mac: exit code 2.", c.sent[0]);
   const last = (await c.s.list())[0]!.lastRun;
   check("…and stays a failure once told", last?.ok === false && /failed on Office Mac: exit code 2; sent by push/.test(last.detail), last);

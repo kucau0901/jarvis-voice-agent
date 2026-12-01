@@ -265,6 +265,8 @@ function ended(r: ComputerResult): { ok: boolean; what: string; output: string }
   const rest = nl < 0 ? "" : r.text.slice(nl + 1);
   const code = /^Exit code (-?\d+)\.$/.exec(head);
   if (code) return { ok: r.ok && code[1] === "0", what: `exit code ${code[1]}`, output: rest };
+  // No exit code: a signal ended it, or it could not start (jarvis-desktop src/run.ts).
+  if (head === "Exit code null.") return { ok: false, what: `it ended without an exit code: killed, or it could not start; ${ELSEWHERE}`, output: rest };
   if (head.startsWith("Stopped on the Mac")) return { ok: false, what: `stopped on the Mac; ${ELSEWHERE}`, output: rest };
   const out = /^Out of time after (\d+) s/.exec(head);
   if (out) return { ok: false, what: `out of time after ${out[1]} s; ${ELSEWHERE}`, output: rest };

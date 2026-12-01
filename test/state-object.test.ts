@@ -257,6 +257,11 @@ console.log("\npinned Mac commands (lib/mac-pins.ts): each pass-through forwards
   const card = { who: "u_pinkept", person: "u_pinkept", from: { kind: "suggestion" as const, id: "pin:abc", title: "You asked to pin a command" }, action: { tool: "mac_pin_keep", args: { mac: "u_pinkept~d_mac", name: "Other Mac", text: "uptime", title: "uptime" } }, weighed: { risk: "irreversible" as const, says: "Pin a command for routines on “Other Mac”", verb: "Pin" }, body: "uptime", grants: ["ask" as const] };
   const filed = await jarvis.macPinPropose(card, 5151);
   check("a pin's card: filed for that person, as given, at that time (no job asked after)", typeof filed !== "string" && filed.state === "pending" && filed.createdAt === 5151 && filed.body === "uptime" && (await jarvis.proposalsOf("u_pinkept", 5152)).length === 1, filed);
+  const second = await jarvis.macPinPropose(card, 5200);
+  check("the same asked again while it waits: that card, not a second", typeof second !== "string" && typeof filed !== "string" && second.id === filed.id && (await jarvis.proposalsOf("u_pinkept", 5201)).filter((p) => p.state === "pending").length === 1);
+  const lapsed = 5151 + 25 * 3_600_000;
+  const again = await jarvis.macPinPropose(card, lapsed);
+  check("asked again once that card lapsed: a new card, not 'already filed'", typeof again !== "string" && again.state === "pending" && again.createdAt === lapsed && (await jarvis.proposalsOf("u_pinkept", lapsed + 1)).filter((p) => p.state === "pending").length === 1, again);
   check("…and nothing else through it", typeof (await jarvis.macPinPropose({ ...card, action: { tool: "house_do", args: {} } }, 5151)) === "string" && typeof (await jarvis.macPinPropose({ ...card, from: { kind: "job", id: "j1", title: "x" } }, 5151)) === "string");
 }
 
