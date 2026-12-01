@@ -192,7 +192,7 @@ console.log("\nthe tool");
 
   reply = { ok: true, text: "Filesystem  Size  Used\n/dev/disk3  460G  200G", image: null };
   const ran = await run({ op: "run", text: "df -h" }, "how much disk is free on my Mac?");
-  check("a command runs, for two minutes at most", asked.at(-1)!.req.op === "run" && asked.at(-1)!.req.text === "df -h" && asked.at(-1)!.req.ms === 120_000);
+  check("a command runs, for five minutes at most: the most the desktop app takes", asked.at(-1)!.req.op === "run" && asked.at(-1)!.req.text === "df -h" && asked.at(-1)!.req.ms === 300_000);
   check("its output is data, but not someone else's: another command may follow it", ran.text.includes("460G") && !hasQuoted(ran.text), ran.text);
 
   online = ["d_office", "d_home"];

@@ -32,7 +32,7 @@ import type { ComputerAct, ComputerOp, ComputerRequest } from "../lib/computer.t
 
 /** How long a look or an act may take on the Mac, and a command. */
 const LOOK_MS = 15_000;
-const RUN_MS = 120_000;
+const RUN_MS = 300_000; // the most the desktop app takes (jarvis-desktop rules.ts readRequest): more, and every Mac looks offline
 const SCREEN = "WHAT IS ON THEIR MAC'S SCREEN, WHICH CAN SHOW WHAT OTHERS WROTE";
 
 const OPS: readonly ComputerOp[] = ["look", "do", "run"];

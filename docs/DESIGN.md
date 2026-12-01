@@ -3007,7 +3007,7 @@ terminal it goes on there. The Mac says so in its answer, and so does Jarvis
 when a command took too long, so that it is checked before it is run again.
 And a Mac's permission prompts (Files and
 Folders, Automation) wait for a person: a command that meets one waits until it
-runs out of time.
+runs out of time: five minutes, the most the desktop app takes.
 
 ### Claude Code on the Mac
 
