@@ -523,7 +523,7 @@ export class Memory {
       ? gone.map(({ f, b }) => `<div class="gone">${esc(f.text)}${this.hasFamily && b === "family" ? ` <span class="dim">the family's</span>` : ""}</div>`).join("")
       : `<p class="note">Nothing forgotten lately.</p>`;
 
-    groups.push(["Add and check", ["add", "find", "reads", "true", "specialties", "past", "trash"]]);
+    groups.push(["Add and check", ["add", "find", "reads", "true", "specialties", "past", "chat", "trash"]]);
     // Their counts arrive after the menu is drawn: put in its buttons as they do.
     // Not while one is being written: what was typed stays.
     if (!this.ways.writing) void this.ways.load();
