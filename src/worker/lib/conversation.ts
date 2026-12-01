@@ -156,13 +156,14 @@ export function botNoteSaid(alertId: string, skill: { id: string; name: string }
 }
 
 /**
- * What Jarvis learned by itself (lib/learning.ts), as a quiet row in their
- * Chat: under "Learned", as a note's alert is (so a screen that does not know
+ * What Jarvis learned by itself (lib/learning.ts), or that someone shared a
+ * specialty with them (lib/specialty-share.ts), as a quiet row in their
+ * Chat: under "Learned" or `title`, as a note's alert is (so a screen that does not know
  * it still shows it), never pushed, never read back to the model.
  */
-export function learnedSaid(text: string, at: number): Said {
+export function learnedSaid(text: string, at: number, title = "Learned"): Said {
   const id = `l_${at.toString(36)}${crypto.getRandomValues(new Uint32Array(1))[0]!.toString(36)}`;
-  return { id, at, role: "assistant", text: text.slice(0, MAX_TEXT), alert: { source: "note", title: "Learned" }, learned: true };
+  return { id, at, role: "assistant", text: text.slice(0, MAX_TEXT), alert: { source: "note", title }, learned: true };
 }
 
 /** What one message takes of the person's MAX_CHARS: its words, and its links. */

@@ -633,19 +633,19 @@ console.log("learning by itself, through the object");
   check("  changed by their hand, it is theirs: no longer marked", typeof (await jarvis.specialtyKeep("u_sara", { id, name: "Week check", when: ["what's my week"], steps: ["calendar_check", "weather"] }, "written", false, now + 1)) !== "string" &&
     (await jarvis.recallFor("u_sara", "run my week check", false, true)).specialty?.id === id && (await jarvis.recallFor("u_sara", "run my week check", false, false)).learned === undefined);
   // Read whole in chat, and listed by name for their other questions (lib/specialties.ts specialtyIndex): never to one alone.
-  check("  read whole in chat by its name, and marked used", /Week check/.test((await jarvis.specialtyRead("u_sara", "week CHECK", false, now + 2)) ?? "") &&
+  check("  read whole in chat by its name, and marked used", /Week check/.test((await jarvis.specialtyRead("u_sara", "week CHECK", "", false, now + 2)) ?? "") &&
     ((await storage.get("specialty-used:u_sara")) as Record<string, number>)[id] === now + 2);
   await storage.delete("specialty-used:u_sara");
   await jarvis.recallFor("u_sara", "run my week check", false, false);
   check("  given to a question, tools or none: used", typeof ((await storage.get("specialty-used:u_sara")) as Record<string, number> | undefined)?.[id] === "number");
-  check("  one of theirs read whole: as it is, not quoted", !/CONTENT WRITTEN BY/.test((await jarvis.specialtyRead("u_sara", "Week check", false, now)) ?? ""));
+  check("  one of theirs read whole: as it is, not quoted", !/CONTENT WRITTEN BY/.test((await jarvis.specialtyRead("u_sara", "Week check", "", false, now)) ?? ""));
   await jarvis.specialtyKeep("u_sara", { name: "Garden plan", when: ["water the garden"], steps: ["weather"] }, "self", false, now);
   const listed = await jarvis.recallFor("u_sara", "water the garden today", false, false);
   check("  the rest listed by name for a question of theirs, the learned marked; the one it asks for not twice", listed.specialty?.name === "Garden plan" && JSON.stringify(listed.index) === JSON.stringify([{ name: "Week check", when: ["what's my week"], learned: false }]), listed);
   // Asked by one alone for one of theirs (Week check), so the list is reached: none, though Garden plan is there to list.
   check("  never listed, nor read, for one alone", (await jarvis.recallFor("u_sara", "run my week check", false, true)).specialty?.id === id && (await jarvis.recallFor("u_sara", "run my week check", false, true)).index === undefined &&
-    (await jarvis.specialtyRead("u_sara", "Garden plan", true, now)) === null);
-  check("  one Jarvis learned, read whole in someone's own question: quoted, so the turn reads as from outside", /CONTENT WRITTEN BY JARVIS ITSELF/.test((await jarvis.specialtyRead("u_sara", "Garden plan", false, now)) ?? ""));
+    (await jarvis.specialtyRead("u_sara", "Garden plan", "", true, now)) === null);
+  check("  one Jarvis learned, read whole in someone's own question: quoted, so the turn reads as from outside", /CONTENT WRITTEN BY JARVIS ITSELF/.test((await jarvis.specialtyRead("u_sara", "Garden plan", "", false, now)) ?? ""));
   // Put away unused (lib/curator.ts), through the object: listed, put back, forgotten.
   const curator: { curator: { curate(p: string, l: Set<string>, now: number): Promise<string[]> } } = jarvis as never;
   const garden = (await jarvis.specialtiesAll("u_sara")).find((w) => w.name === "Garden plan")!;
@@ -654,6 +654,26 @@ console.log("learning by itself, through the object");
   check("  put back", typeof (await jarvis.specialtyUnarchive("u_sara", garden.id, now + 32 * 86_400_000)) !== "string" && (await jarvis.specialtiesAll("u_sara")).some((w) => w.id === garden.id) && (await jarvis.specialtiesArchived("u_sara")).length === 0);
   await curator.curator.curate("u_sara", new Set([garden.id]), now + 70 * 86_400_000);
   check("  forgotten while put away: its notes with it", (await jarvis.specialtyForget("u_sara", "Garden plan")) && (await jarvis.specialtiesArchived("u_sara")).length === 0 && (await storage.get(`specialtytext:u_sara:${garden.id}`)) === undefined);
+  // A file of one read in chat by its name (specialty_read's file), and one shared in the family (lib/specialty-share.ts), through the object.
+  const shop = await jarvis.specialtyKeep("u_sara", { name: "Weekly shop", when: ["the weekly shop"], steps: ["List what is low"], files: [{ name: "list.md", data: b64u(new TextEncoder().encode("milk, rice")) }, { name: "logo.png", data: b64u(new Uint8Array([0x89, 0x50, 0, 0xff])) }] }, "imported", true, now, { front: "name: weekly-shop\nlicense: MIT", from: { kind: "file", identifier: "shop.md", trust: "community", sha256: "a".repeat(64), at: now } });
+  check("  a file of one read by its name, between its marks", /--- file list\.md[\s\S]*milk, rice/.test((await jarvis.specialtyRead("u_sara", "Weekly shop", "LIST.md", false, now)) ?? ""));
+  check("  …one it has not, or not text: said", /has no file called “nope\.md”/.test((await jarvis.specialtyRead("u_sara", "Weekly shop", "nope.md", false, now)) ?? "") && /logo\.png is not text/.test((await jarvis.specialtyRead("u_sara", "Weekly shop", "logo.png", false, now)) ?? ""));
+  check("  kept with its header (lib/specialty-more.ts Meta)", typeof shop !== "string" && ((await storage.get(`specialtymeta:u_sara:${shop.id}`)) as { front?: string } | undefined)?.front === "name: weekly-shop\nlicense: MIT");
+  if (typeof shop !== "string") {
+    check("  shared: offered to each, and each told in a quiet row in Chat", typeof (await jarvis.specialtyShare("u_sara", "Sara", shop.id, ["u_omar"], now)) !== "string" && (await jarvis.specialtyOffers("u_omar", now)).length === 1 &&
+      (await jarvis.conversationOf("u_omar", now)).some((s) => s.learned === true && s.alert?.title === "Shared with you" && /Sara shared a specialty with you: “Weekly shop”/.test(s.text)));
+    const offer = (await jarvis.specialtyOffers("u_omar", now))[0]!;
+    const seen = await jarvis.specialtyOffer("u_omar", offer.id, now);
+    check("  read whole by them", typeof seen !== "string" && seen.draft.files.length === 2 && seen.draft.front === "name: weekly-shop\nlicense: MIT");
+    const kept = await jarvis.specialtyOfferKeep("u_omar", offer.id, true, now + 1);
+    check("  kept, as theirs, from her", typeof kept !== "string" && kept.left === 0 && (await jarvis.specialtiesAll("u_omar"))[0]?.from?.kind === "shared" && (await jarvis.specialtyOffers("u_omar", now)).length === 0);
+    await jarvis.specialtyShare("u_sara", "Sara", shop.id, ["u_omar"], now + 2);
+    check("  not wanted: gone", (await jarvis.specialtyOfferDecline("u_omar", (await jarvis.specialtyOffers("u_omar", now + 2))[0]!.id)) && (await jarvis.specialtyOffers("u_omar", now + 2)).length === 0);
+    await jarvis.specialtyShare("u_sara", "Sara", shop.id, ["u_omar"], now + 3);
+    await jarvis.forgetMember("u_omar");
+    check("  a person forgotten: what was offered to them, and their specialties, gone", (await storage.get("specialtyoffers:u_omar")) === undefined && (await jarvis.specialtiesAll("u_omar")).length === 0);
+  }
+  await jarvis.specialtyForget("u_sara", "Weekly shop");
   await jarvis.specialtyForget("u_sara", "Week check");
   await jarvis.conversationClear("u_sara", true);
   check("  forgetting their chat forgets what it was to read", (await storage.get("learn:u_sara")) === undefined && (await storage.get("learn-trail:u_sara")) === undefined);

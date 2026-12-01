@@ -182,9 +182,18 @@ are in **Memory → Specialties**, and they come four ways:
   whoever may use the workshop, small files.
 - **Import a file…** (an admin) takes a skill made for another agent, a `SKILL.md` or
   a zip with one. You read all of it before it is saved, and it gets no tools of
-  its own. **Export** saves any of yours the same way.
+  its own. **Export** saves any of yours the same way, header and all.
+- **Find a skill…** (an admin) looks among the skills other agents share: Hermes's
+  makers' own, the repositories Hermes trusts (OpenAI, Anthropic, Hugging Face,
+  NVIDIA), skills.sh and ClawHub. Or paste a GitHub folder, a `SKILL.md`'s address or a
+  site that shares its skills. Each says how far it is trusted; **Read it** puts it in
+  the form, with what to read closely, and nothing is kept until you save it. One kept
+  this way has **Check for update**, which shows the newer one whole first.
+- **Share…** offers one of yours to others in the family. Each reads it under
+  **Shared with you** and keeps it or not; what they keep is theirs.
 
-Asked for by name, or much as you usually would, its steps are followed. A job on
+Asked for by name, or much as you usually would, its steps are followed, and a file
+of it is read when its notes send Jarvis there. A job on
 your own things reads those that fit; name one ("do it with my Weekly report")
 and it is given that one whole. A job on the web has only the one you name. Each change
 keeps what it was, the last five times, under **Earlier**.

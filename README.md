@@ -37,7 +37,8 @@ enough) or run it yourself with **Docker**.
   done, and keeps what will help: facts about you, and *specialties*, how you like
   something done, so it is done that way next time; or say "learn this". Nothing
   waits for your OK: each shows as learned by Jarvis, and can be put back. Write
-  one in a form too, or bring in a skill made for another agent (`SKILL.md`).
+  one in a form too, share one with the family, or bring in a skill made for another
+  agent (`SKILL.md`): from a file, or found among those Hermes uses, skills.sh and ClawHub.
 - **It speaks first** — alerts reach an open Jarvis screen and are said aloud
   there without opening a paid voice session, or arrive as a notification on
   your phone. Telegram, ntfy, a signed webhook and Home Assistant are optional

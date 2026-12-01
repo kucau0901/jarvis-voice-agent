@@ -10,7 +10,8 @@ import {
 import type { StoredImage } from "./images.ts";
 import type { Specialty } from "./specialties.ts";
 import type { Turn as LearnedTurn } from "./learning.ts";
-import type { More, MoreInput, Source, Way } from "./specialty-more.ts";
+import type { Draft, Meta, More, MoreInput, Source, Way } from "./specialty-more.ts";
+import type { Offer } from "./specialty-share.ts";
 import type { Archived } from "./curator.ts";
 import type { Learned } from "./learn.ts";
 import type { Pair } from "./true-now.ts";
@@ -705,11 +706,16 @@ interface RecallApi {
   specialtyForget(person: string, which: string): Promise<boolean>;
   specialtiesAll(person: string): Promise<Way[]>;
   specialtyWhole(person: string, id: string): Promise<{ specialty: Specialty; more: More } | null>;
-  specialtyKeep(person: string, input: MoreInput, source: Source, mayFiles: boolean, now: number): Promise<Specialty | string>;
+  specialtyKeep(person: string, input: MoreInput, source: Source, mayFiles: boolean, now: number, meta?: Meta): Promise<Specialty | string>;
+  specialtyShare(person: string, name: string, id: string, to: readonly string[], now: number): Promise<Specialty | string>;
+  specialtyOffers(person: string, now: number): Promise<Offer[]>;
+  specialtyOffer(person: string, offerId: string, now: number): Promise<{ offer: Offer; draft: Draft } | string>;
+  specialtyOfferKeep(person: string, offerId: string, mayFiles: boolean, now: number): Promise<{ specialty: Specialty; left: number } | string>;
+  specialtyOfferDecline(person: string, offerId: string): Promise<boolean>;
   specialtyPutBack(person: string, id: string, at: number, now: number): Promise<Specialty | string>;
   specialtiesArchived(person: string): Promise<Archived[]>;
   specialtyUnarchive(person: string, id: string, now: number): Promise<Specialty | string>;
-  specialtyRead(person: string, name: string, alone: boolean, now: number): Promise<string | null>;
+  specialtyRead(person: string, name: string, file: string, alone: boolean, now: number): Promise<string | null>;
   specialtyFile(person: string, id: string, n: number): Promise<{ name: string; bytes: Uint8Array } | null>;
   specialtyExport(person: string, id: string): Promise<{ name: string; bytes: Uint8Array } | null>;
   specialtyNamed(person: string, texts: readonly string[]): Promise<Specialty | null>;
