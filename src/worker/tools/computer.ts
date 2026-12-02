@@ -3,7 +3,7 @@ import { nearest } from "./args.ts";
 import { stateStub } from "../lib/state-client.ts";
 import type { StateApi } from "../lib/state-host.ts";
 import { OWNER, callerWho, deviceWho } from "../lib/context.ts";
-import { computersOf, sha256Hex, type Device } from "../lib/devices.ts";
+import { computersOf, sha256Hex, update, type Device } from "../lib/devices.ts";
 import { wordsOf } from "../lib/jobs.ts";
 import { asQuotedData, fenced, ownPart } from "../lib/quote.ts";
 import { RUN_MS, type ComputerAct, type ComputerOp, type ComputerRequest } from "../lib/computer.ts";
@@ -106,6 +106,24 @@ function stateOf(c: MacCommand, now: number): string {
   return c.confirmed ? `${head}: running for ${spanOf(now - c.at)}` : `${head}: not heard from since it was sent, ${spanOf(now - c.at)} ago`;
 }
 
+/** The Mac their words name, or their only one, online or not; or why not. */
+function namedOrOnly(macs: readonly Device[], named: unknown): Device | string {
+  const want = words(named);
+  const fits = want.length ? macsNamed(macs, want) : macs;
+  if (fits.length !== 1) return `${fits.length ? "More than one Mac fits" : "None of their Macs is called that"}; ask which: ${macs.map((m) => m.name).join("; ")}.`;
+  return fits[0]!;
+}
+
+/** One of their Macs given the name they chose for it, as Devices' Edit gives it. */
+async function renameOp(args: Record<string, unknown>, ctx: ToolContext, macs: readonly Device[]): Promise<string> {
+  const to = str(args.text);
+  if (!to) return "Say the new name, in text.";
+  const mac = namedOrOnly(macs, args.mac);
+  if (typeof mac === "string") return mac;
+  const done = await update(ctx.env, mac.id, { name: to });
+  return done ? `Renamed ${mac.name} to ${done.name}.` : `${mac.name} could not be renamed.`;
+}
+
 /** A command put to them as a card to pin for their routines: on a Mac of theirs named, or their only one, online or not. */
 async function pinOp(args: Record<string, unknown>, ctx: ToolContext, state: StateApi, me: string, macs: readonly Device[], now: number): Promise<ToolOutput> {
   // Never trimmed: trimming takes a leading byte-order mark away, and what is put to them must be what was asked.
@@ -113,10 +131,8 @@ async function pinOp(args: Record<string, unknown>, ctx: ToolContext, state: Sta
   // Refused before any card: what is put to them is what would be kept, whole, with nothing hidden in it.
   const why = pinProblem(text);
   if (why) return `Not pinned: ${why}.`;
-  const want = words(args.mac);
-  const fits = want.length ? macsNamed(macs, want) : macs;
-  if (fits.length !== 1) return `${fits.length ? "More than one Mac fits" : "None of their Macs is called that"}; ask which: ${macs.map((m) => m.name).join("; ")}.`;
-  const mac = fits[0]!;
+  const mac = namedOrOnly(macs, args.mac);
+  if (typeof mac === "string") return mac;
   const cardArgs = { mac: mac.id, name: mac.name, text, title: text.slice(0, 60) };
   const weighed = macPinKeep.propose?.(cardArgs, ctx.env);
   if (!weighed) return "Not pinned: that cannot be put to them.";
@@ -194,11 +210,11 @@ export const computer: Tool = {
   parameters: {
     type: "object",
     properties: {
-      op: { type: "string", enum: ["list", "look", "do", "run", "process", "pin"] },
+      op: { type: "string", enum: ["list", "look", "do", "run", "process", "pin", "rename"] },
       mac: { type: ["string", "null"], description: "Words of the Mac's name, e.g. 'office'; null for the only one online." },
       act: { type: ["string", "null"], enum: ["press", "type", "key", "scroll", "open", "front", "list", "poll", "stop", null] },
       element: { type: ["integer", "null"], description: "For press: its number from the last look." },
-      text: { type: ["string", "null"], description: "look: the app's name, or null; run: the command; type: the words; key: e.g. 'cmd+shift+t'; scroll: up or down; open: an app's name or an https address." },
+      text: { type: ["string", "null"], description: "look: the app's name, or null; run: the command; rename: the new name; type: the words; key: e.g. 'cmd+shift+t'; scroll: up or down; open: an app's name or an https address." },
       picture: { type: ["boolean", "null"], description: "look: true to see a screenshot too." },
       background: { type: ["boolean", "null"], description: "run: true starts it in the background and returns a handle." },
       handle: { type: ["string", "null"], description: "process poll/stop: its handle." },
@@ -215,6 +231,7 @@ export const computer: Tool = {
     const now = Date.now();
     const macs = await computersOf(ctx.env, me);
     if (!macs.length) return 'No Mac of theirs is linked. On a Mac, in the Jarvis desktop app\'s menu, they turn on "Let Jarvis control this Mac".';
+    if (args.op === "rename") return renameOp(args, ctx, macs);
     const on = new Set(await state.computersOnline(macs.map(whoOf)));
 
     const op = OPS.find((o) => o === args.op);

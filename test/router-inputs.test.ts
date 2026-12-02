@@ -333,8 +333,9 @@ const EXPECTED: Record<string, { model: string; tools: string[]; input: string }
 // Raised by 114 bytes for the owner key and the admin, at the owner's word, by computer's pin: a command put to them
 // as a card to keep for their routines, kept only by their tap (2 Dec 2026).
 const PREFIX_MAX: Record<string, number> = {
-  "owner key, nothing set up": 56_095,
-  "admin, everything set up": 88_109,
+  // +31 each: the computer tool's op "rename" (a Mac renamed in chat).
+  "owner key, nothing set up": 56_126,
+  "admin, everything set up": 88_140,
   "adult": 75_274,
   "child": 63_768,
   "guest with a pass": 22_121,
