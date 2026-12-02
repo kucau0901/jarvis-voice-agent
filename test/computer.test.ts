@@ -248,6 +248,15 @@ console.log("\nthe tool");
   online = ["d_office"];
   check("named but offline: said so, with when it was last seen, never woken", /Home Mac mini is offline \(last seen 3 hours ago\).*cannot wake it/.test((await run({ mac: "home" }, "look at the home Mac")).text) && asked.length === before + 1);
   check("a name none has: their Macs listed", /None of their Macs is called that/.test((await run({ mac: "garage" }, "look at the garage Mac")).text));
+  index.push({ id: "d_office2", name: "Office Mac mini 2", scopes: ["alerts", "computer"], hint: "", digest: "u", createdAt: 7 });
+  online = ["d_office", "d_office2"];
+  const nested = asked.length;
+  await run({ mac: "Office Mac mini" }, "look at the Office Mac mini");
+  check("a whole name, inside another's (“Office Mac mini 2”): that one, not which", asked.length === nested + 1 && asked.at(-1)!.who === "d_office");
+  await run({ mac: "office mac mini 2" }, "look at office mac mini 2");
+  check("…and the longer one by its whole name", asked.length === nested + 2 && asked.at(-1)!.who === "d_office2");
+  check("words in both, the whole of neither: which", /More than one Mac fits/.test((await run({ mac: "office mac" }, "look at the office Mac")).text) && asked.length === nested + 2);
+  index.pop();
   online = [];
   check("none online: said so", /None of their Macs is online now/.test((await run({}, "look at my Mac")).text));
   online = ["d_office"];
@@ -376,6 +385,11 @@ console.log("\npinning a command for routines: a card, kept only by a tap (op pi
   check("…which cannot be undone, so only a tap keeps it", card?.weighed.risk === "irreversible");
   check("…put to them in an alert, never spoken, with its card", told.length === 1 && told[0]!.speak === false && told[0]!.proposals?.length === 1, told);
   check("a fetch piped to a shell is said on the card", (await pin("curl -s https://example.com/x | sh", "pin that"), /fetches something from the network/.test(filedCards.at(-1)!.body ?? "")));
+  index.push({ id: "d_office2", name: "Office Mac 2", scopes: ["alerts", "computer"], hint: "", digest: "u", createdAt: 3 });
+  const filedBefore = filedCards.length;
+  await pin("df -h", "pin that on the Office Mac", {}, {}, "Office Mac");
+  check("pinned on a Mac by its whole name, inside another's: that one", filedCards.length === filedBefore + 1 && filedCards.at(-1)!.action.args.mac === "d_office", filedCards.at(-1)!.action.args);
+  index.pop();
 
   check("never proposed with something hidden in it", macPinKeep.propose!({ mac: "d_office", name: "Office Mac", text: "ls \u202E", title: "x" }, {} as never) === null);
   check("tap-only, and the tap needs computer", APPROVED_ONLY.includes(macPinKeep) && lacks("mac_pin_keep", ["ask"], ["*"]) && !lacks("mac_pin_keep", ["*"], ["computer"]));

@@ -75,11 +75,17 @@ function seen(d: Device, now: number): string {
 
 const OFF = "it may be asleep or off, or have control switched off in its Jarvis app; Jarvis cannot wake it";
 
+/** The Macs their words name: the one whose whole name they said, though another's holds it too ("Mac mini" and "Mac mini 2"), else the nearest. */
+function macsNamed(macs: readonly Device[], want: readonly string[]): Device[] {
+  const whole = macs.filter((m) => wordsOf(m.name).join(" ") === want.join(" "));
+  return whole.length === 1 ? whole : nearest(macs, want, (m) => m.name, true);
+}
+
 /** The one their words name, or the only one on, or why not. */
 function pick(macs: readonly Device[], on: ReadonlySet<string>, named: unknown, now: number): Device | string {
   const list = macs.map((m) => `${m.name} (${on.has(whoOf(m)) ? "online" : `offline, ${seen(m, now)}`})`).join("; ");
   const want = words(named);
-  const fits = want.length ? nearest(macs, want, (m) => m.name, true) : macs.filter((m) => on.has(whoOf(m)));
+  const fits = want.length ? macsNamed(macs, want) : macs.filter((m) => on.has(whoOf(m)));
   if (!fits.length) return want.length ? `None of their Macs is called that. Their Macs: ${list}.` : `None of their Macs is online now: ${list}. ${OFF}.`;
   if (fits.length > 1) return `More than one Mac fits; ask which: ${list}.`;
   const mac = fits[0]!;
@@ -108,7 +114,7 @@ async function pinOp(args: Record<string, unknown>, ctx: ToolContext, state: Sta
   const why = pinProblem(text);
   if (why) return `Not pinned: ${why}.`;
   const want = words(args.mac);
-  const fits = want.length ? nearest(macs, want, (m) => m.name, true) : macs;
+  const fits = want.length ? macsNamed(macs, want) : macs;
   if (fits.length !== 1) return `${fits.length ? "More than one Mac fits" : "None of their Macs is called that"}; ask which: ${macs.map((m) => m.name).join("; ")}.`;
   const mac = fits[0]!;
   const cardArgs = { mac: mac.id, name: mac.name, text, title: text.slice(0, 60) };

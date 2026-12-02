@@ -17,6 +17,11 @@ of every release, and in the [README](README.md#updating).
 
 ## [Unreleased]
 
+### Fixed
+
+- **A Mac named by its whole name is that Mac**, even when another's name holds it ("Mac mini" and
+  "Mac mini 2"): Jarvis no longer says both fit and asks which, over and over.
+
 ## [2.14.0] - 2026-12-02
 
 ### Added
