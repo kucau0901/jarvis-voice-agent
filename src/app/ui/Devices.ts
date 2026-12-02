@@ -277,27 +277,39 @@ export class Devices {
     }
   }
 
-  /** What a device may do, changed in place: the same token, so nothing needs reflashing or reconnecting. */
+  /** Its name and what it may do, changed in place: the same token, so nothing needs reflashing or reconnecting. */
   private edit(row: HTMLElement, d: Device): void {
+    const name = el("input", "rename");
+    name.type = "text";
+    name.value = d.name;
+    name.maxLength = 64;
+    name.setAttribute("aria-label", "Name");
     // What a new one may be given, and anything this one already has beyond that.
     const offer = [...new Set([...this.scopes, ...d.scopes])];
     const form = el("div", "scopes");
     form.append(...scopeLabels(offer, d.scopes));
     const bar = el("div", "rowbtns");
-    bar.append(button("Save", () => void this.saveScopes(d, form), "primary"), button("Cancel", () => void this.load()));
+    bar.append(button("Save", () => void this.save(d, name, form), "primary"), button("Cancel", () => void this.load()));
+    row.querySelector(".who strong")!.replaceWith(name);
     row.querySelector(".grants")!.replaceWith(form);
     row.querySelector(".rowbtns")!.replaceWith(bar);
+    name.focus();
   }
 
-  private async saveScopes(d: Device, form: HTMLElement): Promise<void> {
+  private async save(d: Device, nameEl: HTMLInputElement, form: HTMLElement): Promise<void> {
+    const name = nameEl.value.trim();
+    if (!name) {
+      this.msg("Give it a name, so you can tell it from the others.", true);
+      return;
+    }
     const scopes = [...form.querySelectorAll<HTMLInputElement>("input:checked")].map((i) => i.value);
     if (!scopes.length) {
       this.msg("Pick at least one thing it may do.", true);
       return;
     }
     try {
-      await api(this.key, "PATCH", "/api/v1/devices", { id: d.id, scopes });
-      this.msg(`Changed what ${d.name} may do. It takes up to a minute to reach it.`);
+      await api(this.key, "PATCH", "/api/v1/devices", { id: d.id, name, scopes });
+      this.msg(`Saved ${name}. What it may do takes up to a minute to reach it.`);
       await this.load();
     } catch (e) {
       this.msg(`That did not work: ${e instanceof Error ? e.message : String(e)}`, true);

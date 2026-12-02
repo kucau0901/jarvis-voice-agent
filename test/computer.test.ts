@@ -404,5 +404,34 @@ console.log("\npinning a command for routines: a card, kept only by a tap (op pi
   check("a spoken yes does not keep it: only their tap", /only their tap on the card approves it/.test(answered) && /Not approved/.test(answered), answered);
 }
 
+console.log("\nrenaming a Mac (op rename): the name they chose, kept in the device list");
+{
+  let index: unknown[] = [
+    { id: "d_office", name: "Office Mac mini", scopes: ["alerts", "computer"], hint: "", digest: "x", createdAt: 1 },
+    { id: "d_home", name: "Office Mac mini 2", scopes: ["alerts", "computer"], hint: "", digest: "y", createdAt: 2 },
+    { id: "d_sam", name: "Sam's MacBook", scopes: ["computer"], hint: "", digest: "v", createdAt: 6, owner: "u_sam" },
+  ];
+  const CONFIG = {
+    get: async (k: string) => (k === "dev:index" ? index : null),
+    put: async (k: string, v: string) => {
+      if (k === "dev:index") index = JSON.parse(v) as unknown[];
+    },
+  };
+  const env = (more: Record<string, unknown> = {}) => ({ CONFIG, STATE: { idFromName: () => "j", get: () => ({ computersOnline: async () => [] }) }, ...more });
+  const tool = baseTools({} as never).find((t) => t.name === "computer")!;
+  const rename = async (mac: string | null, text: string | null, said: string | undefined, e: Record<string, unknown> = {}) =>
+    String(await tool.run({ op: "rename", mac, act: null, element: null, text, picture: null, background: null, handle: null }, { env: env(e), grants: ["*"], signal: new AbortController().signal, memory: { facts: [], family: null }, ...(said === undefined ? {} : { asked: said }) } as never));
+  const nameOf = (id: string) => (index as { id: string; name: string }[]).find((d) => d.id === id)!.name;
+
+  check("not in their own words: not renamed", /their own words/.test(await rename("Office Mac mini 2", "Home", undefined)) && nameOf("d_home") === "Office Mac mini 2");
+  check("a device: not renamed", /a device cannot/.test(await rename("Office Mac mini 2", "Home", "call it Home", { JARVIS_DEVICE: "d_glass" })) && nameOf("d_home") === "Office Mac mini 2");
+  check("no new name: asked for one", /Say the new name/.test(await rename("Office Mac mini 2", "  ", "rename my Mac")));
+  check("two Macs and none named: which", /ask which/.test(await rename(null, "Home", "rename my Mac to Home")));
+  const said = await rename("Office Mac mini 2", "Home Mac mini", "call Office Mac mini 2 Home Mac mini");
+  check("named, offline or not: renamed, and said so", said === "Renamed Office Mac mini 2 to Home Mac mini." && nameOf("d_home") === "Home Mac mini", said);
+  check("…the other left as it was", nameOf("d_office") === "Office Mac mini");
+  check("someone else's Mac is never theirs to rename", /None of their Macs/.test(await rename("Sam's MacBook", "Mine", "rename Sam's MacBook to Mine")) && nameOf("d_sam") === "Sam's MacBook");
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

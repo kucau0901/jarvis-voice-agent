@@ -17,6 +17,13 @@ of every release, and in the [README](README.md#updating).
 
 ## [Unreleased]
 
+### Added
+
+- **Rename a device.** In **Devices**, **Edit** now changes its name as well as what it may do, with
+  the same token. A Mac can also be renamed in chat: "call the Mac mini 2 Home Mac". A Mac's
+  name is taken from macOS when it is linked, and two Macs with default names can end up nearly
+  the same.
+
 ### Fixed
 
 - **A Mac named by its whole name is that Mac**, even when another's name holds it ("Mac mini" and
