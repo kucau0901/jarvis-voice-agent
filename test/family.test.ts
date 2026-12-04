@@ -320,6 +320,17 @@ console.log("\na second admin, and the person who set up the family");
   check("but can for anyone else", (await devices(bea, { name: "ESP32", scopes: ["ask"], owner: nurId })).body.owner === nurId);
   check("the first person makes their own", (await devices(admin, { name: "G2", scopes: ["*"], owner: "owner" })).status === 201);
   check("and the owner key makes one for them", (await devices(OWNER, { name: "G2", scopes: ["*"], owner: "owner" })).status === 201);
+
+  const mac = (await devices(admin, { name: "Office Mac mini", scopes: ["ask"], owner: "owner" })).body as unknown as { id: string };
+  const patch = async (body: unknown) => {
+    const res = await handleV1(new Request(SITE + "/api/v1/devices", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }), env, { waitUntil() {} } as never, admin);
+    return { status: res.status, body: (await res.json()) as { name: string; error: string } };
+  };
+  const renamed = await patch({ id: mac.id, name: "  Home Mac mini " });
+  check("a device renamed by its person: the name they chose, trimmed", renamed.status === 200 && renamed.body.name === "Home Mac mini", renamed.body);
+  const blank = await patch({ id: mac.id, name: "   " });
+  const listed = ((await devices(admin)).body as unknown as { devices: { id: string; name: string }[] }).devices;
+  check("never to no name: refused, and the name kept", blank.status === 400 && listed.find((d) => d.id === mac.id)?.name === "Home Mac mini", blank.body);
 }
 
 console.log("\na locked guest, to whoever copies her sign-in");

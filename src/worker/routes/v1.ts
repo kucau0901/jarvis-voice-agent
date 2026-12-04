@@ -421,6 +421,7 @@ async function handleDevices(req: Request, env: Env, principal: Principal): Prom
     if (!id) return err(400, "id is required");
     const patch: { name?: string; scopes?: Grant[]; revoked?: boolean } = {};
     if (typeof body.name === "string") patch.name = body.name.trim();
+    if (patch.name === "") return err(400, "name cannot be empty");
     if (body.scopes !== undefined) patch.scopes = saneGrants(body.scopes);
     if (typeof body.revoked === "boolean") patch.revoked = body.revoked;
 

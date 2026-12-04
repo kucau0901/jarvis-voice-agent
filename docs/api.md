@@ -229,9 +229,13 @@ curl -X PATCH .../api/v1/devices -H "X-Jarvis-Key: $OWNER" \
 
 curl -X PATCH .../api/v1/devices -H "X-Jarvis-Key: $OWNER" \
      -d '{"id":"d_85cca711","scopes":["ask"]}'             # narrow it, same token
+
+curl -X PATCH .../api/v1/devices -H "X-Jarvis-Key: $OWNER" \
+     -d '{"id":"d_85cca711","name":"office mac"}'          # rename it, same token
 ```
 
-Re-scoping keeps the token, so a device can be reined in without being reflashed.
+Re-scoping or renaming keeps the token, so a device can be reined in without being
+reflashed. A name cannot be empty.
 A person may have 30 devices that are not revoked; a guest may make none.
 Revoking is permanent — a token nobody should trust is not worth resurrecting.
 

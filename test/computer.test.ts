@@ -248,6 +248,15 @@ console.log("\nthe tool");
   online = ["d_office"];
   check("named but offline: said so, with when it was last seen, never woken", /Home Mac mini is offline \(last seen 3 hours ago\).*cannot wake it/.test((await run({ mac: "home" }, "look at the home Mac")).text) && asked.length === before + 1);
   check("a name none has: their Macs listed", /None of their Macs is called that/.test((await run({ mac: "garage" }, "look at the garage Mac")).text));
+  index.push({ id: "d_office2", name: "Office Mac mini 2", scopes: ["alerts", "computer"], hint: "", digest: "u", createdAt: 7 });
+  online = ["d_office", "d_office2"];
+  const nested = asked.length;
+  await run({ mac: "Office Mac mini" }, "look at the Office Mac mini");
+  check("a whole name, inside another's (“Office Mac mini 2”): that one, not which", asked.length === nested + 1 && asked.at(-1)!.who === "d_office");
+  await run({ mac: "office mac mini 2" }, "look at office mac mini 2");
+  check("…and the longer one by its whole name", asked.length === nested + 2 && asked.at(-1)!.who === "d_office2");
+  check("words in both, the whole of neither: which", /More than one Mac fits/.test((await run({ mac: "office mac" }, "look at the office Mac")).text) && asked.length === nested + 2);
+  index.pop();
   online = [];
   check("none online: said so", /None of their Macs is online now/.test((await run({}, "look at my Mac")).text));
   online = ["d_office"];
@@ -376,6 +385,11 @@ console.log("\npinning a command for routines: a card, kept only by a tap (op pi
   check("…which cannot be undone, so only a tap keeps it", card?.weighed.risk === "irreversible");
   check("…put to them in an alert, never spoken, with its card", told.length === 1 && told[0]!.speak === false && told[0]!.proposals?.length === 1, told);
   check("a fetch piped to a shell is said on the card", (await pin("curl -s https://example.com/x | sh", "pin that"), /fetches something from the network/.test(filedCards.at(-1)!.body ?? "")));
+  index.push({ id: "d_office2", name: "Office Mac 2", scopes: ["alerts", "computer"], hint: "", digest: "u", createdAt: 3 });
+  const filedBefore = filedCards.length;
+  await pin("df -h", "pin that on the Office Mac", {}, {}, "Office Mac");
+  check("pinned on a Mac by its whole name, inside another's: that one", filedCards.length === filedBefore + 1 && filedCards.at(-1)!.action.args.mac === "d_office", filedCards.at(-1)!.action.args);
+  index.pop();
 
   check("never proposed with something hidden in it", macPinKeep.propose!({ mac: "d_office", name: "Office Mac", text: "ls \u202E", title: "x" }, {} as never) === null);
   check("tap-only, and the tap needs computer", APPROVED_ONLY.includes(macPinKeep) && lacks("mac_pin_keep", ["ask"], ["*"]) && !lacks("mac_pin_keep", ["*"], ["computer"]));
@@ -388,6 +402,35 @@ console.log("\npinning a command for routines: a card, kept only by a tap (op pi
   const inboxStub = { proposalsOf: async () => [cardOnScreen], proposalsLater: async () => [], jobsAsking: async () => [] };
   const answered = String(await inbox.run({ op: "approve", card: "pin" }, { env: { STATE: { idFromName: () => "j", get: () => inboxStub } }, grants: ["*"], asked: "yes, pin it", signal: new AbortController().signal, memory: { facts: [], family: null } } as never));
   check("a spoken yes does not keep it: only their tap", /only their tap on the card approves it/.test(answered) && /Not approved/.test(answered), answered);
+}
+
+console.log("\nrenaming a Mac (op rename): the name they chose, kept in the device list");
+{
+  let index: unknown[] = [
+    { id: "d_office", name: "Office Mac mini", scopes: ["alerts", "computer"], hint: "", digest: "x", createdAt: 1 },
+    { id: "d_home", name: "Office Mac mini 2", scopes: ["alerts", "computer"], hint: "", digest: "y", createdAt: 2 },
+    { id: "d_sam", name: "Sam's MacBook", scopes: ["computer"], hint: "", digest: "v", createdAt: 6, owner: "u_sam" },
+  ];
+  const CONFIG = {
+    get: async (k: string) => (k === "dev:index" ? index : null),
+    put: async (k: string, v: string) => {
+      if (k === "dev:index") index = JSON.parse(v) as unknown[];
+    },
+  };
+  const env = (more: Record<string, unknown> = {}) => ({ CONFIG, STATE: { idFromName: () => "j", get: () => ({ computersOnline: async () => [] }) }, ...more });
+  const tool = baseTools({} as never).find((t) => t.name === "computer")!;
+  const rename = async (mac: string | null, text: string | null, said: string | undefined, e: Record<string, unknown> = {}) =>
+    String(await tool.run({ op: "rename", mac, act: null, element: null, text, picture: null, background: null, handle: null }, { env: env(e), grants: ["*"], signal: new AbortController().signal, memory: { facts: [], family: null }, ...(said === undefined ? {} : { asked: said }) } as never));
+  const nameOf = (id: string) => (index as { id: string; name: string }[]).find((d) => d.id === id)!.name;
+
+  check("not in their own words: not renamed", /their own words/.test(await rename("Office Mac mini 2", "Home", undefined)) && nameOf("d_home") === "Office Mac mini 2");
+  check("a device: not renamed", /a device cannot/.test(await rename("Office Mac mini 2", "Home", "call it Home", { JARVIS_DEVICE: "d_glass" })) && nameOf("d_home") === "Office Mac mini 2");
+  check("no new name: asked for one", /Say the new name/.test(await rename("Office Mac mini 2", "  ", "rename my Mac")));
+  check("two Macs and none named: which", /ask which/.test(await rename(null, "Home", "rename my Mac to Home")));
+  const said = await rename("Office Mac mini 2", "Home Mac mini", "call Office Mac mini 2 Home Mac mini");
+  check("named, offline or not: renamed, and said so", said === "Renamed Office Mac mini 2 to Home Mac mini." && nameOf("d_home") === "Home Mac mini", said);
+  check("…the other left as it was", nameOf("d_office") === "Office Mac mini");
+  check("someone else's Mac is never theirs to rename", /None of their Macs/.test(await rename("Sam's MacBook", "Mine", "rename Sam's MacBook to Mine")) && nameOf("d_sam") === "Sam's MacBook");
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
