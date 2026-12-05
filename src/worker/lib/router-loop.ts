@@ -89,6 +89,11 @@ export interface LoopDeps {
   ask(model: string, input: unknown, previousResponseId: string | undefined, last?: true): Promise<Reply>;
   /** Run the tools asked for; returns the next hop's input. */
   runCalls(calls: FunctionCall[]): Promise<unknown>;
+  /**
+   * Out of hops, before anything is said (lib/router.ts): given what the last hop said, never asked again. What is
+   * said instead, what is recorded and the tool it used, when it was asked for a brief; null to say it as it is.
+   */
+  handOff?(said: string): Promise<{ text: string; kept?: string; tool?: string } | null>;
   /** Whatever must be let go at the end, even if preparing failed (house connections). */
   close(): Promise<void>;
   /** The chosen model was refused on the first hop and the default is taking over. */
@@ -234,14 +239,22 @@ export async function routerLoop(deps: LoopDeps): Promise<void> {
     const res = await deps.ask(model, turn, previousResponseId, true);
     timing.hops.push(now() - closing);
     count(res);
+    let text = res.output_text?.trim();
+    // Its brief taken out, and a job started with it where that is in order: before the answer goes.
+    let kept: string | undefined;
+    const h = deps.handOff ? await deps.handOff(text ?? "") : null;
+    if (h) {
+      text = h.text.trim();
+      kept = h.kept;
+      if (h.tool && !used.includes(h.tool)) used.push(h.tool);
+    }
     logTiming();
     log(`router out of hops (${deps.label}): ${used.join(",")}`);
     if (used.length) sink.send({ type: "used", tools: used });
-    const text = res.output_text?.trim();
     const said = text || "I got stuck working that one out. Ask me again in a moment.";
-    if (text) sink.send({ type: "result", text, model, usage });
+    if (text) sink.send({ type: "result", text: said, model, usage });
     else sink.send({ type: "error", text: said, model, usage });
-    settle(model, !!text, said, true);
+    settle(model, !!text, kept ?? said, true);
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     console.error("delegate failed:", msg);

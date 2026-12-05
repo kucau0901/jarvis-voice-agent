@@ -32,7 +32,8 @@ import { localeOf } from "./locale.ts";
 import { allows, type Grant } from "./scopes.ts";
 import { DRAWS_ON_SCREEN } from "../tools/place.ts";
 import { asksSaid, openQuestions } from "./job-tools.ts";
-import { isResearchCap, jobTool, readsOnly, type Job, type Reach } from "./jobs.ts";
+import { heldTool, isResearchCap, jobTool, readsOnly, type Job, type Reach } from "./jobs.ts";
+import { handOffOf, HANDED_OFF, HANDOFF_TITLE } from "./handoff.ts";
 import { ACTS } from "./panel-tiles.ts";
 import { houseOnly, noteworthy } from "./habits.ts";
 import { Collector } from "./collector.ts";
@@ -50,7 +51,7 @@ import {
   recordFallback,
   resolveRouterModel,
 } from "./router-model.ts";
-import { CHAT_INSTRUCTIONS, JOB_WORK, helperInstructions, jobInstructions, outOfSteps, RESEARCH_INSTRUCTIONS, ROUTER_PROMPT, familyBlock, nowLine } from "./router-prompt.ts";
+import { CHAT_INSTRUCTIONS, JOB_WORK, HANDOFF_STEPS, helperInstructions, jobInstructions, outOfSteps, RESEARCH_INSTRUCTIONS, ROUTER_PROMPT, familyBlock, nowLine } from "./router-prompt.ts";
 
 /** Notes while a tool is still working. */
 const WAITING = [
@@ -143,6 +144,11 @@ export interface RunOptions {
    * routine when it becomes a habit (lib/habits.ts). Never a routine's, a panel's, a job's, the family room's or a bot's.
    */
   habit?: true;
+  /**
+   * Out of hops, the rest may go to a background job that only reads (lib/jobs.ts Job.held): set only by
+   * routes/delegate.ts, for the owner's own asking in the app with JOB_HANDOFF on. run() checks the turn as well.
+   */
+  handOff?: true;
 }
 
 /** Everything a router request is built from, shared by run() and background jobs. */
@@ -591,6 +597,51 @@ export async function run(
     !!p?.byName.has("start_job") && !opts.bot && opts.surface !== "routine" && opts.surface !== "glasses" &&
     !made.some((c) => c.name.includes("__") || ["home", "car.control"].includes(p!.byName.get(c.name)?.scope ?? ""));
 
+  /**
+   * Out of hops, whether the last hop may write a brief for a background job that only reads (lib/jobs.ts Job.held):
+   * where the route opted in (RunOptions.handOff) and a job may be offered, for a turn that used only Jarvis's own
+   * reading tools (heldTool), read nothing from the web or in anyone else's words (outside), and was not overheard,
+   * relayed, pressed, a bot's, the family room's or attached to; with a state object to keep the job in.
+   */
+  const handsOff = (): boolean =>
+    opts.handOff === true && mayOffer() && !outside && !!stateStub(env) &&
+    !opts.bot && !opts.helper && !opts.relayed && !opts.pressed && !opts.openMic && opts.assistAsk === undefined &&
+    !opts.images?.length && !opts.files?.length && opts.surface !== "routine" && opts.surface !== "job" && opts.surface !== "research" &&
+    made.length > 0 && made.every((c) => { const t = p!.byName.get(c.name); return !!t && heldTool(t); });
+  /** Whether the last hop was asked for a brief: decided as it is asked (lastWord), and read once (handOff). */
+  let briefed = false;
+  const lastWord = (): string => {
+    briefed = handsOff();
+    return briefed ? HANDOFF_STEPS : outOfSteps(mayOffer());
+  };
+
+  /**
+   * Out of hops, before anything is said (router-loop.ts), once: the answer without its brief, and a job that only
+   * reads started with the brief where there is one, the stream is still open and nothing has been called off. Said
+   * to have started only once the job was accepted; refused or failed, the answer alone. Never a second request.
+   */
+  const handOff = async (said: string): Promise<{ text: string; kept?: string; tool?: string } | null> => {
+    if (!briefed) return null;
+    briefed = false;
+    const { say, brief } = handOffOf(said);
+    const state = stateStub(env);
+    if (!brief || !say || !state || signal.aborted || sse.isClosed) return { text: say };
+    // Named by what they asked, so nothing of the brief is shown where the answer is (the job event, the conversation).
+    // Never empty (as Jobs.create cleans it): an empty title there is derived from the task, here the brief.
+    const asked = (ownWords(turns, opts) ?? lastAsk(turns) ?? "").replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, " ").trim();
+    const title = asked || HANDOFF_TITLE;
+    const j = await state.createJob({ title, task: brief, engine: "jarvis", reach: "private" }, { who: callerWho(env), grants, held: true }).catch((e: unknown) => {
+      console.warn("router: no job for the rest:", e instanceof Error ? e.message : String(e));
+      return null;
+    });
+    // Refused (a limit, a string) or failed: nothing is claimed.
+    if (!j || typeof j === "string") return { text: say };
+    // As start_job's start is shown (ToolContext.started), and kept by its title, which job_results finds it by.
+    sse.send({ type: "job", id: j.id, title: j.title, engine: j.engine });
+    const text = `${say} ${HANDED_OFF}`;
+    return { text, kept: `${text}\n(Started the background job "${j.title}", which only reads.)`, tool: "start_job" };
+  };
+
   // The loop itself is lib/router-loop.ts; this gives it the real model, tools
   // and house, which is all that differs from its tests.
   await routerLoop({
@@ -607,7 +658,7 @@ export async function run(
       return { model: p.model, input: p.input, save: () => p!.memory.save() };
     },
     async ask(model, asked, previousResponseId, last) {
-      const input = last ? [...(asked as OpenAI.Responses.ResponseInput), { role: "developer" as const, content: outOfSteps(mayOffer()) }] : asked;
+      const input = last ? [...(asked as OpenAI.Responses.ResponseInput), { role: "developer" as const, content: lastWord() }] : asked;
       // Built afresh until a hop has answered: a first hop retried on the default model must not send its input twice.
       if (carried) carried = previousResponseId ? [...carried, ...lastOutput, ...(input as OpenAI.Responses.ResponseInput)] : (input as OpenAI.Responses.ResponseInput);
       if (onPlan) {
@@ -683,6 +734,7 @@ export async function run(
       rounds += 1;
       return out;
     },
+    handOff,
     close: () => sessions.close(),
     // Settings → Usage: after the answer, where the request allows, so the
     // glasses and push-to-talk do not wait on the write.

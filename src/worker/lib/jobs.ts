@@ -124,6 +124,11 @@ export interface Job {
   reach?: Reach;
   /** An ordinary job's: for hard work, research's stronger model, thinking hard; or one that makes files, in the workshop (lib/workshop.ts). */
   mode?: "thorough" | "files";
+  /**
+   * Started by Jarvis itself, from a question out of hops, with a brief a model wrote (lib/router.ts handOff): it only
+   * reads, with heldTool's, whatever its grants say. Nothing proposed, nothing done by itself, no standing permission used.
+   */
+  held?: true;
   /** The routine that started it (lib/routines.ts), and the dollars of the API key it may use, where that is less than any job's. */
   routine?: { id: string; name: string };
   cap?: number;
@@ -404,7 +409,7 @@ export const isResearchCap = (said: string): boolean => /research jobs (for this
 export const MAX_JOB_MS = 60 * 60_000;
 /** Out of time, it is let finish the step it is on and write what it has for this long more, and is then stopped. */
 export const WRAP_MS = 15 * 60_000;
-const MAX_TASK = 4000;
+export const MAX_TASK = 4000;
 /** What a person tells a job at once. */
 const MAX_TELL = 1000;
 /** Kept whole in the Jobs panel; the alert carries only the summary. */
@@ -488,6 +493,9 @@ export function jobTool(t: { name: string; reads?: boolean }): boolean {
   return t.name.includes("__") ? readsOnly(t) : READ_TOOLS.has(t.name);
 }
 
+/** What a job Jarvis started by itself (Job.held) is handed: Jarvis's own reading tools, nothing it could propose, nothing of a server's or a component's. */
+export const heldTool = (t: { name: string }): boolean => READ_TOOLS.has(t.name);
+
 /** What a helper of a job on its person's own things is handed to read with: less than the job, never more. */
 export const helperTool = (t: { name: string; reads?: boolean }): boolean => jobTool(t) && !PAST_TOOLS.has(t.name);
 
@@ -548,7 +556,7 @@ export const wordsOf = (s: string): string[] => s.toLowerCase().match(/[\p{L}\p{
  * specialty and project. Why not, for any other.
  */
 export function harderOf(j: Job): { title: string; task: string; engine: "jarvis"; reach: Reach; mode: "thorough"; specialty?: string; project?: string } | string {
-  if (j.engine !== "jarvis" || j.mode || j.build || (j.status !== "done" && j.status !== "failed")) return "only a finished ordinary job can be tried again harder";
+  if (j.engine !== "jarvis" || j.mode || j.build || j.held || (j.status !== "done" && j.status !== "failed")) return "only a finished ordinary job can be tried again harder";
   const task = [j.task, ...(j.told ?? []).filter((t) => !t.to && !t.card).map((t) => t.text)].join("\n\n");
   if (task.length > MAX_TASK) return `with what they told it, its brief is ${task.length} characters, over the ${MAX_TASK} a job takes: it can be shortened and started in Jobs`;
   return { title: j.title, task, engine: "jarvis", reach: j.reach ?? "private", mode: "thorough", ...(j.using ? { specialty: j.using.id } : {}), ...(j.project ? { project: j.project.id } : {}) };
@@ -878,7 +886,7 @@ export class Jobs {
 
   async create(
     input: { title?: unknown; task?: unknown; engine?: unknown; reach?: unknown; mode?: unknown; repo?: unknown; team?: unknown; from?: unknown; table?: unknown; helpers?: unknown; coder?: unknown },
-    by: { who: string; grants: readonly Grant[]; using?: { id: string; name: string } | null; project?: { id: string; name: string; rules: readonly string[]; files: readonly { n: number }[] } | null; routine?: { id: string; name: string }; cap?: number },
+    by: { who: string; grants: readonly Grant[]; using?: { id: string; name: string } | null; project?: { id: string; name: string; rules: readonly string[]; files: readonly { n: number }[] } | null; routine?: { id: string; name: string }; cap?: number; held?: true },
     now = Date.now(),
   ): Promise<Job | string> {
     const task = clean(input.task, MAX_TASK);
@@ -955,6 +963,7 @@ export class Jobs {
       ...(engine === "jarvis" && by.project ? { project: { id: by.project.id, name: by.project.name } } : {}),
       ...(engine === "jarvis" && by.project && (input.reach === "web" || input.mode === "build") ? { pinned: { rules: [...by.project.rules], files: by.project.files.map((f) => f.n) } } : {}),
       ...(engine === "jarvis" && input.helpers === true ? { help: { chains: [], board: [] } } : {}),
+      ...(by.held ? { held: true as const } : {}),
       ...(team ? { team: newTeam(now) } : {}),
       ...(table ? { table: {} } : {}),
       ...(from ? { from } : {}),

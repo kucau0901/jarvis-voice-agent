@@ -402,6 +402,22 @@ export const outOfSteps = (offer: boolean): string =>
   "Say plainly what was not done or not found, and never that something was done which no tool said was done." +
   (offer ? " If more looking up would finish it, end by offering, in one short question, to carry on with it in the background." : "");
 
+/**
+ * The last hop of a question out of hops whose rest a background job may look into (lib/router.ts handOff): no
+ * tools, the answer from what was found, and a brief only where more reading would finish it (lib/handoff.ts
+ * handOffOf reads them). Whether a job starts is code's to say, after it is accepted: never the answer's.
+ */
+export const HANDOFF_STEPS =
+  "OUT OF STEPS\n" +
+  "No more tools for this. Answer now, in the form asked for above, from what you have found and done. " +
+  "Say plainly what was not done or not found, and never that something was done which no tool said was done. " +
+  "Do not offer to carry on, and do not say that anything will be done later.\n" +
+  "Only if reading more of the user's own notes, mail or calendar would finish it, add after your answer a last line " +
+  "starting BRIEF: and then a complete brief for someone with no access to this conversation: what is to be found " +
+  "out, names resolved, what was found already and what is left. It is never said to the user. A background job " +
+  "that can only read, and cannot search the web or act, may be started with it. When the answer is complete, or " +
+  "more reading would not help, write no BRIEF line.";
+
 /** How an ordinary job works (lib/job-tools.ts), after jobInstructions. */
 export const JOB_WORK =
   "\n\nHOW TO WORK\n" +

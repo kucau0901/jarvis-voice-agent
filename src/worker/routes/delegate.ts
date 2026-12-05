@@ -3,7 +3,8 @@ import { err } from "../lib/http.ts";
 import { SseStream, type EventSink } from "../lib/sse.ts";
 import { buildHistory, type Turn } from "../lib/history.ts";
 import { originOf } from "../lib/shared.ts";
-import type { Principal } from "../lib/auth.ts";
+import { personOf, type Principal } from "../lib/auth.ts";
+import { OWNER } from "../lib/context.ts";
 import type { Grant } from "../lib/scopes.ts";
 import { filesFrom, photosFrom } from "../lib/photos.ts";
 import { run, type RunOptions } from "../lib/router.ts";
@@ -57,6 +58,16 @@ export async function handleDelegate(
   const images = photosFrom(body.images);
   const files = body.surface === "chat" ? filesFrom(body.files) : [];
   const origin = originOf(principal, body.origin);
+  /*
+   * Out of hops, the rest may go to a background job that only reads (lib/router.ts handOff), when the owner turned
+   * it on (JOB_HANDOFF), and only for the owner themselves, signed in on a screen of theirs (personOf; never a
+   * device, a bot or a member): the app's live voice, which sends no surface, with its microphone closed, or its
+   * typed chat; with nothing attached. Nothing the request says of itself is taken as consent beyond that.
+   */
+  const handOff =
+    env.JOB_HANDOFF === "1" && principal.kind !== "device" && personOf(principal) === OWNER && !!origin &&
+    (body.surface === undefined || body.surface === "chat") && body.openMic === undefined &&
+    body.images === undefined && body.files === undefined;
   const opts: RunOptions = {
     ...(images.length ? { images } : {}),
     ...(files.length ? { files } : {}),
@@ -68,6 +79,7 @@ export async function handleDelegate(
     habit: true,
     // A live voice on glasses whose microphone hears everyone: the router judges again (RunOptions.openMic).
     ...(body.openMic === true ? { openMic: true } : {}),
+    ...(handOff ? { handOff: true as const } : {}),
     waitUntil: (p) => ctx.waitUntil(p),
   };
   /*

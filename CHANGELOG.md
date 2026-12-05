@@ -17,6 +17,15 @@ of every release, and in the [README](README.md#updating).
 
 ## [Unreleased]
 
+### Added
+
+- **Hand long questions to a job** (Settings → Advanced, off by default). When a question you
+  ask yourself in the app, by live voice or typed with nothing attached, runs out of steps
+  after only looking through your own things (your notes, say, but not mail or anything else
+  someone else wrote), Jarvis says what it found and may start a background job to look
+  further. It says so only once the job has started. That
+  job only reads: it is offered no tool that acts or proposes, whatever you may reach.
+
 ## [2.14.0] - 2026-12-02
 
 ### Added
