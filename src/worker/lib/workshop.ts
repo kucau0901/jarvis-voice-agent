@@ -64,8 +64,8 @@ export async function workshopGiven(cfg: WorkshopConfig, job: string, sum: strin
 }
 
 /** The same, only if it still is what was given: its sum is looked at here, not in the workshop. Null when it is not. */
-export async function givenBytes(cfg: WorkshopConfig, job: string, f: { sha256: string }): Promise<ArrayBuffer | null> {
-  const bytes = await workshopGiven(cfg, job, f.sha256, AbortSignal.timeout(60_000));
+export async function givenBytes(cfg: WorkshopConfig, job: string, f: { sha256: string }, signal = AbortSignal.timeout(60_000)): Promise<ArrayBuffer | null> {
+  const bytes = await workshopGiven(cfg, job, f.sha256, signal);
   return (await sha256Hex(bytes)) === f.sha256 ? bytes : null;
 }
 

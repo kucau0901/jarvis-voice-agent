@@ -12,6 +12,7 @@ import { ASK_MS, MAX_ASKED, MAX_TOLD, changeCard, doneLines, numbered, openLines
 import { secretShaped } from "./memory-guard.ts";
 import { flagLines, flagsOf, type Flags } from "./job-results.ts";
 import { withFile, withRan, type JobFile, type Ran } from "./workshop.ts";
+import type { CheckOutcome, Claim } from "./verify.ts";
 import { buildIdOf, jobOfBuild, macOpen, macUntil, macWaits, MAX_ROUNDS, MAX_SAID, type MacWait, type RoundEnd } from "./mac-build.ts";
 import type { BuildRequest } from "./computer.ts";
 import { handOffJobId, validHandOffKey, type HandOffKey } from "./handoff.ts";
@@ -152,6 +153,8 @@ export interface Job {
   /** What it made for its person, to download; and what it ran, newest last. */
   files?: JobFile[];
   ran?: Ran[];
+  /** What its answer said one of them holds (its CHECK line), and what code found in it as it ended (lib/verify.ts): `file` is the one read, or the name it gave where none was. */
+  verified?: { claim: Claim; outcome: CheckOutcome["outcome"]; why: string; facts?: { rows: number; total?: number }; file: string; at: number };
   /** Waiting for the owner's ChatGPT plan, at its limit: since when, and until when (lib/openai-auth.ts PlanParked). */
   parked?: { since: number; until: number };
   /** How long it has waited so, which its time limit does not count. */
@@ -366,6 +369,8 @@ export interface JobDeps {
   workshop?(what: "rest" | "end", id: string): Promise<void>;
   /** Tell `person`'s Mac `who` what a Claude Code session there is to do, under its build's id (lib/computer.ts start): whether it said it got it. */
   mac?(person: string, who: string, req: BuildRequest, build: string): Promise<boolean>;
+  /** Read a file a job gave, as it gave it, against what its answer said of it (lib/verify.ts); null when there is no workshop to read it from. */
+  verify?(job: Job, file: JobFile, claim: Claim): Promise<CheckOutcome | null>;
 }
 
 const J = "job:";
@@ -1699,6 +1704,27 @@ export class Jobs {
     return this.finish(j, deps, Date.now(), r.ok ? { text: r.text } : { error: r.text, ...(r.late ? { late: true } : {}) });
   }
 
+  /** Its file read against its CHECK line, once, as it ends. Whatever keeps it from being read leaves it unchecked: a job is never called wrong for that. */
+  private async verifiedOf(j: Job, deps: JobDeps, claim: Claim, now: number): Promise<NonNullable<Job["verified"]>> {
+    const files = j.files ?? [];
+    const want = claim.file.trim().toLowerCase();
+    const base = (name: string) => name.split("/").pop()!.toLowerCase();
+    // As named; else by its name alone, where a folder was put before it, and only if that names one.
+    const exact = files.find((f) => f.name.toLowerCase() === want);
+    const same = files.filter((f) => base(f.name) === base(want));
+    const file = exact ?? (same.length === 1 ? same[0] : undefined);
+    const kept = { claim, at: now };
+    if (!file) return { ...kept, outcome: "unchecked", why: "no file by that name was given", file: claim.file };
+    let got: CheckOutcome | null;
+    try {
+      got = await deps.verify!(j, file, claim);
+    } catch {
+      got = { outcome: "unchecked", why: "its file could not be read" };
+    }
+    if (!got) got = { outcome: "unchecked", why: "the workshop is not set up, so its file could not be read" };
+    return { ...kept, outcome: got.outcome, why: got.why, ...(got.facts ? { facts: got.facts } : {}), file: file.name };
+  }
+
   /** A job ended. A research report comes with its pages uncut (`cited`), so a table is read whole before it is shortened to send. */
   private async finish(j: Job, deps: JobDeps, now: number, out: { text: string; cited?: readonly Cited[] } | { error: string; late?: boolean }): Promise<void> {
     const cur = await this.get(j.id);
@@ -1736,29 +1762,53 @@ export class Jobs {
     let alert: Alert;
     if ("text" in out && out.text.trim()) {
       const split = splitResult(out.text);
-      const { summary } = split;
-      let { result, whole } = split;
+      let { summary, result, whole } = split;
       let said = "";
+      let wrong: string | null = null;
       if (done.engine === "jarvis") {
-        const f = flagsOf(result === summary ? "" : result);
+        // Where its flags are: the body when the answer has a SUMMARY line and one after it, else all of it (an answer
+        // in one block is its summary too, and may be nothing but its CHECK line, which is for code alone).
+        const hadSummary = /^\s*\**\s*summary\s*\**\s*:/i.test(out.text);
+        let f = flagsOf(hadSummary && whole !== summary ? result : hadSummary ? "" : result);
+        // A SUMMARY line with nothing after it has the CHECK line as its summary: read there, and say nothing of it.
+        if (hadSummary && whole === summary) {
+          const own = flagsOf(result);
+          if (own.check) {
+            f = own;
+            summary = own.rest ? splitResult(own.rest).summary : "";
+          }
+        }
+        // With no SUMMARY line the summary is its first sentences, which may be the CHECK line.
+        if (!hadSummary && f.rest !== result) summary = f.rest ? splitResult(f.rest).summary : "";
+        if (f.check && done.mode === "files" && done.files?.length && deps.verify) {
+          done.verified = await this.verifiedOf(done, deps, f.check, now);
+          // Stopped or removed while its file was read: what its person did since stands.
+          if ((await this.get(j.id))?.status !== "running") return;
+          if (done.verified.outcome === "failed") wrong = done.verified.why;
+        }
         const all = flagged(done, f);
+        // First, so it is among the few a message has room for.
+        if (wrong) all.missing.unshift(`Its file does not match what was said: ${wrong}`);
         if (all.missing.length) done.missing = all.missing;
         if (all.assumed.length) done.assumed = all.assumed;
         // Three of each in a message; all of them in Jobs. With no SUMMARY line the result begins with its summary already.
         said = flagLines(all, 3);
-        whole = (whole === result && f.rest ? [said, f.rest] : [summary, said, f.rest]).filter(Boolean).join("\n\n");
+        // With no SUMMARY line the flags were the answer's first lines: they are said first.
+        whole = (hadSummary ? [summary, said, f.rest] : [said, f.rest]).filter(Boolean).join("\n\n");
         result = f.rest || summary;
       }
       // Out of its budget, what it wrote is what it had: part done, and never called done.
       const short = done.cut?.sent ? done.cut.why : null;
-      done.status = short ? "failed" : "done";
+      // A file that is not what it said it is: never called done, whatever else it did.
+      done.status = short || wrong ? "failed" : "done";
       if (short) done.error = `Part done: ${short}, and this is what it had by then.`;
+      else if (wrong) done.error = `Done, but its file does not match: ${wrong}`;
       done.summary = summary;
       done.result = result.slice(0, MAX_RESULT);
       alert = {
         ...makeAlert(
           {
-            title: short ? `Part done: ${j.title}` : j.engine === "hermes" ? "Hermes answered" : j.engine === "research" ? `Research done: ${j.title}` : `Done: ${j.title}`,
+            title: short ? `Part done: ${j.title}` : wrong ? `Its file does not match: ${j.title}` : j.engine === "hermes" ? "Hermes answered" : j.engine === "research" ? `Research done: ${j.title}` : `Done: ${j.title}`,
             text: [...(whole.length <= ALERT_WHOLE ? [whole] : [summary, said, "The full result is in Jobs."]), made].filter(Boolean).join("\n\n"),
           },
           "job",

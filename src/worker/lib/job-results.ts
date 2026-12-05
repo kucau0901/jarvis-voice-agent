@@ -4,6 +4,7 @@ import type { Tool } from "../tools/registry.ts";
 import { jobRows } from "./job-chain.ts";
 import { linksIn, searchedIn } from "./links.ts";
 import { asQuotedData, tidy, unquoted } from "./quote.ts";
+import type { Claim } from "./verify.ts";
 
 /**
  * A tool's long answer, in a job. A job sends its whole exchange at every step,
@@ -110,17 +111,72 @@ export interface Flags {
   assumed: string[];
 }
 
-/** The MISSING: and ASSUMED: lines an answer begins with (JOB_WORK), and the rest of it. */
-export function flagsOf(text: string): Flags & { rest: string } {
+/** The MISSING:, ASSUMED: and CHECK: lines an answer begins with (JOB_WORK, JOB_FILES), and the rest of it. */
+export function flagsOf(text: string): Flags & { rest: string; check?: Claim } {
   const out: Flags = { missing: [], assumed: [] };
+  let check: Claim | undefined;
+  let checked = false;
   const lines = text.split("\n");
   let i = 0;
   for (; i < lines.length; i++) {
     const m = FLAG.exec(lines[i]!);
+    const c = m ? null : CHECK.exec(lines[i]!);
     if (m) (m[1]!.toUpperCase() === "MISSING" ? out.missing : out.assumed).push(tidy(m[2]!).slice(0, 240));
-    else if (lines[i]!.trim()) break;
+    else if (c) {
+      // The first one is the claim; any after it, and one that does not parse, are only taken out.
+      if (!checked) check = claimOf(c[1]!);
+      checked = true;
+    } else if (lines[i]!.trim()) break;
   }
-  return { missing: out.missing.slice(0, MAX_FLAGS), assumed: out.assumed.slice(0, MAX_FLAGS), rest: lines.slice(i).join("\n").trim() };
+  const rest = lines.slice(i);
+  // A model that puts it last instead: it is for code, never for its person to read.
+  let end = rest.length - 1;
+  while (end >= 0 && !rest[end]!.trim()) end--;
+  const late = end >= 0 ? CHECK.exec(rest[end]!) : null;
+  if (late) {
+    if (!checked) check = claimOf(late[1]!);
+    rest.splice(end, 1);
+  }
+  return { missing: out.missing.slice(0, MAX_FLAGS), assumed: out.assumed.slice(0, MAX_FLAGS), rest: rest.join("\n").trim(), ...(check ? { check } : {}) };
+}
+
+/* ---------- what a job says is in a spreadsheet it gave (lib/verify.ts) ---------- */
+
+/** In capitals, as it is asked for: a result that begins "Check: …" in words is the result. */
+const CHECK = /^[\s*_`-]*CHECK[\s*_`]*:[\s*_`]*(.*?)[\s*`]*$/;
+const PAIR = /\s*([a-z]+)=(?:"([^"]*)"|([^\s"]+))/iy;
+const COUNT = /^(?:\d{1,3}(?:,\d{3})+|\d+)$/;
+const AMOUNT = /^-?(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d+)$/;
+
+/**
+ * `file=<name> rows=<n> total=<amount> in=<column>`, in any order, a value in double quotes where it has spaces; a file,
+ * and rows or a total. Anything else, a key twice or one not known, and there is no claim: a check of half of what was
+ * said would pass what nobody checked.
+ */
+export function claimOf(said: string): Claim | undefined {
+  const got = new Map<string, string>();
+  PAIR.lastIndex = 0;
+  let at = 0;
+  for (let m = PAIR.exec(said); m; m = PAIR.exec(said)) {
+    const k = m[1]!.toLowerCase();
+    const v = (m[2] ?? m[3] ?? "").trim();
+    if (got.has(k) || !["file", "rows", "total", "in"].includes(k) || !v) return undefined;
+    got.set(k, v);
+    at = PAIR.lastIndex;
+  }
+  if (said.slice(at).trim()) return undefined;
+  const file = got.get("file");
+  const rows = got.get("rows");
+  const total = got.get("total");
+  const col = got.get("in");
+  if (!file || (rows === undefined && total === undefined)) return undefined;
+  if ((rows !== undefined && !COUNT.test(rows)) || (total !== undefined && !AMOUNT.test(total))) return undefined;
+  return {
+    file,
+    ...(rows !== undefined ? { rows: Number(rows.replace(/,/g, "")) } : {}),
+    ...(total !== undefined ? { total: Number(total.replace(/,/g, "")) } : {}),
+    ...(col !== undefined ? { in: col } : {}),
+  };
 }
 
 /** The same as words, for a message or a model: at most `most` of each. */

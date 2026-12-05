@@ -79,6 +79,8 @@ export interface JobView {
   /** What it could not do, and what it took for granted. */
   missing?: string[];
   assumed?: string[];
+  /** What code found in the file it gave, read against what it said of it (lib/verify.ts). */
+  verified?: { outcome: "passed" | "failed" | "unchecked"; why: string; facts?: { rows: number; total?: number } };
   deliveredBy?: string | null;
   /** Dollars so far, at OpenAI's prices; null when the model has no listed price. */
   cost?: number | null;

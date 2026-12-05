@@ -442,6 +442,10 @@ export class Jobs {
     if (j.summary) row.appendChild(el("div", "rwhen", j.summary));
     if (j.error) row.appendChild(el("div", "rfacts bad", j.error));
     if (j.files?.length) row.appendChild(jobFiles(this.key, j.id, j.files, (why) => this.msg(why, true)));
+    // What code found in its file, from the numbers it kept; a failed one is said already, as what is not done.
+    const v = j.verified;
+    if (v?.outcome === "passed" && v.facts) row.appendChild(el("div", "rfacts", `Checked: ${checkedWords(v.facts)}`));
+    else if (v?.outcome === "unchecked") row.appendChild(el("div", "note", `Not checked: ${v.why}`));
     // Before the result, not after it: what it does not have, and what it rests on.
     if (j.missing?.length) row.appendChild(flags("Not done", j.missing));
     if (j.assumed?.length) row.appendChild(flags("Assumed", j.assumed));
@@ -595,6 +599,11 @@ export class Jobs {
 
 /** Whether a job may be told something: an ordinary one, still working, and not already writing what it has. */
 const hears = (j: JobView): boolean => j.engine === "jarvis" && j.status === "running" && !j.wrapping;
+
+/** A job's file read against what it said of it (lib/verify.ts), as it is shown. */
+const checkedWords = (f: { rows: number; total?: number }): string =>
+  `${f.rows.toLocaleString("en-US")} ${f.rows === 1 ? "row" : "rows"}` +
+  (f.total !== undefined ? `, total ${f.total.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "");
 
 /** What a job's answer is missing, or rests on, a line each. */
 function flags(head: string, lines: readonly string[]): HTMLElement {
