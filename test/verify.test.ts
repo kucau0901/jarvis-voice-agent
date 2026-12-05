@@ -138,6 +138,21 @@ console.log("\na spreadsheet: .csv");
   const labels = ["Totals", "GRAND TOTAL:", "sum", "Jumlah besar"].map((l) => enc.encode(`Item,Amount\na,1\nb,2\n${l},3\n`));
   for (const [i, l] of labels.entries()) check(`a totals row labelled as people do (${i + 1})`, is(await verifyClaim("t.csv", l, { file: "t.csv", rows: 2, total: 3, in: "Amount" }), "passed"));
   check("a word that only begins like one is a row", is(await verifyClaim("s.csv", enc.encode("Item,Amount\na,1\nSummary fee,2\n"), { file: "s.csv", rows: 2, total: 3, in: "Amount" }), "passed"));
+  // The sheet's own total, where it wrote one as a number, has to agree with the lines above it: else "Checked" would
+  // stand over a sum the file itself contradicts.
+  const off = enc.encode("Item,Amount\na,1000\nb,234.50\nTotal,999\n");
+  check("its own total, disagreeing with its lines: failed, and said", is(await verifyClaim("o.csv", off, { file: "o.csv", rows: 2, total: 1234.5, in: "Amount" }), "failed", "its total says 999.00, its lines add up to 1,234.50"));
+  // A subtotal in the middle is not one of the lines, and a count that takes it in is taken too.
+  const between = enc.encode("Item,Amount\na,1\nSubtotal,1\nb,2\nTotal,3\n");
+  check("a subtotal between the lines: not counted, and a count that takes it in is taken", is(await verifyClaim("m.csv", between, { file: "m.csv", rows: 2, total: 3, in: "Amount" }), "passed") && is(await verifyClaim("m.csv", between, { file: "m.csv", rows: 3 }), "passed"));
+  // A note under the sheet stops short of its last column: it is not a line, and a count that includes it is unchecked
+  // rather than called wrong.
+  const noted = enc.encode("Item,Amount\na,1\nb,2\nSource: bank statement\n");
+  check("a note under the sheet: not counted", is(await verifyClaim("n.csv", noted, { file: "n.csv", rows: 2, total: 3, in: "Amount" }), "passed"));
+  check("…and a count that takes the note in: unchecked, never failed", is(await verifyClaim("n.csv", noted, { file: "n.csv", rows: 3 }), "unchecked"));
+  // The word only lower down — a category, say — is not the header: a column named wrongly is unchecked, not a failure.
+  const lower = enc.encode("Item,Paid\na,1\nb,2\nAmount,3\n");
+  check("a column named only lower down: unchecked, never a failure", is(await verifyClaim("l2.csv", lower, { file: "l2.csv", total: 3, in: "Amount" }), "unchecked"));
   check("a title above the header, its column named", is(await verifyClaim("h.csv", enc.encode("Expenses 2026,,\n\nItem,Amount\na,1\nb,2\n"), { file: "h.csv", rows: 2, total: 3, in: "amount" }), "passed"));
   check("only a header", is(await verifyClaim("h.csv", enc.encode("Item,Amount\n"), { file: "h.csv", rows: 0, total: 0, in: "Amount" }), "passed", "0 rows, total 0.00"));
   check("a column it does not have: unchecked", is(await verifyClaim("c.csv", csv, { file: "c.csv", total: 1, in: "Price" }), "unchecked"));

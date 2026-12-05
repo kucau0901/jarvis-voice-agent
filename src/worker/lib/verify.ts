@@ -62,7 +62,7 @@ const mb = (n: number) => `${n / 1_000_000} MB`;
 /** A number as a program writes one into a CSV: no currency, perhaps thousands commas. */
 const NUMBER = /^-?(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 /** How a person heads a totals row, in English or Malay; "Summary" or "Totally" is a word, not a label. */
-const TOTALS = /^(?:grand\s+total|totals?|sum|jumlah)(?!\p{L})/iu;
+const TOTALS = /^(?:grand\s+total|sub-?totals?|totals?|sum|jumlah)(?!\p{L})/iu;
 
 /** What the file says against what the job said of it. Never throws: whatever goes wrong is "unchecked", with why. */
 export async function verifyClaim(name: string, bytes: Uint8Array, claim: Claim): Promise<CheckOutcome> {
@@ -88,24 +88,51 @@ function isTotals(r: Row): boolean {
   return first !== undefined && TOTALS.test(first.text.trim()) && (formula || number);
 }
 
+/** How far right a row reaches: a note under the sheet stops at its first column. */
+const extent = (r: Row | undefined) => (r ? r.reduce((n, c, i) => (filled(c) ? i + 1 : n), 0) : 0);
+/** How many rows are looked through for the header: a title or two above it, and no further. */
+const HEADER_ROWS = 10;
+
 function judged(all: Row[], claim: Claim): CheckOutcome {
   const used = all.filter((r) => r.some(filled));
+  if (!used.length) return { outcome: "unchecked", why: "it has no rows", facts: { rows: 0 } };
   const want = claim.in?.trim().toLowerCase();
-  // A title above the header ("Expenses 2026") is not a row: where a column is named, its header is the row naming it;
-  // else a lone cell over a row of several is a title.
-  const named = want ? used.findIndex((r) => r.some((c) => c.text.trim().toLowerCase() === want)) : -1;
-  const at = named >= 0 ? named : filledIn(used[0]) === 1 && filledIn(used[1]) >= 2 ? 1 : 0;
-  const header = used[at] ?? [];
-  const data = used.slice(at + 1);
-  const last = data.at(-1);
-  const totals = last !== undefined && isTotals(last);
-  if (totals) data.pop();
+  const label = claim.in?.trim().slice(0, 60) ?? "";
+  // The header: the row naming the column, among the first few (`Expenses 2026` may stand above it); else the first row,
+  // past a lone title cell. A word that only appears lower down — a category, a totals row — is not the header.
+  let at = 0;
+  if (want) {
+    // Only above the first row holding a number: a word further down is a category or a total, never the header.
+    const first = used.findIndex((r) => r.some((c) => c.num !== undefined));
+    at = used.slice(0, Math.max(1, first < 0 ? Math.min(used.length, HEADER_ROWS) : first)).findIndex((r) => filledIn(r) >= 2 && r.some((c) => c.text.trim().toLowerCase() === want));
+    if (at < 0) return { outcome: "unchecked", why: `it has no column called "${label}"`, facts: { rows: 0 } };
+  } else if (filledIn(used[0]) === 1 && filledIn(used[1]) >= 2) at = 1;
+  const header = used[at]!;
+  const reach = extent(header);
+  const col = want ? header.findIndex((c) => c.text.trim().toLowerCase() === want) : -1;
+  let kept = 0;
+  let notes = 0;
+  let saidTotal: number | undefined;
+  const data: Row[] = [];
+  for (const r of used.slice(at + 1)) {
+    if (isTotals(r)) {
+      kept++;
+      const c = col >= 0 ? r[col] : undefined;
+      // Only a number it wrote itself: a formula's saved value is stale as often as not, and is left alone.
+      if (c && c.num !== undefined) saidTotal = c.num;
+      continue;
+    }
+    // A line that stops short of the last column is a note under the sheet ("Source: bank statement"), not one of its rows.
+    if (extent(r) < reach) {
+      notes++;
+      continue;
+    }
+    data.push(r);
+  }
   const rows = data.length;
   let total: number | undefined;
   if (claim.total !== undefined) {
     if (!want) return { outcome: "unchecked", why: "no column was named for its total", facts: { rows } };
-    const label = claim.in!.trim().slice(0, 60);
-    const col = named >= 0 ? header.findIndex((c) => c.text.trim().toLowerCase() === want) : -1;
     if (col < 0) return { outcome: "unchecked", why: `it has no column called "${label}"`, facts: { rows } };
     const cells = data.map((r) => r[col]).filter(filled) as Cell[];
     // Summed as nought, a formula or a number kept as text would call a right total wrong.
@@ -113,12 +140,18 @@ function judged(all: Row[], claim: Claim): CheckOutcome {
     if (cells.some((c) => c.num === undefined)) return { outcome: "unchecked", why: `a value in "${label}" is not a number`, facts: { rows } };
     total = cells.reduce((sum, c) => sum + c.num!, 0);
   }
-  // A model may count the totals row it wrote; any other count is its own.
-  const rowsRight = claim.rows === undefined || claim.rows === rows || (totals && claim.rows === rows + 1);
-  const wrong = [
-    ...(!rowsRight ? [`${count(rows)}, not ${claim.rows!.toLocaleString("en-US")}`] : []),
-    ...(total !== undefined && claim.total !== undefined && Math.abs(total - claim.total) > TOLERANCE ? [`total ${money(total)}, not ${money(claim.total)}`] : []),
-  ];
+  const wrong: string[] = [];
+  // A count that takes in a totals or subtotal row it wrote is taken: from the lines to the lines and each of those.
+  const counted = kept > 0 && claim.rows !== undefined && claim.rows > rows && claim.rows <= rows + kept;
+  if (claim.rows !== undefined && claim.rows !== rows && !counted) {
+    // A sheet with notes under it may have been counted either way: which rows are its own is not something this can
+    // know, so it is unchecked rather than called wrong. A totals row it counted is allowed above, and nothing else is.
+    if (notes) return { outcome: "unchecked", why: `${count(rows)} could be counted, and it may have counted the notes too`, facts: { rows, ...(total !== undefined ? { total } : {}) } };
+    wrong.push(`${count(rows)}, not ${claim.rows.toLocaleString("en-US")}`);
+  }
+  // A totals row it wrote: its own number, where there is one, has to agree with the lines above it.
+  if (total !== undefined && saidTotal !== undefined && Math.abs(saidTotal - total) > TOLERANCE) wrong.push(`its total says ${money(saidTotal)}, its lines add up to ${money(total)}`);
+  if (total !== undefined && claim.total !== undefined && Math.abs(total - claim.total) > TOLERANCE) wrong.push(`total ${money(total)}, not ${money(claim.total)}`);
   const facts = { rows, ...(total !== undefined ? { total } : {}) };
   if (wrong.length) return { outcome: "failed", why: wrong.join("; "), facts };
   return { outcome: "passed", why: [count(rows), ...(total !== undefined ? [`total ${money(total)}`] : [])].join(", "), facts };
