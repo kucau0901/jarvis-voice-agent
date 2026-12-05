@@ -4,7 +4,7 @@ import type { Tool } from "../tools/registry.ts";
 import { jobRows } from "./job-chain.ts";
 import { linksIn, searchedIn } from "./links.ts";
 import { asQuotedData, tidy, unquoted } from "./quote.ts";
-import type { Claim } from "./verify.ts";
+import { claimable, type Claim } from "./verify.ts";
 
 /**
  * A tool's long answer, in a job. A job sends its whole exchange at every step,
@@ -151,7 +151,8 @@ const AMOUNT = /^-?(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d+)$/;
 /**
  * `file=<name> rows=<n> total=<amount> in=<column>`, in any order, a value in double quotes where it has spaces; a file,
  * and rows or a total. Anything else, a key twice or one not known, and there is no claim: a check of half of what was
- * said would pass what nobody checked.
+ * said would pass what nobody checked. Nor is a count past a safe whole number, or an amount past what lib/verify.ts
+ * checks (`claimable`): digits enough to make Infinity are no claim, rather than one that could pass.
  */
 export function claimOf(said: string): Claim | undefined {
   const got = new Map<string, string>();
@@ -171,12 +172,13 @@ export function claimOf(said: string): Claim | undefined {
   const col = got.get("in");
   if (!file || (rows === undefined && total === undefined)) return undefined;
   if ((rows !== undefined && !COUNT.test(rows)) || (total !== undefined && !AMOUNT.test(total))) return undefined;
-  return {
+  const claim: Claim = {
     file,
     ...(rows !== undefined ? { rows: Number(rows.replace(/,/g, "")) } : {}),
     ...(total !== undefined ? { total: Number(total.replace(/,/g, "")) } : {}),
     ...(col !== undefined ? { in: col } : {}),
   };
+  return claimable(claim) ? claim : undefined;
 }
 
 /** The same as words, for a message or a model: at most `most` of each. */

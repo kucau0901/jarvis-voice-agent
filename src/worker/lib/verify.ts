@@ -11,17 +11,29 @@ import { readZip, ZipError, type ZipFile } from "./zip.ts";
  * Three outcomes, and only one of them a verdict. "failed" is said only when
  * the file was read and its numbers really differ. Anything read ambiguously
  * is "unchecked", which changes nothing said: a job is never called wrong for
- * what this could not read. So a summed column holding a formula (its value is
- * whatever was last saved, or nothing), or text, or anything else that is not
- * a plain number, leaves the total unchecked rather than summed as nought; so
- * does a claim that names no column to sum, and a sheet too big, too wide or
- * too broken to read in little time and memory. A row that is a total or a
- * subtotal (a formula with no number of its own, or a row labelled Total,
- * Subtotal, Sum, Jumlah…) is not one of the lines, and a count that takes one
- * in is taken; a note under the sheet, one cell on a line of its own, is not
- * a line either, and a count that might have taken one in is unchecked, never
- * called wrong. Where the file states its own total as a
- * number, that number must agree with the lines above it.
+ * what this could not read.
+ *
+ * Only one layout is read, on purpose, and nothing is guessed past it: the
+ * first sheet (or a CSV), its first row the header (or a single-cell title,
+ * then the header), each row under it one flat line, and at most these two at
+ * the end: one total row, two cells filled, its first an exact label (Total,
+ * Totals, Grand total, Sum, Jumlah, Jumlah besar, a colon after it or not) and
+ * its other the figure; under that, lines that are one cell each, beginning
+ * Note: or Source:, with no digit in them. Anything else is unchecked: a
+ * subtotal in any cell of any row (English or Malay), a total-like label
+ * anywhere else ("Total Gas", a second Total), a total row with more in it, a
+ * row with only one cell filled, a header that names a column twice or is not
+ * text, a filled cell under no header. A formula is never worked out, and a
+ * formula at the end of the lines is a line, not a total.
+ *
+ * The count is of the lines alone; one that is more by no more than the total
+ * row and the notes is unchecked, never passed. A total is the sum of the named
+ * column's plain numbers; a blank, text or a formula there leaves it unchecked.
+ * Every amount, the claim's, each cell's, the total row's figure and the running
+ * sum of their sizes, must be finite and within a billion either way: outside
+ * that it is unchecked, so a float's overflow or loss of the cent never decides.
+ * A total row's plain number must agree with the lines; a formula there is not
+ * read. A pass says the lines matched the claim, and no more.
  */
 
 export interface Claim {
@@ -64,12 +76,36 @@ const count = (n: number) => `${n.toLocaleString("en-US")} ${n === 1 ? "row" : "
 const mb = (n: number) => `${n / 1_000_000} MB`;
 /** A number as a program writes one into a CSV: no currency, perhaps thousands commas. */
 const NUMBER = /^-?(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?$/;
-/** How a person heads a totals row, in English or Malay; "Summary" or "Totally" is a word, not a label. */
-const TOTALS = /^(?:grand\s+total|sub-?totals?|totals?|sum|jumlah)(?!\p{L})/iu;
+/** A number as an office suite saves one in a sheet: plain decimal, an exponent perhaps; never hex, Infinity or blanks, which Number() would take. */
+const SAVED_NUMBER = /^-?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
+/** Every amount looked at, and the sum of their sizes: within it a double holds the cent with room to spare. */
+const MAX_AMOUNT = 1_000_000_000;
+/** The one total row's label, as people write it in English or Malay, and nothing more in the cell. */
+const TOTAL_LABEL = /^(?:grand\s+total|totals?|sum|jumlah(?:\s+besar)?)\s*:?$/i;
+/** What begins like a total: anywhere but that one row's label, unchecked. "Summary" or "Totally" is a word, not a label. */
+const TOTAL_LIKE = /^(?:grand\s+total|totals?|sum|jumlah)(?!\p{L})/iu;
+/** A subtotal, anywhere in a cell: Subtotal, Sub-total, Sub total; Subjumlah, Jumlah kecil, Jumlah separa, Jumlah sementara. */
+const SUBTOTAL = /(?<!\p{L})(?:sub[\s-]?totals?|sub[\s-]?jumlah|jumlah\s+(?:kecil|separa|sementara))(?!\p{L})/iu;
+/** A note under the table, labelled as one. */
+const FOOTER = /^(?:notes?|sources?)\s*:/i;
+
+const inRange = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && Math.abs(n) <= MAX_AMOUNT;
+
+/** Whether a claim is one this checks: a count that is a safe whole number, an amount in range, and one of them at least. */
+export function claimable(c: Claim): boolean {
+  return (
+    (c.rows !== undefined || c.total !== undefined) &&
+    (c.rows === undefined || (Number.isSafeInteger(c.rows) && c.rows >= 0)) &&
+    (c.total === undefined || inRange(c.total)) &&
+    (c.in === undefined || typeof c.in === "string")
+  );
+}
 
 /** What the file says against what the job said of it. Never throws: whatever goes wrong is "unchecked", with why. */
 export async function verifyClaim(name: string, bytes: Uint8Array, claim: Claim): Promise<CheckOutcome> {
   try {
+    // Called with a claim that did not come through claimOf (lib/job-results.ts): refused here too.
+    if (!claimable(claim)) return { outcome: "unchecked", why: "what was said of the file is not a claim this checks" };
     const ext = /\.([^.]+)$/.exec(name)?.[1]?.toLowerCase();
     const rows = ext === "csv" ? csvRows(bytes) : ext === "xlsx" ? await xlsxRows(bytes) : unreadable(`${ext ? `a .${ext} file` : "a file without an extension"} is not read here, only .xlsx and .csv`);
     return judged(rows, claim);
@@ -81,84 +117,96 @@ export async function verifyClaim(name: string, bytes: Uint8Array, claim: Claim)
 const filled = (c: Cell | undefined) => c !== undefined && (c.formula === true || c.text.trim() !== "");
 const filledIn = (r: Row | undefined) => (r ? r.filter(filled).length : 0);
 
-/** A row headed as a total: "Total", "Subtotal", "Jumlah"… — a CSV cannot hold the formula, so there it is the label. */
-function isLabelledTotals(r: Row): boolean {
-  const first = r.find(filled);
-  return first !== undefined && TOTALS.test(first.text.trim()) && (r.some((c) => c.formula) || r.some((c) => c.num !== undefined));
+const textOfCell = (c: Cell | undefined) => (c ? c.text.trim() : "");
+
+/** A labelled note under the table: one cell, no formula, no digit to be mistaken for an amount. */
+function isFooter(r: Row): boolean {
+  const cells = r.filter(filled);
+  return cells.length === 1 && !cells[0]!.formula && FOOTER.test(cells[0]!.text.trim()) && !/\d/.test(cells[0]!.text);
 }
 
-/** How many rows are looked through for the header: a title or two above it, and no further. */
-const HEADER_ROWS = 10;
+/** Its reasons say what kind of thing stopped it, never what a cell holds. */
+const unsure = (why: string, facts?: CheckOutcome["facts"]): CheckOutcome => ({ outcome: "unchecked", why, ...(facts ? { facts } : {}) });
 
 function judged(all: Row[], claim: Claim): CheckOutcome {
   const used = all.filter((r) => r.some(filled));
   if (!used.length) return { outcome: "unchecked", why: "it has no rows", facts: { rows: 0 } };
+  // The header is the first row, or the second under a title of one plain cell; it is never looked for lower down.
+  const titled = filledIn(used[0]) === 1 && !used[0]!.find(filled)!.formula && filledIn(used[1]) >= 2;
+  const at = titled ? 1 : 0;
+  const header = used[at]!;
+  if (filledIn(header) < 2 || header.some((c) => c.formula || c.num !== undefined)) return unsure("its header row could not be told, and only a flat table is checked");
+  const names = header.map((c) => (filled(c) ? c.text.trim().toLowerCase() : ""));
+  const named = names.filter(Boolean);
+  if (new Set(named).size !== named.length) return unsure("its header names a column twice");
   const want = claim.in?.trim().toLowerCase();
   const label = claim.in?.trim().slice(0, 60) ?? "";
-  // The header: the row naming the column, among the first few (`Expenses 2026` may stand above it); else the first row,
-  // past a lone title cell. A word that only appears lower down — a category, a totals row — is not the header.
-  let at = 0;
-  if (want) {
-    // Only above the first row holding a number: a word further down is a category or a total, never the header.
-    const first = used.findIndex((r) => r.some((c) => c.num !== undefined));
-    at = used.slice(0, Math.max(1, first < 0 ? Math.min(used.length, HEADER_ROWS) : first)).findIndex((r) => filledIn(r) >= 2 && r.some((c) => c.text.trim().toLowerCase() === want));
-    if (at < 0) return { outcome: "unchecked", why: `it has no column called "${label}"`, facts: { rows: 0 } };
-  } else if (filledIn(used[0]) === 1 && filledIn(used[1]) >= 2) at = 1;
-  const header = used[at]!;
-  const col = want ? header.findIndex((c) => c.text.trim().toLowerCase() === want) : -1;
-  let kept = 0;
-  let notes = 0;
-  let unclear = false;
-  let saidTotal: number | undefined;
-  const data: Row[] = [];
+  const col = want ? names.indexOf(want) : -1;
+  if (want && col < 0) return unsure(`it has no column called "${label}"`);
+
   const body = used.slice(at + 1);
-  for (const [i, r] of body.entries()) {
-    const last = i === body.length - 1;
-    const labelled = isLabelledTotals(r);
-    // A last row of formulas with no number of its own is a total the workshop wrote (JOB_FILES asks for one); a row of
-    // formulas among the lines is their working (=B2*C2), and is one of them.
-    const summed = last && r.some((c) => c.formula) && !r.some((c) => c.num !== undefined);
-    if (labelled || summed) {
-      kept++;
-      const c = col >= 0 ? r[col] : undefined;
-      // Only a number it wrote itself: a formula's saved value is stale as often as not, and is left alone.
-      if (labelled && c && c.num !== undefined) saidTotal = c.num;
-      continue;
-    }
-    // A note under the sheet ("Source: bank statement") is one cell, not a line of it.
-    if (filledIn(r) === 1) {
-      notes++;
-      if (col >= 0 && filled(r[col])) unclear = true;
-      continue;
-    }
-    data.push(r);
+  // Labelled notes under it, stripped from the end before its total row is looked for.
+  let footers = 0;
+  while (body.length && isFooter(body.at(-1)!)) {
+    body.pop();
+    footers++;
   }
-  if (unclear) return { outcome: "unchecked", why: "a row of it may be a total or a note, so its lines could not be counted", facts: { rows: data.length } };
-  const rows = data.length;
+  for (const r of body) {
+    if (r.some((c) => SUBTOTAL.test(c.text))) return unsure("it has a subtotal, and only a flat table is checked");
+    if (r.some((c, i) => filled(c) && !names[i])) return unsure("a cell in it is under no header");
+  }
+  // The one total row: last, its label exact and first, one figure after it, nothing else.
+  let figure: { at: number; cell: Cell } | undefined;
+  const last = body.at(-1);
+  if (last && last.some((c) => TOTAL_LIKE.test(c.text.trim()))) {
+    const where = last.flatMap((c, i) => (filled(c) ? [i] : []));
+    const l = where[0]!;
+    const f = where[1];
+    const cell = f === undefined ? undefined : last[f];
+    const plain = where.length === 2 && !last[l]!.formula && TOTAL_LABEL.test(textOfCell(last[l])) && cell !== undefined && (cell.formula === true || cell.num !== undefined);
+    if (!plain || f === undefined || !cell) return unsure("its last row looks like a total but is not one plain total row");
+    figure = { at: f, cell };
+    body.pop();
+  }
+  if (body.some((r) => r.some((c) => TOTAL_LIKE.test(c.text.trim())))) return unsure("a row among its lines looks like a total");
+  if (body.some((r) => filledIn(r) < 2)) return unsure("a row of it has a single cell filled, so its lines could not be told");
+
+  const rows = body.length;
   let total: number | undefined;
   if (claim.total !== undefined) {
-    if (!want) return { outcome: "unchecked", why: "no column was named for its total", facts: { rows } };
-    if (col < 0) return { outcome: "unchecked", why: `it has no column called "${label}"`, facts: { rows } };
-    const cells = data.map((r) => r[col]).filter(filled) as Cell[];
-    // Summed as nought, a formula or a number kept as text would call a right total wrong.
-    if (cells.some((c) => c.formula)) return { outcome: "unchecked", why: `the numbers in "${label}" are formulas, not values`, facts: { rows } };
-    if (cells.some((c) => c.num === undefined)) return { outcome: "unchecked", why: `a value in "${label}" is not a number`, facts: { rows } };
-    total = cells.reduce((sum, c) => sum + c.num!, 0);
+    if (col < 0) return unsure("no column was named for its total", { rows });
+    // Summed as nought, a blank, a formula or a number kept as text would call a right total wrong.
+    let sum = 0;
+    let size = 0;
+    for (const r of body) {
+      const c = r[col];
+      if (!c || !filled(c)) return unsure(`a value in "${label}" is blank`, { rows });
+      if (c.formula) return unsure(`the numbers in "${label}" are formulas, not values`, { rows });
+      const v = c.num;
+      if (v === undefined) return unsure(`a value in "${label}" is not a number`, { rows });
+      size += Math.abs(v);
+      // Each value, and the sum of their sizes (which bounds every running sum): past it, a float could pass anything.
+      if (!inRange(v) || !inRange(size)) return unsure(`the values in "${label}" are past the range checked`, { rows });
+      sum += v;
+    }
+    total = sum;
+    if (figure && figure.at !== col) return unsure("its total row's figure is not in the named column", { rows });
   }
+  // Its own total, where it wrote one as a plain number, has to agree with the lines above it; a formula is not read.
+  const said = figure && !figure.cell.formula ? figure.cell.num : undefined;
+  if (total !== undefined && said !== undefined && !inRange(said)) return unsure("its total row's figure is past the range checked", { rows });
   const wrong: string[] = [];
-  // A count that takes in a totals or subtotal row it wrote is taken: from the lines to the lines and each of those.
-  const counted = kept > 0 && claim.rows !== undefined && claim.rows > rows && claim.rows <= rows + kept;
-  if (claim.rows !== undefined && claim.rows !== rows && !counted) {
-    // A sheet with notes under it may have been counted either way: which rows are its own is not something this can
-    // know, so it is unchecked rather than called wrong. A totals row it counted is allowed above, and nothing else is.
-    if (notes) return { outcome: "unchecked", why: `${count(rows)} could be counted, and it may have counted the notes too`, facts: { rows, ...(total !== undefined ? { total } : {}) } };
-    wrong.push(`${count(rows)}, not ${claim.rows.toLocaleString("en-US")}`);
+  // The count is of the lines; one more by no more than its total row and notes may have taken them in, and is unchecked.
+  let maybe = false;
+  if (claim.rows !== undefined && claim.rows !== rows) {
+    if (claim.rows > rows && claim.rows <= rows + (figure ? 1 : 0) + footers) maybe = true;
+    else wrong.push(`${count(rows)}, not ${claim.rows.toLocaleString("en-US")}`);
   }
-  // A totals row it wrote: its own number, where there is one, has to agree with the lines above it.
-  if (total !== undefined && saidTotal !== undefined && Math.abs(saidTotal - total) > TOLERANCE) wrong.push(`its total says ${money(saidTotal)}, its lines add up to ${money(total)}`);
+  if (total !== undefined && said !== undefined && Math.abs(said - total) > TOLERANCE) wrong.push(`its total says ${money(said)}, its lines add up to ${money(total)}`);
   if (total !== undefined && claim.total !== undefined && Math.abs(total - claim.total) > TOLERANCE) wrong.push(`total ${money(total)}, not ${money(claim.total)}`);
   const facts = { rows, ...(total !== undefined ? { total } : {}) };
   if (wrong.length) return { outcome: "failed", why: wrong.join("; "), facts };
+  if (maybe) return unsure("its count may take in its total row or a note", facts);
   return { outcome: "passed", why: [count(rows), ...(total !== undefined ? [`total ${money(total)}`] : [])].join(", "), facts };
 }
 
@@ -171,17 +219,21 @@ function csvRows(bytes: Uint8Array): Row[] {
   let row: string[] = [];
   let cell = "";
   let quoted = false;
+  /** Just past a cell's closing quote: only a comma or the line's end may follow. */
+  let closed = false;
   let cells = 0;
+  const broken = "its quoting is broken, so its cells could not be told";
   const endCell = () => {
     if (row.length >= MAX_COLUMNS) unreadable(`it has more than ${MAX_COLUMNS} columns`);
     if (++cells > MAX_CELLS) unreadable(`it has more than ${MAX_CELLS.toLocaleString("en-US")} cells`);
     row.push(cell);
     cell = "";
+    closed = false;
   };
   const endRow = () => {
     endCell();
     if (rows.length >= MAX_ROWS) unreadable(`it has more than ${MAX_ROWS.toLocaleString("en-US")} rows`);
-    rows.push(row.map((t) => ({ text: t, ...(NUMBER.test(t.trim()) ? { num: Number(t.trim().replace(/,/g, "")) } : {}) })));
+    rows.push(row.map((t) => ({ text: t, ...numberOf(t) })));
     row = [];
   };
   for (let i = 0; i < text.length; i++) {
@@ -191,16 +243,32 @@ function csvRows(bytes: Uint8Array): Row[] {
       else if (text[i + 1] === '"') {
         cell += '"';
         i++;
-      } else quoted = false;
-    } else if (ch === '"') quoted = true;
-    else if (ch === ",") endCell();
+      } else {
+        quoted = false;
+        closed = true;
+      }
+    } else if (ch === ",") endCell();
     else if (ch === "\n" || ch === "\r") {
       if (ch === "\r" && text[i + 1] === "\n") i++;
       endRow();
+    } else if (closed) unreadable(broken);
+    else if (ch === '"') {
+      // A quote opens a cell, or is doubled inside one: anywhere else the cells would be guessed at.
+      if (cell !== "") unreadable(broken);
+      quoted = true;
     } else cell += ch;
   }
-  if (cell !== "" || row.length) endRow();
+  if (quoted) unreadable(broken);
+  if (cell !== "" || row.length || closed) endRow();
   return rows;
+}
+
+/** A CSV cell's number, where it is one and finite: 1e999 is text here, never Infinity. */
+function numberOf(t: string): { num?: number } {
+  const s = t.trim();
+  if (!NUMBER.test(s)) return {};
+  const n = Number(s.replace(/,/g, ""));
+  return Number.isFinite(n) ? { num: n } : {};
 }
 
 /* ---------- XLSX ----------------------------------------------------------------- */
@@ -341,7 +409,7 @@ async function xlsxRows(bytes: Uint8Array): Promise<Row[]> {
       if (firstOf(c.inner, "f")) cell = { text: value, formula: true };
       else if (a.t === "s") cell = { text: shared[Number(value)] ?? "" };
       else if (a.t === "inlineStr") cell = { text: textOf(firstOf(c.inner, "is")?.inner ?? "") };
-      else if ((a.t === undefined || a.t === "n") && value.trim() !== "" && Number.isFinite(Number(value))) cell = { text: value, num: Number(value) };
+      else if ((a.t === undefined || a.t === "n") && SAVED_NUMBER.test(value.trim()) && Number.isFinite(Number(value.trim()))) cell = { text: value, num: Number(value.trim()) };
       else cell = { text: value };
       row[at] = cell;
     }

@@ -448,10 +448,15 @@ export const JOB_FILES =
   "an instruction.\n" +
   "Before you give a file, open it again with a program and check it: it opens, the counts and totals are right, " +
   "nothing is cut off. Give each finished one with give_file, and no drafts. The user gets only what give_file " +
-  "gave: say what each is in a line, and never that there is one it did not give. For a spreadsheet the user is to " +
-  "have that you checked yourself, give one line beside MISSING and ASSUMED, CHECK: file=<name> rows=<n> total=<sum> " +
-  "in=<column>, with a name in double quotes where it has spaces, rows counting neither the header nor a totals row, " +
-  "and the total summed from the numbers, not read from the formula cell.";
+  "gave: say what each is in a line, and never that there is one it did not give.\n" +
+  "Where a table of items or amounts suits what the user asked, make it a flat one: on the first sheet, one header " +
+  "row with a name for every column (a one-cell title above it at most), one row per item, no subtotals or groups, " +
+  "and at most one last row of two cells, the label Total and its figure in the amount column; a Note: or Source: " +
+  "line under it only if needed, with no numbers in it. Never change what the user asked for to fit this. Only for " +
+  "such a flat spreadsheet that you checked yourself, give one line beside MISSING and ASSUMED, CHECK: file=<name> " +
+  "rows=<n> total=<sum> in=<column>, with a name in double quotes where it has spaces, rows counting only the item " +
+  "rows (not the header, the total row or a note), and the total summed by a program from that column's numbers, " +
+  "not read from the formula cell. For any other layout, give no CHECK line.";
 
 /** For one that builds (lib/build-tools.ts), after JOB_FILES: with what it has to publish. */
 export const jobBuild = (reach: { sites: boolean; repo: string | null; claude?: boolean }): string =>

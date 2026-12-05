@@ -25,6 +25,12 @@ of every release, and in the [README](README.md#updating).
   someone else wrote), Jarvis says what it found and may start a background job to look
   further. It says so only once the job has started. That
   job only reads: it is offered no tool that acts or proposes, whatever you may reach.
+- **Spreadsheet evidence in Jobs.** For a supported flat `.xlsx` or `.csv` table,
+  Jarvis reads back the file to check its stated row count and sum of values.
+  A mismatch is listed under **Not done**; a layout or value it cannot check is
+  shown as **Not checked**, not called wrong. This compares the file with what
+  the job said about it; it does not check against the original receipts or
+  work out formulas.
 
 ## [2.14.0] - 2026-12-02
 

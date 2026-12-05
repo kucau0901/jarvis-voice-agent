@@ -28,6 +28,22 @@ console.log("the claim");
   for (const b of bad) check(`not a claim: ${JSON.stringify(b)}`, claimOf(b) === undefined, claimOf(b));
 }
 
+// PR #71 HOLD #2: a claim is a finite amount within the range checked (lib/verify.ts, a billion either way) and a count
+// that is a safe whole number. One past that, or one Number turns into Infinity, is no claim: never one that could pass.
+console.log("\na claim's numbers, in range");
+{
+  const out = [
+    `file=a.csv total=${"9".repeat(400)} in=x`, "file=a.csv total=1000000000.01 in=x", "file=a.csv total=-1,000,000,001 in=x",
+    `file=a.csv rows=${"9".repeat(400)}`, "file=a.csv rows=9007199254740993", 'file=a.csv total="" in=x', 'file=a.csv total=" " in=x',
+    "file=a.csv total= in=x", "file=a.csv total=1e3 in=x", "file=a.csv total=0x10 in=x", "file=a.csv total=Infinity in=x", "file=a.csv total=NaN in=x",
+  ];
+  for (const b of out) check(`out of range, blank or not a number: no claim: ${JSON.stringify(b.slice(0, 60))}`, claimOf(b) === undefined, claimOf(b));
+  check("a billion, the edge of the range, either way: a claim", claimOf("file=a.csv total=1,000,000,000 in=x")?.total === 1e9 && claimOf("file=a.csv total=-1000000000 in=x")?.total === -1e9);
+  check("a count of nought is a count", claimOf("file=a.csv rows=0")?.rows === 0);
+  const late = flagsOf(`CHECK: file=a.csv total=${"9".repeat(400)} in=x\n\nDone.`);
+  check("a CHECK line out of range: no claim, and taken out all the same", late.check === undefined && late.rest === "Done.", late);
+}
+
 console.log("\namong the lines it begins with");
 {
   const f = flagsOf('MISSING: the May receipts\nCHECK: file="May costs.xlsx" rows=10 total=1,234.50 in=Amount\nASSUMED: ringgit\n\nThe sheet has every bill.');
