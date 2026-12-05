@@ -129,6 +129,12 @@ export async function runDelegation(
             asAddress(ev, h.address);
             break;
 
+          case "job":
+            // A background job started for this question: logged only. When one was, the result already says so,
+            // and the live voice says that once.
+            h.log("[delegate.job]", { id: ev.id, title: ev.title });
+            break;
+
           case "used":
             // Factual record of what actually ran, so Jarvis can answer "which
             // system did you use" instead of guessing from his own narration.

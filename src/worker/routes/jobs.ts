@@ -29,7 +29,7 @@ import { WORKSHOP_TOOLS, workshopTools } from "../lib/workshop-tools.ts";
 import { mailFile } from "../lib/mail-file.ts";
 import { googleConfig } from "../lib/google.ts";
 import { ASK_MS, openLines, openQuestions, unfinished, untold, workTools, type Said } from "../lib/job-tools.ts";
-import { RESEARCH_MONTHLY_DEFAULT, helperTool, jobTool, limitsOf, reachOf, webTool, sharesLeft, usageEntry, wordsOf, type Job, type JobDeps, type Step } from "../lib/jobs.ts";
+import { RESEARCH_MONTHLY_DEFAULT, heldTool, helperTool, jobTool, limitsOf, reachOf, webTool, sharesLeft, usageEntry, wordsOf, type Job, type JobDeps, type Step } from "../lib/jobs.ts";
 import { citationsOf, markUnseen } from "../lib/links.ts";
 import { toCsv } from "../lib/research-table.ts";
 import { HELPER_FILES, JOB_FILES, jobBuild, JOB_HELPERS, MERGE_INSTRUCTIONS, PLAN_INSTRUCTIONS, RAN_OUT, RESEARCH_CHECK, TABLE_CHECK, TABLE_MERGE_INSTRUCTIONS, TABLE_PLAN_INSTRUCTIONS, TABLE_TEAM_INSTRUCTIONS, TEAM_INSTRUCTIONS, wrapUp } from "../lib/router-prompt.ts";
@@ -218,9 +218,10 @@ export function jobEngine(
     // A job that may act proposes instead (lib/proposals.ts); on the web it has nothing to act on.
     // A helper only reads, and has nothing of its person's past: less than the job, whatever its brief says.
     // Given a repository, which may be private, it has no way out beside it: no search, and nothing that asks elsewhere.
-    const toolFilter = job.repo ? () => false : web ? webTool : helper ? helperTool : (t: { name: string }) => jobTool(t) || proposable(t) || t.name === mailSend.name;
+    // One Jarvis started by itself (Job.held) only reads: nothing to propose, nothing that acts by itself.
+    const toolFilter = job.repo ? () => false : web ? webTool : helper ? helperTool : job.held ? heldTool : (t: { name: string }) => jobTool(t) || proposable(t) || t.name === mailSend.name;
     const prepared = await prepareRouter(env, turns, signal(stop), grants, { surface: research ? "research" : "job", reach: reachOf(job), toolFilter, ...(helper ? { helper: true as const } : {}) });
-    const p = web || helper ? prepared : proposing(prepared, job);
+    const p = web || helper || job.held ? prepared : proposing(prepared, job);
     const searches = web && !job.repo ? builtinTools(env) : [];
     // Research, and a thorough job: the stronger model, thinking hard (lib/jobs.ts "research").
     const strong = research || job.mode === "thorough";

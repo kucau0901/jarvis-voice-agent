@@ -92,6 +92,8 @@ export interface Env {
 
   /** Set to "1" to withhold web search from the router. */
   DISABLE_WEB_SEARCH?: string;
+  /** "1" lets the owner's own question in the app, out of steps, be handed to a read-only background job (routes/delegate.ts, lib/router.ts handOff). Default off. */
+  JOB_HANDOFF?: string;
 
   /**
    * Home Assistant long-lived access token, used for REST calls: the camera

@@ -634,6 +634,10 @@ export const SETTINGS: readonly SettingDef[] = [
     name: "DISABLE_WEB_SEARCH", group: "advanced", kind: "bool", default: "0",
     label: "Withhold web search", help: "Stop the router searching the web.",
   },
+  {
+    name: "JOB_HANDOFF", group: "advanced", kind: "bool", default: "0",
+    label: "Hand long questions to a job", help: "When a question you ask in the app (live voice or typed, nothing attached) runs out of steps after only looking through your own things, and nothing someone else wrote, Jarvis gives what it found and may start a background job that only reads, to look further. Off: it offers to, as before.",
+  },
 ];
 
 /**

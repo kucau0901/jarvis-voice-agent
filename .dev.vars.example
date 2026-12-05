@@ -54,6 +54,13 @@ HA_BASE_URL="https://home.example.com"
 # HA_ASSIST="1"
 # HA_ASSIST_LANGUAGE="en"
 
+# The owner's own question in the app (live voice or typed) that runs out of
+# steps after only reading their own things: what was found is said, and a
+# background job that only reads may look further. Optional; also in the
+# settings panel under Advanced.
+# JOB_HANDOFF: "1" turns it on; off, it only offers to carry on (default 0).
+# JOB_HANDOFF="0"
+
 # Even Realities G2 glasses (POST /api/v1/chat/completions). All optional.
 # G2_CHAR_BUDGET: characters the glasses show before cutting off (default 350).
 # G2_WAIT_S: seconds to wait for an answer; the Even app hangs up at 300 (default 240).
