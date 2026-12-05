@@ -22,8 +22,9 @@ import { readZip, ZipError, type ZipFile } from "./zip.ts";
  * Note: or Source:, with no digit in them. Anything else is unchecked: a
  * subtotal in any cell of any row (English or Malay), a total-like label
  * anywhere else ("Total Gas", a second Total), a total row with more in it, a
- * row with only one cell filled, a header that names a column twice or is not
- * text, a filled cell under no header. A formula is never worked out, and a
+ * row with only one cell filled, a gap before or within the detail rows,
+ * a header that names a column twice or is not text, a filled cell under no
+ * header. A formula is never worked out, and a
  * formula at the end of the lines is a line, not a total.
  *
  * The count is of the lines alone; one that is more by no more than the total
@@ -82,8 +83,8 @@ const SAVED_NUMBER = /^-?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 const MAX_AMOUNT = 1_000_000_000;
 /** The one total row's label, as people write it in English or Malay, and nothing more in the cell. */
 const TOTAL_LABEL = /^(?:grand\s+total|totals?|sum|jumlah(?:\s+besar)?)\s*:?$/i;
-/** What begins like a total: anywhere but that one row's label, unchecked. "Summary" or "Totally" is a word, not a label. */
-const TOTAL_LIKE = /^(?:grand\s+total|totals?|sum|jumlah)(?!\p{L})/iu;
+/** A whole total word anywhere in a cell: both "Total Gas" and "Food total" are ambiguous, but not "Summary". */
+const TOTAL_LIKE = /(?<!\p{L})(?:totals?|sum|jumlah|(?:amount|balance)\s+due)(?!\p{L})/iu;
 /** A subtotal, anywhere in a cell: Subtotal, Sub-total, Sub total; Subjumlah, Jumlah kecil, Jumlah separa, Jumlah sementara. */
 const SUBTOTAL = /(?<!\p{L})(?:sub[\s-]?totals?|sub[\s-]?jumlah|jumlah\s+(?:kecil|separa|sementara))(?!\p{L})/iu;
 /** A note under the table, labelled as one. */
@@ -116,6 +117,7 @@ export async function verifyClaim(name: string, bytes: Uint8Array, claim: Claim)
 
 const filled = (c: Cell | undefined) => c !== undefined && (c.formula === true || c.text.trim() !== "");
 const filledIn = (r: Row | undefined) => (r ? r.filter(filled).length : 0);
+const empty = (r: Row) => !r.some(filled);
 
 const textOfCell = (c: Cell | undefined) => (c ? c.text.trim() : "");
 
@@ -129,12 +131,14 @@ function isFooter(r: Row): boolean {
 const unsure = (why: string, facts?: CheckOutcome["facts"]): CheckOutcome => ({ outcome: "unchecked", why, ...(facts ? { facts } : {}) });
 
 function judged(all: Row[], claim: Claim): CheckOutcome {
-  const used = all.filter((r) => r.some(filled));
-  if (!used.length) return { outcome: "unchecked", why: "it has no rows", facts: { rows: 0 } };
+  const start = all.findIndex((r) => !empty(r));
+  if (start < 0) return unsure("it has no rows", { rows: 0 });
   // The header is the first row, or the second under a title of one plain cell; it is never looked for lower down.
-  const titled = filledIn(used[0]) === 1 && !used[0]!.find(filled)!.formula && filledIn(used[1]) >= 2;
-  const at = titled ? 1 : 0;
-  const header = used[at]!;
+  let at = start;
+  if (filledIn(all[at]) === 1 && !all[at]!.find(filled)!.formula) {
+    do at++; while (at < all.length && empty(all[at]!));
+  }
+  const header = all[at] ?? [];
   if (filledIn(header) < 2 || header.some((c) => c.formula || c.num !== undefined)) return unsure("its header row could not be told, and only a flat table is checked");
   const names = header.map((c) => (filled(c) ? c.text.trim().toLowerCase() : ""));
   const named = names.filter(Boolean);
@@ -144,12 +148,15 @@ function judged(all: Row[], claim: Claim): CheckOutcome {
   const col = want ? names.indexOf(want) : -1;
   if (want && col < 0) return unsure(`it has no column called "${label}"`);
 
-  const body = used.slice(at + 1);
-  // Labelled notes under it, stripped from the end before its total row is looked for.
+  const body = all.slice(at + 1);
+  // Empty lines at the bottom or between recognised footers do not affect the detail table.
+  const trimEnd = () => { while (body.length && empty(body.at(-1)!)) body.pop(); };
+  trimEnd();
   let footers = 0;
   while (body.length && isFooter(body.at(-1)!)) {
     body.pop();
     footers++;
+    trimEnd();
   }
   for (const r of body) {
     if (r.some((c) => SUBTOTAL.test(c.text))) return unsure("it has a subtotal, and only a flat table is checked");
@@ -167,17 +174,20 @@ function judged(all: Row[], claim: Claim): CheckOutcome {
     if (!plain || f === undefined || !cell) return unsure("its last row looks like a total but is not one plain total row");
     figure = { at: f, cell };
     body.pop();
+    trimEnd();
   }
+  if (body.some(empty)) return unsure("it has a gap before or within its rows, and only one contiguous table is checked");
   if (body.some((r) => r.some((c) => TOTAL_LIKE.test(c.text.trim())))) return unsure("a row among its lines looks like a total");
   if (body.some((r) => filledIn(r) < 2)) return unsure("a row of it has a single cell filled, so its lines could not be told");
 
   const rows = body.length;
   let total: number | undefined;
+  let size = 0;
   if (claim.total !== undefined) {
     if (col < 0) return unsure("no column was named for its total", { rows });
     // Summed as nought, a blank, a formula or a number kept as text would call a right total wrong.
     let sum = 0;
-    let size = 0;
+    let correction = 0;
     for (const r of body) {
       const c = r[col];
       if (!c || !filled(c)) return unsure(`a value in "${label}" is blank`, { rows });
@@ -187,9 +197,13 @@ function judged(all: Row[], claim: Claim): CheckOutcome {
       size += Math.abs(v);
       // Each value, and the sum of their sizes (which bounds every running sum): past it, a float could pass anything.
       if (!inRange(v) || !inRange(size)) return unsure(`the values in "${label}" are past the range checked`, { rows });
-      sum += v;
+      // Compensate rounding across many rows, including mixed positive and negative values.
+      const next = sum + v;
+      correction += Math.abs(sum) >= Math.abs(v) ? sum - next + v : v - next + sum;
+      sum = next;
     }
-    total = sum;
+    total = sum + correction;
+    if (!inRange(total)) return unsure("its total is past the range checked", { rows });
     if (figure && figure.at !== col) return unsure("its total row's figure is not in the named column", { rows });
   }
   // Its own total, where it wrote one as a plain number, has to agree with the lines above it; a formula is not read.
@@ -197,16 +211,17 @@ function judged(all: Row[], claim: Claim): CheckOutcome {
   if (total !== undefined && said !== undefined && !inRange(said)) return unsure("its total row's figure is past the range checked", { rows });
   const wrong: string[] = [];
   // The count is of the lines; one more by no more than its total row and notes may have taken them in, and is unchecked.
-  let maybe = false;
-  if (claim.rows !== undefined && claim.rows !== rows) {
-    if (claim.rows > rows && claim.rows <= rows + (figure ? 1 : 0) + footers) maybe = true;
-    else wrong.push(`${count(rows)}, not ${claim.rows.toLocaleString("en-US")}`);
-  }
-  if (total !== undefined && said !== undefined && Math.abs(said - total) > TOLERANCE) wrong.push(`its total says ${money(said)}, its lines add up to ${money(total)}`);
-  if (total !== undefined && claim.total !== undefined && Math.abs(total - claim.total) > TOLERANCE) wrong.push(`total ${money(total)}, not ${money(claim.total)}`);
   const facts = { rows, ...(total !== undefined ? { total } : {}) };
+  if (claim.rows !== undefined && claim.rows !== rows) {
+    if (claim.rows > rows && claim.rows <= rows + (figure ? 1 : 0) + footers) return unsure("its count may take in its total row or a note", facts);
+    wrong.push(`${count(rows)}, not ${claim.rows.toLocaleString("en-US")}`);
+  }
+  // At the half-cent boundary allow for representation error, never enough to hide a cent.
+  const differs = (a: number, b: number) => Math.abs(a - b) > TOLERANCE + 4 * Number.EPSILON * (1 + size + Math.abs(b));
+  if (total !== undefined && said !== undefined && differs(total, said)) wrong.push(`its total says ${money(said)}, its lines add up to ${money(total)}`);
+  if (total !== undefined && claim.total !== undefined && differs(total, claim.total)) wrong.push(`total ${money(total)}, not ${money(claim.total)}`);
   if (wrong.length) return { outcome: "failed", why: wrong.join("; "), facts };
-  if (maybe) return unsure("its count may take in its total row or a note", facts);
+
   return { outcome: "passed", why: [count(rows), ...(total !== undefined ? [`total ${money(total)}`] : [])].join(", "), facts };
 }
 
@@ -393,8 +408,16 @@ async function xlsxRows(bytes: Uint8Array): Promise<Row[]> {
   const data = firstOf(sheet, "sheetData")?.inner ?? "";
   const rows: Row[] = [];
   let cells = 0;
+  let rowCount = 0;
+  let previous = 0;
   for (const r of elements(data, "row")) {
-    if (rows.length >= MAX_ROWS) unreadable(`it has more than ${MAX_ROWS.toLocaleString("en-US")} rows`);
+    if (++rowCount > MAX_ROWS) unreadable(`it has more than ${MAX_ROWS.toLocaleString("en-US")} rows`);
+    const ref = attrsOf(r.attrs).r;
+    const pos = ref === undefined ? previous + 1 : /^\d{1,7}$/.test(ref) ? Number(ref) : NaN;
+    if (!Number.isSafeInteger(pos) || pos <= previous || pos > 1_048_576) unreadable("its worksheet rows are not in order");
+    // openpyxl omits unpopulated rows. One marker per gap is enough, never one allocation per missing row.
+    if (previous && pos > previous + 1) rows.push([]);
+    previous = pos;
     const row: Row = [];
     for (const c of elements(r.inner, "c")) {
       if (++cells > MAX_CELLS) unreadable(`it has more than ${MAX_CELLS.toLocaleString("en-US")} cells`);

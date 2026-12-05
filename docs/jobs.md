@@ -130,11 +130,11 @@ file itself (no model, no formula worked out). Jobs then shows *Checked against 
 claim: 12 rows, summed values 1,234.50*: the rows matched what the job said, not
 that the sheet is right. A mismatch is listed first under what is not done. Only
 this layout is read: the first sheet (or a CSV), one header row naming every
-column (a one-cell title above it at most), one row per item, at most one last
+column (a one-cell title above it at most), one row per item without gaps, at most one last
 row of two cells labelled exactly *Total*, *Totals*, *Grand total*, *Sum*,
 *Jumlah* or *Jumlah besar* with its figure, and *Note:* or *Source:* lines under
-that with no numbers. Anything else (a subtotal anywhere, a second total-like
-row such as *Total Gas*, a blank or formula in the summed column, a column named
+that with no numbers. Anything else (a subtotal anywhere, a row that looks like
+a total such as *Food total*, a blank or formula in the summed column, a column named
 twice, broken CSV quoting, amounts past a billion either way) is *Not checked*,
 which changes nothing the job said. The count leaves out the total row; one that
 may have counted it is not checked either. A total row's plain number must agree

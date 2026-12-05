@@ -37,9 +37,8 @@ const head = `<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c
 const body =
   `<row r="2"><c r="A2" t="s"><v>2</v></c><c r="B2"><v>100.25</v></c></row>` +
   `<row r="3"><c r="A3" t="s"><v>3</v></c><c r="B3" t="n"><v>200.25</v></c></row>` +
-  `<row r="4"/>` +
-  `<row r="5"><c r="A5" t="s"><v>4</v></c><c r="B5"><v>30</v></c></row>`;
-const totals = `<row r="6"><c r="A6" t="s"><v>5</v></c><c r="B6"><f>SUM(B2:B5)</f><v>330.5</v></c></row>`;
+  `<row r="4"><c r="A4" t="s"><v>4</v></c><c r="B4"><v>30</v></c></row>`;
+const totals = `<row r="5"><c r="A5" t="s"><v>5</v></c><c r="B5"><f>SUM(B2:B4)</f><v>330.5</v></c></row>`;
 const book = workbook(head + body + totals, strings);
 
 console.log("a spreadsheet: .xlsx");
@@ -68,7 +67,8 @@ console.log("a spreadsheet: .xlsx");
   const worked = workbook(`${workedHead}<row r="2"><c r="A2" t="s"><v>2</v></c><c r="B2"><f>C2*D2</f><v></v></c><c r="C2"><v>2</v></c><c r="D2"><v>3</v></c></row><row r="3"><c r="A3" t="s"><v>3</v></c><c r="B3"><f>C3*D3</f></c><c r="C3"><v>4</v></c><c r="D3"><v>5</v></c></row>`, strings);
   const workedGot = await verifyClaim("f.xlsx", worked, { file: "f.xlsx", rows: 2, total: 26, in: "Amount" });
   check("a summed column of formulas: unchecked, never failed", is(workedGot, "unchecked", `the numbers in "Amount" are formulas, not values`), workedGot);
-  const titled = workbook(`<row r="1"><c r="A1" t="inlineStr"><is><t>Expenses 2026</t></is></c></row><row r="2"/>${head.replace(/r="1"/, 'r="3"').replace(/A1/, "A3").replace(/B1/, "B3")}${body}`, strings);
+  const shifted = (head + body).replace(/r="([A-Z]*)(\d+)"/g, (_m, col, row) => `r="${col}${Number(row) + 2}"`);
+  const titled = workbook(`<row r="1"><c r="A1" t="inlineStr"><is><t>Expenses 2026</t></is></c></row><row r="2"/>${shifted}`, strings);
   const titledGot = await verifyClaim("t.xlsx", titled, { file: "t.xlsx", rows: 3, total: 330.5, in: "Amount" });
   check("a title above the header, its column named: the rows below the header", is(titledGot, "passed", "3 rows, total 330.50"), titledGot);
   check("…and with none named, a lone title over a row of several is not the header", is(await verifyClaim("t.xlsx", titled, { file: "t.xlsx", rows: 3 }), "passed"));
@@ -101,9 +101,9 @@ console.log("a spreadsheet: .xlsx");
   check("4 MB of unclosed rows: unchecked, at once", rowsOpen.got.outcome === "unchecked" && rowsOpen.ms < 2_000, rowsOpen);
   const cellsOpen = await timed(`<row r="1">${`<c r="A1"><v>1`.repeat(280_000)}</row>`);
   check("4 MB of unclosed cells: unchecked, at once", cellsOpen.got.outcome === "unchecked" && cellsOpen.ms < 2_000, cellsOpen);
-  const longTag = await timed(`<row r="1"><c ${"x".repeat(3_000)}><v>1</v></c></row>`.repeat(1_200));
+  const longTag = await timed(`<row><c ${"x".repeat(3_000)}><v>1</v></c></row>`.repeat(1_200));
   check("tags long with letters and no value: read in one pass each", longTag.ms < 2_000, longTag);
-  const many = await timed(`<row r="1">${"<c/>".repeat(150)}</row>`.repeat(2_100));
+  const many = await timed(`<row>${"<c/>".repeat(150)}</row>`.repeat(2_100));
   check("past the cells it looks at: unchecked", is(many.got, "unchecked", "it has more than 300,000 cells"), many);
   const sst = writeZip([
     { name: "xl/workbook.xml", bytes: enc.encode(`<workbook xmlns:r="r"><sheets><sheet r:id="rId1"/></sheets></workbook>`) },
@@ -128,12 +128,12 @@ console.log("a spreadsheet: .xlsx");
 
 console.log("\na spreadsheet: .csv");
 {
-  const csv = enc.encode('﻿Item,"Amount"\r\n"Rent, the flat",100.25\r\n"Power ""peak""",200.25\r\n\r\nWater,30\r\n');
+  const csv = enc.encode('﻿Item,"Amount"\r\n"Rent, the flat",100.25\r\n"Power ""peak""",200.25\r\nWater,30\r\n');
   const ok = await verifyClaim("c.csv", csv, { file: "c.csv", rows: 3, total: 330.5, in: "amount" });
   check("quoted, with commas and quotes inside, CRLF and a BOM: read as it is", is(ok, "passed", "3 rows, total 330.50"), ok);
   check("rows wrong", is(await verifyClaim("c.csv", csv, { file: "c.csv", rows: 4 }), "failed", "3 rows, not 4"));
   check("total wrong", is(await verifyClaim("c.csv", csv, { file: "c.csv", total: 330, in: "Amount" }), "failed", "total 330.50, not 330.00"));
-  const big = enc.encode('Name,Paid\n\n a,"1,000.50"\nb,2000\n');
+  const big = enc.encode('Name,Paid\n a,"1,000.50"\nb,2000\n');
   check("thousands commas are a number", is(await verifyClaim("b.csv", big, { file: "b.csv", rows: 2, total: 3000.5, in: "Paid" }), "passed"));
   const rm = enc.encode('Name,Paid\na,"1,000.50"\nb,2000\nc,RM5\n');
   check("a currency in the cell is not a number: the total unchecked, never failed", is(await verifyClaim("b.csv", rm, { file: "b.csv", rows: 3, total: 3000.5, in: "Paid" }), "unchecked", `a value in "Paid" is not a number`));
@@ -216,6 +216,38 @@ console.log("\nPR #71 holds: a flat table, or unchecked");
   check("`Total Gas` as the last row: unchecked, never failed as a wrong total", gasEnd.ok, gasEnd.got);
   const wide = await un("w.csv", csv("Item,Qty,Amount\na,1,1\nb,1,2\nTotal,2,3\n"), { rows: 2, total: 3, in: "Amount" });
   check("a total row with more than its label and one figure: unchecked", wide.ok, wide.got);
+
+  // A total word need not be at the start of its cell. No ambiguous layout should be called wrong.
+  for (const label of ["Food total", "Food – Total", "Overall total", "Kategori — jumlah"]) {
+    const got = await un("t.csv", csv(`Item,Amount\nRent,10\n${label},10\nWater,3\nTotal,23\n`), { rows: 2, total: 13, in: "Amount" });
+    check(`a totals word later in its cell (${label}): unchecked`, got.ok, got.got);
+  }
+  const categoryTotal = workbook(
+    xrow(1, ts("A1", "Item"), ts("B1", "Amount")) + xrow(2, ts("A2", "Rent"), nv("B2", "10")) +
+      xrow(3, ts("A3", "Food total"), nv("B3", "10")) + xrow(4, ts("A4", "Water"), nv("B4", "3")), [],
+  );
+  const categoryGot = await un("t.xlsx", categoryTotal, { rows: 2 });
+  check("an XLSX totals word later in a body cell: unchecked", categoryGot.ok, categoryGot.got);
+  const finalTotal = await un("t.csv", csv("Item,Amount\nRent,10\nWater,3\nOverall total,13\n"), { rows: 2, total: 13, in: "Amount" });
+  check("an unrecognised final total label: unchecked", finalTotal.ok, finalTotal.got);
+
+  // A gap ends a contiguous table, unless the only additions are its recognised total and notes.
+  const gap = await un("g.csv", csv("Item,Amount\nRent,10\nWater,3\n\nPrepared by,Jarvis\nCurrency,MYR\n"), { rows: 2 });
+  check("CSV: a separated block does not increase the row count", gap.ok, gap.got);
+  const sheetHeader = xrow(1, ts("A1", "Item"), ts("B1", "Amount"));
+  const sheetBody = xrow(2, ts("A2", "Rent"), nv("B2", "10")) + xrow(3, ts("A3", "Water"), nv("B3", "3"));
+  const sheetFooter = xrow(5, ts("A5", "Prepared by"), ts("B5", "Jarvis"));
+  for (const [label, blank] of [["explicit empty row", '<row r="4"/>'], ["omitted row", ""]]) {
+    const got = await un("g.xlsx", workbook(sheetHeader + sheetBody + blank + sheetFooter, []), { rows: 2 });
+    check(`XLSX: separated block (${label}) is unchecked`, got.ok, got.got);
+  }
+  const spacedEnd = await verifyClaim("g.xlsx", workbook(sheetHeader + sheetBody + xrow(5, ts("A5", "Total"), nv("B5", "13")) + xrow(7, ts("A7", "Source: example")), []), { file: "g.xlsx", rows: 2, total: 13, in: "Amount" });
+  check("gaps before the final total and a recognised footer still pass", is(spacedEnd, "passed"), spacedEnd);
+  const disorder = await un("g.xlsx", workbook(sheetHeader + sheetBody + xrow(2, ts("A2", "Housing"), nv("B2", "2")), []), { rows: 3 });
+  check("duplicate or out of order XLSX row positions are not counted", disorder.ok, disorder.got);
+  const half = csv("Item,Amount\na,2.675\n");
+  check("half a cent: the rounded claim is not failed by floating-point noise", is(await verifyClaim("h.csv", half, { file: "h.csv", total: 2.68, in: "Amount" }), "passed"));
+  check("a difference materially past half a cent still fails", is(await verifyClaim("h.csv", half, { file: "h.csv", total: 2.681, in: "Amount" }), "failed"));
 
   // A last line whose amount is a formula is a line, not a total: its value is not read.
   const lastF = workbook(

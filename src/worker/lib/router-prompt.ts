@@ -450,7 +450,7 @@ export const JOB_FILES =
   "nothing is cut off. Give each finished one with give_file, and no drafts. The user gets only what give_file " +
   "gave: say what each is in a line, and never that there is one it did not give.\n" +
   "Where a table of items or amounts suits what the user asked, make it a flat one: on the first sheet, one header " +
-  "row with a name for every column (a one-cell title above it at most), one row per item, no subtotals or groups, " +
+  "row with a name for every column (a one-cell title above it at most), one row per item without gaps, no subtotals or groups, " +
   "and at most one last row of two cells, the label Total and its figure in the amount column; a Note: or Source: " +
   "line under it only if needed, with no numbers in it. Never change what the user asked for to fit this. Only for " +
   "such a flat spreadsheet that you checked yourself, give one line beside MISSING and ASSUMED, CHECK: file=<name> " +
