@@ -15,10 +15,13 @@ import { readZip, ZipError, type ZipFile } from "./zip.ts";
  * whatever was last saved, or nothing), or text, or anything else that is not
  * a plain number, leaves the total unchecked rather than summed as nought; so
  * does a claim that names no column to sum, and a sheet too big, too wide or
- * too broken to read in little time and memory. A last row that is a total
- * (a formula with no number of its own, or a row of numbers labelled Total,
- * Sum, Jumlah…) is not one of the rows, and a count with it or without it is
- * taken, as a person might count either way.
+ * too broken to read in little time and memory. A row that is a total or a
+ * subtotal (a formula with no number of its own, or a row labelled Total,
+ * Subtotal, Sum, Jumlah…) is not one of the lines, and a count that takes one
+ * in is taken; a note under the sheet, one cell on a line of its own, is not
+ * a line either, and a count that might have taken one in is unchecked, never
+ * called wrong. Where the file states its own total as a
+ * number, that number must agree with the lines above it.
  */
 
 export interface Claim {
@@ -78,18 +81,12 @@ export async function verifyClaim(name: string, bytes: Uint8Array, claim: Claim)
 const filled = (c: Cell | undefined) => c !== undefined && (c.formula === true || c.text.trim() !== "");
 const filledIn = (r: Row | undefined) => (r ? r.filter(filled).length : 0);
 
-/** A sum of the rows above it, not one of them: a CSV cannot hold the formula, so there it is known by its label. */
-function isTotals(r: Row): boolean {
-  const formula = r.some((c) => c.formula);
-  const number = r.some((c) => c.num !== undefined);
-  // A formula beside numbers of its own is a row's working (=B2*C2), not a total.
-  if (formula && !number) return true;
+/** A row headed as a total: "Total", "Subtotal", "Jumlah"… — a CSV cannot hold the formula, so there it is the label. */
+function isLabelledTotals(r: Row): boolean {
   const first = r.find(filled);
-  return first !== undefined && TOTALS.test(first.text.trim()) && (formula || number);
+  return first !== undefined && TOTALS.test(first.text.trim()) && (r.some((c) => c.formula) || r.some((c) => c.num !== undefined));
 }
 
-/** How far right a row reaches: a note under the sheet stops at its first column. */
-const extent = (r: Row | undefined) => (r ? r.reduce((n, c, i) => (filled(c) ? i + 1 : n), 0) : 0);
 /** How many rows are looked through for the header: a title or two above it, and no further. */
 const HEADER_ROWS = 10;
 
@@ -108,27 +105,35 @@ function judged(all: Row[], claim: Claim): CheckOutcome {
     if (at < 0) return { outcome: "unchecked", why: `it has no column called "${label}"`, facts: { rows: 0 } };
   } else if (filledIn(used[0]) === 1 && filledIn(used[1]) >= 2) at = 1;
   const header = used[at]!;
-  const reach = extent(header);
   const col = want ? header.findIndex((c) => c.text.trim().toLowerCase() === want) : -1;
   let kept = 0;
   let notes = 0;
+  let unclear = false;
   let saidTotal: number | undefined;
   const data: Row[] = [];
-  for (const r of used.slice(at + 1)) {
-    if (isTotals(r)) {
+  const body = used.slice(at + 1);
+  for (const [i, r] of body.entries()) {
+    const last = i === body.length - 1;
+    const labelled = isLabelledTotals(r);
+    // A last row of formulas with no number of its own is a total the workshop wrote (JOB_FILES asks for one); a row of
+    // formulas among the lines is their working (=B2*C2), and is one of them.
+    const summed = last && r.some((c) => c.formula) && !r.some((c) => c.num !== undefined);
+    if (labelled || summed) {
       kept++;
       const c = col >= 0 ? r[col] : undefined;
       // Only a number it wrote itself: a formula's saved value is stale as often as not, and is left alone.
-      if (c && c.num !== undefined) saidTotal = c.num;
+      if (labelled && c && c.num !== undefined) saidTotal = c.num;
       continue;
     }
-    // A line that stops short of the last column is a note under the sheet ("Source: bank statement"), not one of its rows.
-    if (extent(r) < reach) {
+    // A note under the sheet ("Source: bank statement") is one cell, not a line of it.
+    if (filledIn(r) === 1) {
       notes++;
+      if (col >= 0 && filled(r[col])) unclear = true;
       continue;
     }
     data.push(r);
   }
+  if (unclear) return { outcome: "unchecked", why: "a row of it may be a total or a note, so its lines could not be counted", facts: { rows: data.length } };
   const rows = data.length;
   let total: number | undefined;
   if (claim.total !== undefined) {
