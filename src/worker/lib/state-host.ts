@@ -46,6 +46,7 @@ import type { MacCommand, MacCommandEnd } from "./mac-commands.ts";
 import type { MacPin, PinInput, PinPatch } from "./mac-pins.ts";
 import type { Routine, RoutineInput, RunEntry } from "./routines.ts";
 import type { Job, MacReport } from "./jobs.ts";
+import type { HandOffKey } from "./handoff.ts";
 import type { MacWait } from "./mac-build.ts";
 import type { Relay, RelayKind } from "./relays.ts";
 import type { ChatMessage } from "./chat.ts";
@@ -594,6 +595,8 @@ interface JobApi {
   listJobs(): Promise<Job[]>;
   getJob(id: string): Promise<Job | undefined>;
   createJob(input: { title?: unknown; task?: unknown; engine?: unknown; reach?: unknown; mode?: unknown; repo?: unknown; team?: unknown; from?: unknown; table?: unknown; helpers?: unknown; specialty?: unknown; project?: unknown; coder?: unknown }, by: { who: string; grants: readonly Grant[]; held?: true }): Promise<Job | string>;
+  /** Jarvis's own job for one asking (lib/jobs.ts Jobs.handOff): the one it made, or the one that asking made before. */
+  handOffJob(input: { title?: unknown; task?: unknown }, by: { who: string; grants: readonly Grant[] }, key: HandOffKey): Promise<{ job: Job; existing: boolean } | string>;
   projectsOf(person: string): Promise<Project[]>;
   projectSave(person: string, input: { id?: unknown; name?: unknown; rules?: unknown }, now: number): Promise<Project | string>;
   projectForget(person: string, id: string): Promise<boolean>;

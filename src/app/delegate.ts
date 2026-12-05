@@ -53,13 +53,14 @@ export async function runDelegation(
   transcript: Turn[],
   h: DelegateHandlers,
   signal?: AbortSignal,
+  liveConnection?: string,
 ): Promise<void> {
   const started = Date.now();
   try {
     const res = await fetch("/api/delegate", {
       method: "POST",
       headers: authHeaders(key),
-      body: JSON.stringify({ delegationId, transcript, origin: originHere() }),
+      body: JSON.stringify({ delegationId, transcript, origin: originHere(), liveConnection }),
       signal,
     });
 

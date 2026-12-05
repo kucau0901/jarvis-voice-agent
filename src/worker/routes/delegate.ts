@@ -9,6 +9,7 @@ import type { Grant } from "../lib/scopes.ts";
 import { filesFrom, photosFrom } from "../lib/photos.ts";
 import { run, type RunOptions } from "../lib/router.ts";
 import { notForMe } from "../lib/glasses.ts";
+import { handOffKeyOf } from "../lib/handoff.ts";
 
 export async function handleDelegate(
   req: Request,
@@ -21,7 +22,7 @@ export async function handleDelegate(
   // No OpenAI key is not refused here: Home Assistant's Assist can still
   // answer a typed house request, and run() says plainly what cannot be.
 
-  let body: { transcript?: unknown; delegationId?: unknown; images?: unknown; files?: unknown; surface?: unknown; origin?: unknown; openMic?: unknown };
+  let body: { transcript?: unknown; delegationId?: unknown; liveConnection?: unknown; images?: unknown; files?: unknown; surface?: unknown; origin?: unknown; openMic?: unknown };
   try {
     body = await req.json();
   } catch {
@@ -63,11 +64,15 @@ export async function handleDelegate(
    * it on (JOB_HANDOFF), and only for the owner themselves, signed in on a screen of theirs (personOf; never a
    * device, a bot or a member): the app's live voice, which sends no surface, with its microphone closed, or its
    * typed chat; with nothing attached. Nothing the request says of itself is taken as consent beyond that.
+   * And only with the asking's own id (lib/handoff.ts handOffKeyOf: connection + GPT-Live delegation, or typed chat's own for
+   * that submission, on that screen), so the same asking sent again finds its job rather than making another. Without
+   * one, or with the old fixed "typed", the answer is as with it off.
    */
+  const key = handOffKeyOf(body.surface, origin, body.delegationId, body.liveConnection);
   const handOff =
     env.JOB_HANDOFF === "1" && principal.kind !== "device" && personOf(principal) === OWNER && !!origin &&
     (body.surface === undefined || body.surface === "chat") && body.openMic === undefined &&
-    body.images === undefined && body.files === undefined;
+    body.images === undefined && body.files === undefined && !!key;
   const opts: RunOptions = {
     ...(images.length ? { images } : {}),
     ...(files.length ? { files } : {}),
@@ -79,7 +84,7 @@ export async function handleDelegate(
     habit: true,
     // A live voice on glasses whose microphone hears everyone: the router judges again (RunOptions.openMic).
     ...(body.openMic === true ? { openMic: true } : {}),
-    ...(handOff ? { handOff: true as const } : {}),
+    ...(handOff && key ? { handOff: key } : {}),
     waitUntil: (p) => ctx.waitUntil(p),
   };
   /*

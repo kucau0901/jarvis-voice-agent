@@ -33,7 +33,7 @@ import { allows, type Grant } from "./scopes.ts";
 import { DRAWS_ON_SCREEN } from "../tools/place.ts";
 import { asksSaid, openQuestions } from "./job-tools.ts";
 import { heldTool, isResearchCap, jobTool, readsOnly, type Job, type Reach } from "./jobs.ts";
-import { handOffOf, HANDED_OFF, HANDOFF_TITLE } from "./handoff.ts";
+import { handOffOf, HANDED_OFF, HANDED_OFF_ALREADY, HANDOFF_TITLE, validHandOffKey, type HandOffKey } from "./handoff.ts";
 import { ACTS } from "./panel-tiles.ts";
 import { houseOnly, noteworthy } from "./habits.ts";
 import { Collector } from "./collector.ts";
@@ -147,8 +147,9 @@ export interface RunOptions {
   /**
    * Out of hops, the rest may go to a background job that only reads (lib/jobs.ts Job.held): set only by
    * routes/delegate.ts, for the owner's own asking in the app with JOB_HANDOFF on. run() checks the turn as well.
+   * It is that asking's own key (lib/handoff.ts HandOffKey): at most one job for it, however often it arrives.
    */
-  handOff?: true;
+  handOff?: HandOffKey;
 }
 
 /** Everything a router request is built from, shared by run() and background jobs. */
@@ -604,7 +605,7 @@ export async function run(
    * relayed, pressed, a bot's, the family room's or attached to; with a state object to keep the job in.
    */
   const handsOff = (): boolean =>
-    opts.handOff === true && mayOffer() && !outside && !!stateStub(env) &&
+    validHandOffKey(opts.handOff) && mayOffer() && !outside && !!stateStub(env) &&
     !opts.bot && !opts.helper && !opts.relayed && !opts.pressed && !opts.openMic && opts.assistAsk === undefined &&
     !opts.images?.length && !opts.files?.length && opts.surface !== "routine" && opts.surface !== "job" && opts.surface !== "research" &&
     made.length > 0 && made.every((c) => { const t = p!.byName.get(c.name); return !!t && heldTool(t); });
@@ -619,25 +620,32 @@ export async function run(
    * Out of hops, before anything is said (router-loop.ts), once: the answer without its brief, and a job that only
    * reads started with the brief where there is one, the stream is still open and nothing has been called off. Said
    * to have started only once the job was accepted; refused or failed, the answer alone. Never a second request.
+   * The same asking again (its key, never its words) is given the job it started before, and told so.
    */
   const handOff = async (said: string): Promise<{ text: string; kept?: string; tool?: string } | null> => {
     if (!briefed) return null;
     briefed = false;
     const { say, brief } = handOffOf(said);
     const state = stateStub(env);
-    if (!brief || !say || !state || signal.aborted || sse.isClosed) return { text: say };
+    const key = opts.handOff;
+    if (!brief || !say || !state || !validHandOffKey(key) || signal.aborted || sse.isClosed) return { text: say };
     // Named by what they asked, so nothing of the brief is shown where the answer is (the job event, the conversation).
     // Never empty (as Jobs.create cleans it): an empty title there is derived from the task, here the brief.
     const asked = (ownWords(turns, opts) ?? lastAsk(turns) ?? "").replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, " ").trim();
     const title = asked || HANDOFF_TITLE;
-    const j = await state.createJob({ title, task: brief, engine: "jarvis", reach: "private" }, { who: callerWho(env), grants, held: true }).catch((e: unknown) => {
+    const r = await state.handOffJob({ title, task: brief }, { who: callerWho(env), grants }, key).catch((e: unknown) => {
       console.warn("router: no job for the rest:", e instanceof Error ? e.message : String(e));
       return null;
     });
     // Refused (a limit, a string) or failed: nothing is claimed.
-    if (!j || typeof j === "string") return { text: say };
+    if (!r || typeof r === "string") return { text: say };
+    const j = r.job;
     // As start_job's start is shown (ToolContext.started), and kept by its title, which job_results finds it by.
     sse.send({ type: "job", id: j.id, title: j.title, engine: j.engine });
+    if (r.existing) {
+      const text = `${say} ${HANDED_OFF_ALREADY}`;
+      return { text, kept: `${text}\n(The background job "${j.title}", which only reads, was already started for this.)`, tool: "start_job" };
+    }
     const text = `${say} ${HANDED_OFF}`;
     return { text, kept: `${text}\n(Started the background job "${j.title}", which only reads.)`, tool: "start_job" };
   };
