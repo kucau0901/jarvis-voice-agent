@@ -14,6 +14,7 @@ import { flagLines, flagsOf, type Flags } from "./job-results.ts";
 import { withFile, withRan, type JobFile, type Ran } from "./workshop.ts";
 import { buildIdOf, jobOfBuild, macOpen, macUntil, macWaits, MAX_ROUNDS, MAX_SAID, type MacWait, type RoundEnd } from "./mac-build.ts";
 import type { BuildRequest } from "./computer.ts";
+import { handOffJobId, validHandOffKey, type HandOffKey } from "./handoff.ts";
 import { HELPERS_MS, MAX_HELPERS, STOPPED, helperId, helperOut, helpersWorking, newHelpers, reportKept, slimHelpers, withHelper, type HelperChain, type HelperRun, type HelperTask } from "./job-helpers.ts";
 
 /**
@@ -827,6 +828,8 @@ export class Jobs {
   private asks: Promise<Set<string>> | null = null;
   /** What is kept of running jobs, one change at a time: a step's calls run together (note), and a job's helpers are looked at together (edit). */
   private noting: Promise<void> = Promise.resolve();
+  /** handOff's, by job id: the last claim of each, settled whatever came of it, for the next to wait on. */
+  private claims = new Map<string, Promise<void>>();
 
   constructor(storage: Storage, deps: () => Promise<JobDeps>) {
     this.storage = storage;
@@ -888,6 +891,8 @@ export class Jobs {
     input: { title?: unknown; task?: unknown; engine?: unknown; reach?: unknown; mode?: unknown; repo?: unknown; team?: unknown; from?: unknown; table?: unknown; helpers?: unknown; coder?: unknown },
     by: { who: string; grants: readonly Grant[]; using?: { id: string; name: string } | null; project?: { id: string; name: string; rules: readonly string[]; files: readonly { n: number }[] } | null; routine?: { id: string; name: string }; cap?: number; held?: true },
     now = Date.now(),
+    /** Only handOff's: the id its key gives (lib/handoff.ts handOffJobId), claimed under its lock. */
+    fixedId?: string,
   ): Promise<Job | string> {
     const task = clean(input.task, MAX_TASK);
     if (!task) return "a job needs a task: what to find out or work through";
@@ -942,7 +947,7 @@ export class Jobs {
     await this.storage.put(DAY(person), { day: today, n: n + 1 });
 
     const job: Job = {
-      id: newJobId(),
+      id: fixedId ?? newJobId(),
       title: clean(input.title, 80) || task.split(/[.?!\n]/)[0]!.slice(0, 80),
       task,
       engine,
@@ -970,6 +975,40 @@ export class Jobs {
     };
     await this.save(job);
     return job;
+  }
+
+  /**
+   * A job Jarvis starts by itself from a question out of hops (lib/router.ts handOff): at most one for one logical
+   * asking (lib/handoff.ts HandOffKey) of one person, for as long as Jobs keeps it (prune, remove). Its id is the
+   * key's hash, so the job is its own record of the key: written with it in one put, found after a restart, and gone
+   * with it. Callers with the same id wait their turn here, in this one object, from before it is looked for until it
+   * is made or refused; one found is given back before any limit is counted or checked. `existing` tells which.
+   * Every other job, started by hand, by a routine or as research, goes through create alone, as before.
+   */
+  async handOff(
+    input: { title?: unknown; task?: unknown },
+    by: { who: string; grants: readonly Grant[] },
+    key: HandOffKey,
+    now = Date.now(),
+  ): Promise<{ job: Job; existing: boolean } | string> {
+    if (!validHandOffKey(key)) return "no hand-off without the request's own id";
+    const person = personOfWho(by.who);
+    const id = await handOffJobId(person, key);
+    const before = this.claims.get(id) ?? Promise.resolve();
+    const mine = before.then(async (): Promise<{ job: Job; existing: boolean } | string> => {
+      const old = await this.get(id);
+      if (old) return old.held === true && personOfWho(old.createdBy) === person ? { job: old, existing: true } : "that job is not one of yours";
+      const job = await this.create({ title: input.title, task: input.task, engine: "jarvis", reach: "private" }, { who: by.who, grants: by.grants, held: true }, now, id);
+      return typeof job === "string" ? job : { job, existing: false };
+    });
+    // Refused or thrown, the next with this id goes on all the same.
+    const settled = mine.then(() => {}, () => {});
+    this.claims.set(id, settled);
+    try {
+      return await mine;
+    } finally {
+      if (this.claims.get(id) === settled) this.claims.delete(id);
+    }
   }
 
   async cancel(id: string, now = Date.now()): Promise<Job | string> {

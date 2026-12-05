@@ -43,12 +43,15 @@ export async function askTyped(key: string, transcript: Turn[], hooks: ChatHooks
   const images = attached.filter((a) => a.kind === "image").map((a) => a.data);
   const files = attached.filter((a) => a.kind !== "image").map(({ name, kind, data }) => ({ name, kind, data }));
   let answered = false;
+  // This submission's own id, made once and never reused: what keeps the server to one job for it (lib/handoff.ts).
+  // Where the browser cannot make one (no secure context), the old "typed", which the server starts no job for.
+  const delegationId = typeof globalThis.crypto?.randomUUID === "function" ? `chat_${crypto.randomUUID()}` : "typed";
   try {
     const res = await fetch("/api/delegate", {
       method: "POST",
       headers: authHeaders(key),
       // "chat": the router writes for reading — exact figures, links, short lists.
-      body: JSON.stringify({ delegationId: "typed", transcript, surface: "chat", origin: originHere(), ...(images.length ? { images } : {}), ...(files.length ? { files } : {}) }),
+      body: JSON.stringify({ delegationId, transcript, surface: "chat", origin: originHere(), ...(images.length ? { images } : {}), ...(files.length ? { files } : {}) }),
       signal,
     });
     if (!res.ok || !res.body) {

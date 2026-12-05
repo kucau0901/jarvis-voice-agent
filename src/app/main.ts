@@ -258,7 +258,7 @@ function sayOrHold(text: string, id: string) {
 }
 
 /* ---------- event routing ----------------------------------------------- */
-function onEvent(ev: ServerEvent) {
+function onEvent(ev: ServerEvent, liveConnection: string | undefined) {
   logEvent(ev);
 
   switch (ev.type) {
@@ -320,6 +320,7 @@ function onEvent(ev: ServerEvent) {
           },
         },
         mine.signal,
+        liveConnection,
       );
       break;
     }
@@ -494,6 +495,8 @@ async function toggle() {
 
 /** `gapSec`: how long the connection was down, when this replaces a dropped session. */
 async function openSession(seed?: ReturnType<History["snapshot"]>, gapSec?: number) {
+  // Provider delegation ids need only be unique within this connection. Capture our own namespace once, including on reconnect.
+  const liveConnection = globalThis.crypto?.randomUUID?.();
   session = new JarvisSession(key, {
     onDropped: (reason) => {
       delegateAbort?.abort();
@@ -501,7 +504,7 @@ async function openSession(seed?: ReturnType<History["snapshot"]>, gapSec?: numb
       logEvent({ type: "[dropped]", reason });
       scheduleReconnect(reason);
     },
-    onEvent,
+    onEvent: (ev) => onEvent(ev, liveConnection),
     onState,
     onDiagnostic: (type, data) => logEvent({ type: `[${type}]`, ...data }),
     onLocalStream: (stream) => levels.attach("user", stream),

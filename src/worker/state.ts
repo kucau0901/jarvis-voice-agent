@@ -21,6 +21,7 @@ import { canAsk, respondOnce } from "./lib/openai-auth.ts";
 import { lookUp } from "./lib/router.ts";
 import { askForRoutine, travelFor } from "./routes/routines.ts";
 import { Jobs, type Job, type MacReport } from "./lib/jobs.ts";
+import type { HandOffKey } from "./lib/handoff.ts";
 import { jobEngine } from "./routes/jobs.ts";
 import type { UsageEntry } from "./lib/usage.ts";
 import type { SharedTurn } from "./lib/shared.ts";
@@ -1946,6 +1947,14 @@ export class JarvisState extends DurableObject<Env> {
     const j = await this.jobs.create(input, { ...by, using, project });
     await this.rearm();
     return j;
+  }
+
+  /** A job Jarvis starts by itself, at most one for one asking of one person (lib/jobs.ts Jobs.handOff): no specialty, no project. */
+  async handOffJob(input: { title?: unknown; task?: unknown }, by: { who: string; grants: readonly Grant[] }, key: HandOffKey) {
+    const r = await this.jobs.handOff({ title: input.title, task: input.task }, { who: by.who, grants: by.grants }, key);
+    // The first call may have saved the job but lost the wake (or its acknowledgement). Recheck on replay too.
+    if (typeof r !== "string") await this.rearm();
+    return r;
   }
 
   // A job cancelled or removed: what it proposed is not to be done (lib/proposals.ts).
