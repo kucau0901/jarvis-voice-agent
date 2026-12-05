@@ -26,6 +26,7 @@ import { computersOf } from "../lib/devices.ts";
 import { nearest } from "../tools/args.ts";
 import { reposOf } from "../lib/github.ts";
 import { WORKSHOP_TOOLS, workshopTools } from "../lib/workshop-tools.ts";
+import { verifyClaim } from "../lib/verify.ts";
 import { mailFile } from "../lib/mail-file.ts";
 import { googleConfig } from "../lib/google.ts";
 import { ASK_MS, openLines, openQuestions, unfinished, untold, workTools, type Said } from "../lib/job-tools.ts";
@@ -446,6 +447,19 @@ export function jobEngine(
     async workshop(what, id) {
       const cfg = workshopConfig(env);
       if (cfg) await workshopAsk(cfg, what, { job: id }, AbortSignal.timeout(5000));
+    },
+
+    // Read from the workshop alone, and only here: the file goes nowhere else, and no model sees it.
+    async verify(job, file, claim) {
+      const cfg = workshopConfig(env);
+      if (!cfg) return null;
+      try {
+        const bytes = await givenBytes(cfg, job.id, file, AbortSignal.timeout(15_000));
+        if (!bytes) return { outcome: "unchecked", why: "its file is no longer as the job gave it" };
+        return await verifyClaim(file.name, new Uint8Array(bytes), claim);
+      } catch (e) {
+        return { outcome: "unchecked", why: e instanceof WorkshopError ? `the workshop could not give it: ${e.message}` : "its file could not be read" };
+      }
     },
 
     async start(job, t, stop, say) {

@@ -124,6 +124,22 @@ take attachments from your mail. It may give you 20 files of up to 20 MB each (2
 all), kept for 14 days or until you remove the job. A file is saved, never opened by
 Jarvis.
 
+**A spreadsheet it checked.** Where a job's spreadsheet is one flat table, it says
+how many rows it has and what one column adds up to, and code counts and adds the
+file itself (no model, no formula worked out). Jobs then shows *Checked against its
+claim: 12 rows, summed values 1,234.50*: the rows matched what the job said, not
+that the sheet is right. A mismatch is listed first under what is not done. Only
+this layout is read: the first sheet (or a CSV), one header row naming every
+column (a one-cell title above it at most), one row per item without gaps, at most one last
+row of two cells labelled exactly *Total*, *Totals*, *Grand total*, *Sum*,
+*Jumlah* or *Jumlah besar* with its figure, and *Note:* or *Source:* lines under
+that with no numbers. Anything else (a subtotal anywhere, a row that looks like
+a total such as *Food total*, a blank or formula in the summed column, a column named
+twice, broken CSV quoting, amounts past a billion either way) is *Not checked*,
+which changes nothing the job said. The count leaves out the total row; one that
+may have counted it is not checked either. A total row's plain number must agree
+with the rows above it; a formula there is never read.
+
 **A site.** A job that builds is on the web, with nothing of yours but what you
 told it. When it is ready it puts a card to you: the files, what it would
 replace, and any other addresses its pages name. **Publish** puts it in your
