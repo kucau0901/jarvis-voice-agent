@@ -20,7 +20,7 @@ import { allows, narrow, reachNow, SCOPES, type Grant } from "./lib/scopes.ts";
 import { canAsk, respondOnce } from "./lib/openai-auth.ts";
 import { lookUp } from "./lib/router.ts";
 import { askForRoutine, travelFor } from "./routes/routines.ts";
-import { Jobs, type Job, type MacReport } from "./lib/jobs.ts";
+import { Jobs, STAGED_ID, type Job, type MacReport } from "./lib/jobs.ts";
 import type { HandOffKey } from "./lib/handoff.ts";
 import { jobEngine } from "./routes/jobs.ts";
 import type { UsageEntry } from "./lib/usage.ts";
@@ -1938,13 +1938,15 @@ export class JarvisState extends DurableObject<Env> {
   }
 
   // `specialty` and `project`: the ones its person named for it, theirs and kept; any other is none.
-  async createJob(input: { title?: unknown; task?: unknown; engine?: unknown; reach?: unknown; mode?: unknown; repo?: unknown; team?: unknown; from?: unknown; table?: unknown; helpers?: unknown; specialty?: unknown; project?: unknown; coder?: unknown }, by: { who: string; grants: readonly Grant[]; held?: true }) {
+  // `staged`: the id start_job put what was attached under in the workshop (tools/jobs.ts), so the job is saved, counted and due only once its files are there. Never from a request body.
+  async createJob(input: { title?: unknown; task?: unknown; engine?: unknown; reach?: unknown; mode?: unknown; repo?: unknown; team?: unknown; from?: unknown; table?: unknown; helpers?: unknown; specialty?: unknown; project?: unknown; coder?: unknown }, by: { who: string; grants: readonly Grant[]; held?: true }, staged?: string) {
+    if (staged !== undefined && (!STAGED_ID.test(staged) || input.engine !== "jarvis" || input.mode !== "files" || input.reach !== "private" || input.repo !== undefined || input.coder !== undefined || by.held || !allows(by.grants, "workshop") || (await this.jobs.get(staged)))) return "its files could not be matched to a new job";
     const using = typeof input.specialty === "string" && input.specialty ? ((await this.specialties.of(personOfWho(by.who))).find((s) => s.id === input.specialty) ?? null) : null;
     if (typeof input.specialty === "string" && input.specialty && !using) return "that specialty is not kept any more";
     const project = typeof input.project === "string" && input.project ? await this.projects.get(personOfWho(by.who), input.project) : null;
     if (typeof input.project === "string" && input.project && !project) return "that project is not kept any more";
     if (using) await this.curator.used(personOfWho(by.who), using.id, Date.now());
-    const j = await this.jobs.create(input, { ...by, using, project });
+    const j = await this.jobs.create(input, { ...by, using, project }, Date.now(), staged);
     await this.rearm();
     return j;
   }

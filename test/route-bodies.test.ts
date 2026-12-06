@@ -135,6 +135,23 @@ console.log("\njobs: a research team's view shows its progress, not its workings
   const web = async (body: object) => answer(await handleJobs(req("POST", "/api/v1/jobs", JSON.stringify({ task: "x", reach: "web", ...body })), env2, new URL("https://j.test/api/v1/jobs"), { kind: "device", id: "d1", name: "Hall", scopes: ["ask", "memory.read"] } as never));
   check("a device's job on the web has nothing of its owner's", (await web({ specialty: "s1" })).status === 403 && (await web({ project: "p1" })).status === 403 && (await answer(await handleJobs(req("POST", "/api/v1/jobs", JSON.stringify({ task: "x", project: "p1", mode: "build", reach: "private" })), { ...(env2 as object), WORKSHOP_URL: "http://127.0.0.1:9", WORKSHOP_TOKEN: "t".repeat(24) } as never, new URL("https://j.test/api/v1/jobs"), { kind: "device", id: "d1", name: "Hall", scopes: ["ask", "memory.read", "workshop"] } as never))).status === 403 && (await web({})).status === 201 && (await answer(await handleJobs(req("POST", "/api/v1/jobs", JSON.stringify({ task: "x", project: "p1" })), env2, new URL("https://j.test/api/v1/jobs"), { kind: "device", id: "d1", name: "Hall", scopes: ["ask"] } as never))).status === 403);
   check("asked for with team: true beside engine research", r.status === 201 && made?.engine === "research" && made.team === true, { r, made });
+  // Research and a workshop job are different things: not one quietly in place of the other, as start_job refuses it too.
+  const shopEnv = { ...(env2 as object), WORKSHOP_URL: "http://127.0.0.1:9", WORKSHOP_TOKEN: "t".repeat(24) } as never;
+  const before = calls.filter((c) => c.method === "createJob").length;
+  const mixed = await Promise.all(
+    [{ engine: "research", mode: "files" }, { engine: "research", team: true, mode: "build" }, { engine: "research", table: true, mode: "files" }].map(async (b) =>
+      answer(await handleJobs(req("POST", "/api/v1/jobs", JSON.stringify({ task: "Compare dashcams.", ...b })), shopEnv, new URL("https://j.test/api/v1/jobs"), OWNER)),
+    ),
+  );
+  check("research beside files or build: 400, said, and nothing made", mixed.every((x) => x.status === 400 && /research makes a report or a table/.test(String(x.body.error))) && calls.filter((c) => c.method === "createJob").length === before, mixed);
+  const foreign = await Promise.all(["files", "build"].map(async (mode) =>
+    answer(await handleJobs(req("POST", "/api/v1/jobs", JSON.stringify({ task: "Make a file.", engine: "hermes", mode })), shopEnv, new URL("https://j.test/api/v1/jobs"), OWNER)),
+  ));
+  check("Workshop on the Hermes engine: 400, no job", foreign.every((x) => x.status === 400 && /cannot use the Hermes engine/.test(String(x.body.error))) && calls.filter((c) => c.method === "createJob").length === before, foreign);
+  const coder = await answer(await handleJobs(req("POST", "/api/v1/jobs", JSON.stringify({ task: "Build a page.", mode: "build", coder: "claude_code" })), shopEnv, new URL("https://j.test/api/v1/jobs"), OWNER));
+  check("Claude Code is not chosen by a request, even the owner's: 400, nothing made", coder.status === 400 && /coder is not chosen here/.test(String(coder.body.error)) && calls.filter((c) => c.method === "createJob").length === before, coder);
+  const table = await answer(await handleJobs(req("POST", "/api/v1/jobs", JSON.stringify({ task: "Every dentist near the office.", engine: "research", table: true })), env2, new URL("https://j.test/api/v1/jobs"), OWNER));
+  check("…a research table on its own still starts", table.status === 201 && calls.filter((c) => c.method === "createJob").length === before + 1, table);
 }
 
 console.log("\njobs: research handed to Hermes");

@@ -506,6 +506,9 @@ export const heldTool = (t: { name: string }): boolean => READ_TOOLS.has(t.name)
 export const helperTool = (t: { name: string; reads?: boolean }): boolean => jobTool(t) && !PAST_TOOLS.has(t.name);
 
 const ALPHABET = "0123456789abcdefghjkmnpqrstvwxyz";
+/** A separate workshop folder id for files staged before a job is made; the runner accepts up to 40 letters/digits. */
+export const STAGED_ID = /^jw[0-9a-f]{32}$/;
+export const newStagedJobId = () => `jw${crypto.randomUUID().replace(/-/g, "")}`;
 const newJobId = () => {
   let s = "j";
   for (const b of crypto.getRandomValues(new Uint8Array(9))) s += ALPHABET[b & 31];
@@ -896,7 +899,7 @@ export class Jobs {
     input: { title?: unknown; task?: unknown; engine?: unknown; reach?: unknown; mode?: unknown; repo?: unknown; team?: unknown; from?: unknown; table?: unknown; helpers?: unknown; coder?: unknown },
     by: { who: string; grants: readonly Grant[]; using?: { id: string; name: string } | null; project?: { id: string; name: string; rules: readonly string[]; files: readonly { n: number }[] } | null; routine?: { id: string; name: string }; cap?: number; held?: true },
     now = Date.now(),
-    /** Only handOff's: the id its key gives (lib/handoff.ts handOffJobId), claimed under its lock. */
+    /** handOff's: the id its key gives (lib/handoff.ts handOffJobId), claimed under its lock; or one State.createJob checked is new, under which start_job already put what was attached. */
     fixedId?: string,
   ): Promise<Job | string> {
     const task = clean(input.task, MAX_TASK);
@@ -1714,10 +1717,13 @@ export class Jobs {
     const same = files.filter((f) => base(f.name) === base(want));
     const file = exact ?? (same.length === 1 ? same[0] : undefined);
     const kept = { claim, at: now };
-    if (!file) return { ...kept, outcome: "unchecked", why: "no file by that name was given", file: claim.file };
+    if (!file) return same.length > 1
+      ? { ...kept, outcome: "unchecked", why: "more than one given file has that name", file: claim.file }
+      : { ...kept, outcome: "failed", why: "no file by that name was given", file: claim.file };
+    if (!deps.verify) return { ...kept, outcome: "unchecked", why: "its file could not be read", file: file.name };
     let got: CheckOutcome | null;
     try {
-      got = await deps.verify!(j, file, claim);
+      got = await deps.verify(j, file, claim);
     } catch {
       got = { outcome: "unchecked", why: "its file could not be read" };
     }
@@ -1780,7 +1786,8 @@ export class Jobs {
         }
         // With no SUMMARY line the summary is its first sentences, which may be the CHECK line.
         if (!hadSummary && f.rest !== result) summary = f.rest ? splitResult(f.rest).summary : "";
-        if (f.check && done.mode === "files" && done.files?.length && deps.verify) {
+        // A named file that was never given fails; an unavailable or ambiguous read stays unchecked.
+        if (f.check && done.mode === "files") {
           done.verified = await this.verifiedOf(done, deps, f.check, now);
           // Stopped or removed while its file was read: what its person did since stands.
           if ((await this.get(j.id))?.status !== "running") return;
@@ -1802,14 +1809,17 @@ export class Jobs {
       // A file that is not what it said it is: never called done, whatever else it did.
       done.status = short || wrong ? "failed" : "done";
       if (short) done.error = `Part done: ${short}, and this is what it had by then.`;
-      else if (wrong) done.error = `Done, but its file does not match: ${wrong}`;
+      else if (wrong) done.error = `Its file does not match: ${wrong}`;
       done.summary = summary;
       done.result = result.slice(0, MAX_RESULT);
+      const evidence = done.verified?.outcome === "passed"
+        ? "Checked against its claim: row count or sum in the delivered spreadsheet only."
+        : done.verified?.outcome === "unchecked" ? "This spreadsheet check could not be completed." : "";
       alert = {
         ...makeAlert(
           {
             title: short ? `Part done: ${j.title}` : wrong ? `Its file does not match: ${j.title}` : j.engine === "hermes" ? "Hermes answered" : j.engine === "research" ? `Research done: ${j.title}` : `Done: ${j.title}`,
-            text: [...(whole.length <= ALERT_WHOLE ? [whole] : [summary, said, "The full result is in Jobs."]), made].filter(Boolean).join("\n\n"),
+            text: [...(whole.length <= ALERT_WHOLE ? [whole] : [summary, said, "The full result is in Jobs."]), evidence, made].filter(Boolean).join("\n\n"),
           },
           "job",
           now,

@@ -698,6 +698,8 @@ is the summary and the first 20 rows as a markdown table, and
 `GET /api/v1/jobs/csv?id=` (needs `ask`) is all of them as CSV, at most 100
 rows, a cell a spreadsheet would run as a formula made text. A plan that gives
 no columns makes it ordinary team research.
+`engine: "research"` beside `mode: "files"` or `"build"` is refused (400), not
+started as one or the other; so is `coder`, which only a request in Chat sets.
 Each job's `cost` so far, at OpenAI's prices, comes with it: the dollars of what
 ran on the API key, nothing for what ran on the ChatGPT plan. `usage` has the
 tokens of both and, on a job that ran on both, the key's part of them in
