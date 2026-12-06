@@ -543,5 +543,21 @@ console.log("\nthe loop (lib/router-loop.ts): the last hop asked once, whatever 
   check("emptied: the usual words for nothing", empty.events.find((e) => e.type === "error")?.text === "I got stuck working that one out. Ask me again in a moment." && empty.asks === MAX_STEPS + 1);
 }
 
+console.log("\nstart_job in typed chat with something attached (/api/delegate): refused before anything is made, counted or shown");
+{
+  // Invented data. The model asks for research, or an ordinary job, with a CSV and a photo attached: neither can be given them.
+  const ATTACHED = { surface: "chat", files: [{ name: "Costs.csv", kind: "text", data: "a,b\n1,2\n" }], images: ["data:image/png;base64,UE5H"] };
+  const start = (args: Record<string, unknown>) => fn("start_job", { title: "Costs", task: "Add up the costs in the sheet.", reach: "web", mode: "ordinary", helpers: false, research: "no", ...args });
+  for (const [what, args] of [["research", { research: "yes" }], ["a research table", { research: "table" }], ["research beside files", { research: "team", mode: "files" }], ["an ordinary job", { reach: "private" }], ["files on the web", { mode: "files" }]] as const) {
+    const r = await ask({ answers: [[start(args)], [say("That can't take your file; shall I answer here, or make the sheet in a files job?")]], raw: ATTACHED });
+    const out = String((net.sent.at(-1)?.input ?? []).find((i) => i.type === "function_call_output")?.output ?? "");
+    const counted = [...(await r.o.storage.list({ prefix: "jobs:day:" }))].length;
+    check(`${what}: no job, no count, no job card, the refusal given back to the model, and no more model calls than the turn's two`, r.made === 0 && counted === 0 && !r.events.some((e) => e.type === "job") && /Not started: /.test(out) && !out.includes("Costs.csv") && !out.includes("1,2") && r.hops === 2, { made: r.made, counted, hops: r.hops, out, events: r.events.map((e) => e.type) });
+  }
+  // Nothing attached: an ordinary job starts, and its card is sent, as before.
+  const plain = await ask({ answers: [[start({ reach: "private" })], [say("Started.")]], raw: { surface: "chat" } });
+  check("nothing attached: an ordinary job is made, and its card sent", plain.made === 1 && plain.events.some((e) => e.type === "job"), { made: plain.made, events: plain.events.map((e) => e.type) });
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

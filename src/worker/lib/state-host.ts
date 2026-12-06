@@ -594,7 +594,7 @@ interface RoutineApi {
 interface JobApi {
   listJobs(): Promise<Job[]>;
   getJob(id: string): Promise<Job | undefined>;
-  createJob(input: { title?: unknown; task?: unknown; engine?: unknown; reach?: unknown; mode?: unknown; repo?: unknown; team?: unknown; from?: unknown; table?: unknown; helpers?: unknown; specialty?: unknown; project?: unknown; coder?: unknown }, by: { who: string; grants: readonly Grant[]; held?: true }): Promise<Job | string>;
+  createJob(input: { title?: unknown; task?: unknown; engine?: unknown; reach?: unknown; mode?: unknown; repo?: unknown; team?: unknown; from?: unknown; table?: unknown; helpers?: unknown; specialty?: unknown; project?: unknown; coder?: unknown }, by: { who: string; grants: readonly Grant[]; held?: true }, staged?: string): Promise<Job | string>;
   /** Jarvis's own job for one asking (lib/jobs.ts Jobs.handOff): the one it made, or the one that asking made before. */
   handOffJob(input: { title?: unknown; task?: unknown }, by: { who: string; grants: readonly Grant[] }, key: HandOffKey): Promise<{ job: Job; existing: boolean } | string>;
   projectsOf(person: string): Promise<Project[]>;

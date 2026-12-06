@@ -129,6 +129,15 @@ of every release, and in the [README](README.md#updating).
 
 ### Changed
 
+- **A job that cannot take what you attached is not started.** With a photo or file
+  attached in Chat, research, an ordinary job, a job on the web and a build are no
+  longer started without it: Jarvis says why and asks whether to answer in Chat, make
+  a files job on your own things, or go ahead without it. Research asked for beside
+  files or a build is refused the same way, by voice and in `POST /api/v1/jobs`, which
+  also no longer takes `coder` (Claude Code is asked for in Chat). A refusal does not use a background job allowance.
+- **What you attached is in a files job's folder before the job starts.** It is not
+  saved, counted or scheduled until every file is there; one that fails leaves no job.
+- **A files job whose answer describes a file it never gave** ends as not done.
 - **Clear chat empties the screen; it no longer deletes what was said**, which Jarvis can
   still find for a year. To delete it all, use **Memory → Chat history → Forget chat
   history**.

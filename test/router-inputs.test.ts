@@ -48,7 +48,7 @@ function check(name: string, cond: boolean, got?: unknown) {
 // ask_hermes: nor a tool, bot, webhook or MCP server for Jarvis itself, which is skill_add (30 Oct 2026).
 // control_home gone and ask_hermes's row shorter; job_control's row, and a job's question answered by its person (24 Nov 2026).
 // ask_hermes only when Hermes is named, and building is start_job's (25 Nov 2026).
-const PROMPT_SHA256 = "c280befa091ac48db16658f79d8184ff1fd06b5b63e2fed1c926ea0b8c93e8a0";
+const PROMPT_SHA256 = "0cdb9ddb6f80dc09d924b5458409f8ed2d534f49537fd02e89ec8b5a6a88b2f9";
 // panel_set and panel_remove (tools/panels.ts, scope screen): everyone but the guest (14 Oct 2026).
 // look_back (tools/conversation.ts, scope memory.read): everyone but the guest (16 Oct 2026).
 // panel_list (tools/panels.ts, scope screen): everyone but the guest (16 Oct 2026).

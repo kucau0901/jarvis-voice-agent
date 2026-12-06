@@ -18,7 +18,7 @@ import { runGrants } from "../src/worker/lib/proposals.ts";
 import { BOT_REACH } from "../src/worker/lib/skills.ts";
 import { GROUPS, SETTINGS, validateChanges } from "../src/worker/lib/settings.ts";
 import { baseTools } from "../src/worker/tools/registry.ts";
-import type { Job } from "../src/worker/lib/jobs.ts";
+import { Jobs, type Job } from "../src/worker/lib/jobs.ts";
 import type { Said } from "../src/worker/lib/job-tools.ts";
 import type { Tool } from "../src/worker/tools/registry.ts";
 
@@ -266,21 +266,130 @@ console.log("\nwhat was attached");
   check("…byte for byte", new TextDecoder().decode(out[0]!.bytes) === "JPG" && new TextDecoder().decode(out[1]!.bytes) === "PNGG" && new TextDecoder().decode(out[2]!.bytes) === "PK" && new TextDecoder().decode(out[3]!.bytes) === "héllo" && asFiles(undefined).length === 0);
 
   const tool = baseTools({} as never).find((t) => t.name === "start_job") as Tool;
-  const jobs: { task: string; mode?: string }[] = [];
+  const jobs: { task: string; mode?: string; engine?: string }[] = [];
+  const ids: (string | undefined)[] = [];
   const stopped: string[] = [];
-  const state = { familyPeople: async () => [], specialtyNamed: async () => null, projectNamed: async () => null, createJob: async (b: { task: string; title: string; mode?: string; reach: string }) => (jobs.push(b), { id: `jatt000000${jobs.length}`, ...b, engine: "jarvis" }), cancelJob: async (id: string) => void stopped.push(id) };
+  // What was in its folder when it was made: its files are put there first, under the id it is then made with.
+  const atCreate: string[] = [];
+  const state = {
+    familyPeople: async () => [], specialtyNamed: async () => null, projectNamed: async () => null,
+    createJob: async (b: { task: string; title: string; mode?: string; reach: string }, _by: unknown, id?: string) => {
+      if (id) atCreate.push(String(await new Map(workshopTools(CFG, { id }, async () => {}).map((t) => [t.name, t])).get("list_files")!.run({}, ctx)));
+      jobs.push(b);
+      ids.push(id);
+      return { id: id ?? `jatt000000${jobs.length}`, ...b, engine: "jarvis" };
+    },
+    cancelJob: async (id: string) => void stopped.push(id),
+  };
+  const startedCards: unknown[] = [];
+  const PHOTO = { images: [`data:image/jpeg;base64,${b64("JPG")}`] };
   const ask = async (args: Record<string, unknown>, over: Record<string, unknown> = {}, grants = ["*"], attached: unknown = { files: got }) =>
-    String(await tool.run({ title: "Sheet", task: "Add it up.", reach: "private", mode: "files", research: "no", ...args }, { env: { STATE: { idFromName: () => "j", get: () => state }, WORKSHOP_URL: URL_, WORKSHOP_TOKEN: TOKEN, ...over }, grants, attached, memory: { facts: [] }, signal: soon(), progress() {}, display() {} } as never));
+    String(await tool.run({ title: "Sheet", task: "Add it up.", reach: "private", mode: "files", research: "no", ...args }, { env: { STATE: { idFromName: () => "j", get: () => state }, WORKSHOP_URL: URL_, WORKSHOP_TOKEN: TOKEN, ...over }, grants, attached, memory: { facts: [] }, signal: soon(), progress() {}, display() {}, started: (c: unknown) => void startedCards.push(c) } as never));
   const started = await ask({});
-  check("asked for in chat: it has what they attached, and its brief says so, not by a name somebody gave it", /It has what they attached \(one file\)\./.test(started) && /with its files to download/.test(started) && jobs[0]!.mode === "files" && jobs[0]!.task === "Add it up.\n\n(In its folder, from the user: a file.)" && !started.includes("Costs"), [started, jobs[0]]);
-  const there = new Map(workshopTools(CFG, { id: "jatt0000001" }, async () => {}).map((t) => [t.name, t]));
+  check("asked for in chat: it has what they attached, and its brief says so, not by a name somebody gave it", /It has what they attached \(one file\), all put in its folder\./.test(started) && /with its files to download/.test(started) && jobs[0]!.mode === "files" && jobs[0]!.task === "Add it up.\n\n(In its folder, from the user: a file.)" && !started.includes("Costs") && startedCards.length === 1, [started, jobs[0]]);
+  check("…made under the id its files were put under, and only once they were there", /^jw[0-9a-f]{32}$/.test(ids[0] ?? "") && /Costs\.xlsx \(2 bytes\)/.test(atCreate[0] ?? ""), [ids, atCreate]);
+  const there = new Map(workshopTools(CFG, { id: ids[0]! }, async () => {}).map((t) => [t.name, t]));
   check("…and it is there", /Costs\.xlsx \(2 bytes\)/.test(String(await there.get("list_files")!.run({}, ctx))));
-  const web = await ask({ reach: "web" });
-  check("on the web it is not given it, and that is said", /NOT given what they attached/.test(web) && jobs[1]!.task === "Add it up.");
-  check("without the scope, or the workshop: not started, and why", /may not use/.test(await ask({}, {}, ["ask", "routines"])) && /not set up here/.test(await ask({}, { WORKSHOP_URL: "" })) && jobs.length === 2);
-  check("when it cannot be given it, it is not left working without", /Not started: what they attached could not be given to it \(the workshop is not running\)/.test(await ask({}, { WORKSHOP_URL: "http://127.0.0.1:9" })) && stopped.length === 1);
-  check("nothing attached, an ordinary job: as before", !/attached/.test(await ask({ mode: "ordinary" })) && !/attached/.test(await ask({}, {}, ["*"], {})) && jobs.at(-2)!.mode === undefined);
+
+  // Launched, then what it gives back of it downloaded byte for byte, through the route its person uses.
+  {
+    const gave: Said[] = [];
+    await new Map(workshopTools(CFG, { id: ids[0]! }, async (s) => void gave.push(s)).map((t) => [t.name, t])).get("give_file")!.run({ path: "Costs.xlsx" }, ctx);
+    const f = gave.find((s) => s.file)!.file!;
+    const job = { id: ids[0]!, title: "Sheet", task: "t", engine: "jarvis", mode: "files", status: "done", createdBy: "u_sara", grants: ["*"], createdAt: 1, updatedAt: 1, steps: 1, attempts: 0, files: [f] } as Job;
+    const stub = new Proxy({}, { get: (_t, m) => (m === "then" ? undefined : async (a: unknown) => (m === "getJob" && a === job.id ? job : undefined)) });
+    const u = `https://j.test/api/v1/jobs/file?id=${job.id}&n=${f.n}`;
+    const r = (await handleJobs(new Request(u), { STATE: { idFromName: () => "j", get: () => stub }, WORKSHOP_URL: URL_, WORKSHOP_TOKEN: TOKEN } as never, new URL(u), { kind: "member", id: "u_sara", role: "adult", scopes: ["*"], session: "s" } as never))!;
+    check("what they attached, given back by the job, downloads byte for byte", r.status === 200 && Buffer.from(await r.arrayBuffer()).equals(Buffer.from("PK")));
+  }
+
+  // Never another kind in its place, nor without what they gave: refused before anything is made, counted or put anywhere.
+  const made = jobs.length;
+  const no = [
+    ["research, with a file", await ask({ research: "yes", mode: "ordinary", reach: "web" })],
+    ["a research team, with a photo", await ask({ research: "team", mode: "ordinary", reach: "web" }, {}, ["*"], PHOTO)],
+    ["a research table, with a file and a photo", await ask({ research: "table", mode: "ordinary", reach: "web" }, {}, ["*"], { ...PHOTO, files: got })],
+    ["research beside files, nothing attached", await ask({ research: "yes" }, {}, ["*"], {})],
+    ["a research table beside build, nothing attached", await ask({ research: "table", mode: "build" }, {}, ["*"], {})],
+    ["an ordinary job, with a file", await ask({ mode: "ordinary" })],
+    ["a thorough job, with a photo", await ask({ mode: "thorough" }, {}, ["*"], PHOTO)],
+    ["files on the web, with a file", await ask({ reach: "web" })],
+    ["files without reach, with a file", await ask({ reach: null })],
+    ["files on the web, with a photo", await ask({ reach: "web" }, {}, ["*"], PHOTO)],
+    ["a build, with a file", await ask({ mode: "build" })],
+  ] as const;
+  for (const [what, said] of no) check(`${what}: not started, nothing counted, and why`, /^Not started: /.test(said) && !said.includes("Costs"), said);
+  check("…research and the workshop told apart, and the choice left to them", /research \(yes, team or table\).*workshop job \(mode 'files'.*Do not split it or choose for them/.test(no[3][1]) && /research has only the web/.test(no[0][1]) && /answer from it here now/.test(no[5][1]) && /a job on the web is given nothing of theirs/.test(no[7][1]));
+  check("…with none of them made, started or put in a folder", jobs.length === made && startedCards.length === 1 && atCreate.length === 1 && stopped.length === 0);
+  check("without the scope, or the workshop: not started, and why", /may not use/.test(await ask({}, {}, ["ask", "routines"])) && /not set up here/.test(await ask({}, { WORKSHOP_URL: "" })) && jobs.length === made);
+  check("when it cannot be given it, it is never made", /^Not started: what they attached could not be put in its folder \(the workshop is not running\)/.test(await ask({}, { WORKSHOP_URL: "http://127.0.0.1:9" })) && jobs.length === made && stopped.length === 0 && startedCards.length === 1);
+  check("nothing attached: an ordinary job, files on the web, and a research table, as before", !/attached/.test(await ask({ mode: "ordinary" }, {}, ["*"], {})) && !/attached/.test(await ask({}, {}, ["*"], {})) && /research table/.test(await ask({ research: "table", mode: "ordinary", reach: "web" }, {}, ["*"], {})) && jobs.length === made + 3 && jobs.at(-3)!.mode === undefined && ids.slice(-3).every((i) => i === undefined));
   await workshopBring(CFG, "jbring00001", "a b.bin", new Uint8Array([0, 255, 10]), soon());
+
+  // A slow workshop, against real Jobs: nothing is saved, counted or due while what they attached is on its way; the
+  // second of two failing leaves no job, no count, no card, and the folder ended.
+  {
+    const m = new Map<string, unknown>();
+    const storage = { get: async <T,>(k: string) => m.get(k) as T | undefined, put: async (k: string, v: unknown) => void m.set(k, structuredClone(v)), delete: async (k: string) => m.delete(k), list: async <T,>({ prefix }: { prefix: string }) => new Map([...m].filter(([k]) => k.startsWith(prefix))) as Map<string, T> };
+    const real = new Jobs(storage as never, async () => ({}) as never);
+    let failSecond = false;
+    const seen = { brought: [] as string[], during: [] as number[], ended: [] as string[] };
+    const slow = createServer((q, r) => {
+      const u = new URL(q.url!, "http://x");
+      let body = "";
+      q.on("data", (d) => (body += d)).on("end", async () => {
+        if (u.pathname === "/v1/bring") {
+          seen.brought.push(u.searchParams.get("job")!);
+          await new Promise((ok) => setTimeout(ok, 150));
+          seen.during.push(m.size);
+          if (failSecond && seen.brought.length === 2) return void r.writeHead(500).end("{}");
+          return void r.writeHead(200, { "content-type": "application/json" }).end("{}");
+        }
+        if (u.pathname === "/v1/end") seen.ended.push(String((JSON.parse(body || "{}") as { job?: string }).job));
+        r.writeHead(200, { "content-type": "application/json" }).end('{"ended":true}');
+      });
+    }).listen(0, "127.0.0.1");
+    await new Promise((ok) => slow.once("listening", ok));
+    const SLOW = `http://127.0.0.1:${(slow.address() as { port: number }).port}`;
+    const cards: unknown[] = [];
+    let ack: "ok" | "rejected" | "lost" = "ok";
+    let creates = 0;
+    const realState = {
+      familyPeople: async () => [], specialtyNamed: async () => null, projectNamed: async () => null,
+      getJob: (id: string) => real.get(id),
+      async createJob(b: Record<string, unknown>, by: never, id?: string) {
+        creates++;
+        if (ack === "rejected") return "no room for a job";
+        const saved = await real.create(b, by, Date.now(), id);
+        if (ack === "lost") throw new Error("acknowledgement not received");
+        return saved;
+      },
+    };
+    const go = () => tool.run({ title: "Sheet", task: "Add it up.", reach: "private", mode: "files", research: "no" }, { env: { STATE: { idFromName: () => "j", get: () => realState }, WORKSHOP_URL: SLOW, WORKSHOP_TOKEN: TOKEN }, grants: ["*"], attached: { ...PHOTO, files: got }, memory: { facts: [] }, signal: soon(), progress() {}, display() {}, started: (c: unknown) => void cards.push(c) } as never).then(String);
+    try {
+      const ok = await go();
+      const list = await real.list();
+      check("a slow upload: nothing saved, counted or due until both are in its folder", seen.during.join() === "0,0" && seen.brought.length === 2 && new Set(seen.brought).size === 1, seen);
+      check("…then one job, running and due, under the id they were put under, its card after", list.length === 1 && list[0]!.id === seen.brought[0] && list[0]!.status === "running" && typeof list[0]!.nextAt === "number" && list[0]!.mode === "files" && cards.length === 1 && /It has what they attached \(2 files\)/.test(ok), { ok, list });
+      const before = [...m.keys()].join();
+      failSecond = true;
+      seen.brought.length = 0;
+      seen.during.length = 0;
+      const failed = await go();
+      check("the second of two fails: not started, said so, and no success card", /^Not started: what they attached could not be put in its folder/.test(failed) && cards.length === 1, failed);
+      check("…no job saved or due, nothing counted, and its folder ended", (await real.list()).length === 1 && [...m.keys()].join() === before && seen.ended.join() === seen.brought[0], { keys: [...m.keys()], seen });
+      failSecond = false;
+      ack = "rejected";
+      const refused = await go();
+      check("when creation is definitively rejected, clean up its staged inputs", /^Not started: no room/.test(refused) && seen.ended.at(-1) === seen.brought.at(-1) && (await real.list()).length === 1 && cards.length === 1, refused);
+      ack = "lost";
+      const noAck = await go();
+      const staged = seen.brought.at(-1)!;
+      check("when creation is saved but its acknowledgement was lost, do not delete or create again", /job was saved, but could not confirm/.test(noAck) && !seen.ended.includes(staged) && (await real.get(staged))?.status === "running" && creates === 3 && cards.length === 1, { noAck, seen });
+    } finally {
+      slow.close();
+    }
+  }
 }
 
 console.log("\nfrom their mail");

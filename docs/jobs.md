@@ -124,6 +124,24 @@ take attachments from your mail. It may give you 20 files of up to 20 MB each (2
 all), kept for 14 days or until you remove the job. A file is saved, never opened by
 Jarvis.
 
+**What you attached in Chat** (photos, PDFs, CSV, ZIP and other files) goes only to a
+*files* job on your own things. It is put in the job's folder before the job is
+saved: until every one is there, nothing is counted against your daily jobs, nothing
+is scheduled, and no job card appears; if one cannot be put there, no job is made and
+you are told. Research (in depth, as a team or as a table), an ordinary or thorough
+job, a job on the web and a build cannot be given it, so Jarvis does not start one of
+those with something attached: it says why and asks whether to answer you in Chat,
+to make it a files job, or to go ahead without it (send your next message with nothing
+attached). It never splits a request into two jobs, or changes research into a files
+job or the other way round, by itself. A report on what you gave is a files job (or
+an answer in Chat); a report from the web is research. A job that said in its answer
+what a file holds but did not give that file ends as not done. To revise work, attach
+the downloaded file again or deliberately choose a Project where you saved it. A
+new files job never gets an old job's folder by itself.
+
+Starting from **Jobs** works the same way: research beside *Files* or *Build* is
+refused, and Claude Code on your Mac is chosen only by asking for it in Chat.
+
 **A spreadsheet it checked.** Where a job's spreadsheet is one flat table, it says
 how many rows it has and what one column adds up to, and code counts and adds the
 file itself (no model, no formula worked out). Jobs then shows *Checked against its
@@ -144,7 +162,8 @@ with the rows above it; a formula there is never read.
 told it. When it is ready it puts a card to you: the files, what it would
 replace, and any other addresses its pages name. **Publish** puts it in your
 [sites folder](../README.md#run-with-docker), where anyone on your network with the
-address can open it. Without a sites folder, save the zip.
+address can open it. Without a sites folder, save the zip. Until you tap
+**Publish**, nothing is live; a build on no repository opens no pull request.
 
 - **Put back** on the card, for a week, undoes that publishing; after something
   else has been published there, or it was taken down, it changes nothing.

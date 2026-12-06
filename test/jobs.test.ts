@@ -2795,48 +2795,54 @@ console.log("\na job's file, read against what it said of it");
     return { h, asked, job: await drive(h, j.id) };
   };
   const plain = (await run(SAID.replace(/\nCHECK:.*/, ""), null)).h.sent[0]!.text;
+  const show = (s: string) => plain.replace("In Jobs to download:", `${s}\n\nIn Jobs to download:`);
+  const checked = "Checked against its claim: row count or sum in the delivered spreadsheet only.";
+  const unchecked = "This spreadsheet check could not be completed.";
 
   const ok = await run(SAID, { outcome: "passed", why: "10 rows, total 1,234.50", facts: { rows: 10, total: 1234.5 } });
   check("passed: read once, the file found whatever its case, the claim as said", ok.asked.length === 1 && ok.asked[0]!.file === "May costs.xlsx" && JSON.stringify(ok.asked[0]!.claim) === '{"file":"may costs.xlsx","rows":10,"total":1234.5,"in":"Amount"}', ok.asked);
   check("…kept as evidence, and done", ok.job.status === "done" && ok.job.verified?.outcome === "passed" && ok.job.verified.facts?.total === 1234.5 && ok.job.verified.file === "May costs.xlsx" && ok.job.verified.at > 0 && ok.job.missing === undefined, ok.job);
-  check("…and the CHECK line is nowhere its person reads", ![ok.job.summary, ok.job.result, ok.h.sent[0]!.text].some((s) => s?.includes("CHECK")) && ok.h.sent[0]!.text === plain && ok.h.sent.length === 1, ok.h.sent[0]);
+  check("…and the CHECK line is nowhere its person reads", ![ok.job.summary, ok.job.result, ok.h.sent[0]!.text].some((s) => s?.includes("CHECK")) && ok.h.sent[0]!.text === show(checked) && ok.h.sent.length === 1, ok.h.sent[0]);
 
   const bad = await run(SAID, { outcome: "failed", why: "9 rows, not 10", facts: { rows: 9, total: 1234.5 } });
   const a = bad.h.sent[0]!;
   check("failed: said first among what is not done", bad.job.missing?.[0] === "Its file does not match what was said: 9 rows, not 10", bad.job.missing);
-  check("…and it ends failed, never called done", bad.job.status === "failed" && bad.job.error === "Done, but its file does not match: 9 rows, not 10" && !/^Done/.test(a.title) && a.title === "Its file does not match: Costs", { s: bad.job.status, e: bad.job.error, t: a.title });
+  check("…and it ends failed, never called done", bad.job.status === "failed" && bad.job.error === "Its file does not match: 9 rows, not 10" && !/^Done/.test(a.title) && a.title === "Its file does not match: Costs", { s: bad.job.status, e: bad.job.error, t: a.title });
   check("…its one message says so, without the CHECK line", bad.h.sent.length === 1 && a.text.includes("Not done:\n- Its file does not match what was said: 9 rows, not 10") && !a.text.includes("CHECK") && !bad.job.result?.includes("CHECK"), a.text);
   for (let t = 1; t <= 3; t++) await bad.h.jobs.tick(T0 + t * 3_600_000);
   check("…and once ended, it is not read again nor told again", bad.asked.length === 1 && bad.h.sent.length === 1 && (await bad.h.jobs.get(bad.job.id))?.verified?.outcome === "failed");
 
   const off = await run(SAID, { outcome: "unchecked", why: "the workshop could not give it: the workshop is not running" });
-  check("unchecked: done, with nothing said of it", off.job.status === "done" && off.job.missing === undefined && off.job.error === undefined && off.h.sent[0]!.text === plain && off.h.sent[0]!.title === "Done: Costs", off.h.sent[0]);
+  check("unchecked: done, and the result says it could not check the spreadsheet", off.job.status === "done" && off.job.missing === undefined && off.job.error === undefined && off.h.sent[0]!.text === show(unchecked) && off.h.sent[0]!.title === "Done: Costs", off.h.sent[0]);
   check("…but kept, for Jobs to show quietly", off.job.verified?.outcome === "unchecked" && off.job.verified.why === "the workshop could not give it: the workshop is not running");
   const threw = await run(SAID, new Error("network"));
-  check("its reading throws: unchecked, done", threw.job.status === "done" && threw.job.verified?.outcome === "unchecked" && threw.h.sent[0]!.text === plain, threw.job.verified);
+  check("its reading throws: unchecked, done", threw.job.status === "done" && threw.job.verified?.outcome === "unchecked" && threw.h.sent[0]!.text === show(unchecked), threw.job.verified);
   const none = await run(SAID, null);
   check("no workshop: unchecked, done", none.job.status === "done" && none.job.verified?.outcome === "unchecked" && /workshop is not set up/.test(none.job.verified.why));
   const other = await run(SAID.replace("may costs.xlsx", "June costs.xlsx"), { outcome: "passed", why: "" });
-  check("a file it did not give: not read, and unchecked", other.asked.length === 0 && other.job.status === "done" && other.job.verified?.why === "no file by that name was given" && other.job.verified.file === "June costs.xlsx", other.job.verified);
+  check("a file it did not give: not read, not done, other downloads kept", other.asked.length === 0 && other.job.status === "failed" && other.job.verified?.outcome === "failed" && other.job.verified.why === "no file by that name was given" && other.job.verified.file === "June costs.xlsx" && other.h.sent[0]!.made?.length === 2, other.job.verified);
   const inFolder = await run(SAID.replace("may costs.xlsx", "out/MAY COSTS.xlsx"), { outcome: "passed", why: "", facts: { rows: 10 } });
   check("by its name alone, where a folder was put before it", inFolder.asked[0]?.file === "May costs.xlsx", inFolder.asked);
   const bare = await run('CHECK: file="May costs.xlsx" rows=10\nTen bills. By date.', { outcome: "passed", why: "", facts: { rows: 10 } });
   check("with no SUMMARY line, the summary is not the CHECK line", bare.job.summary === "Ten bills. By date." && !bare.h.sent[0]!.text.includes("CHECK"), { s: bare.job.summary, t: bare.h.sent[0]!.text });
 
   const formulas = await run(SAID, { outcome: "unchecked", why: `the numbers in "Amount" are formulas, not values`, facts: { rows: 10 } });
-  check("a summed column of formulas: unchecked, and still done with nothing said of it", formulas.job.status === "done" && formulas.job.verified?.outcome === "unchecked" && formulas.job.missing === undefined && formulas.job.error === undefined && formulas.h.sent[0]!.text === plain && formulas.h.sent[0]!.title === "Done: Costs", formulas.job);
+  check("a summed column of formulas: unchecked, and still done without claiming it was checked", formulas.job.status === "done" && formulas.job.verified?.outcome === "unchecked" && formulas.job.missing === undefined && formulas.job.error === undefined && formulas.h.sent[0]!.text === show(unchecked) && formulas.h.sent[0]!.title === "Done: Costs", formulas.job);
   for (const only of ['CHECK: file="May costs.xlsx" rows=10', 'SUMMARY:\nCHECK: file="May costs.xlsx" rows=10']) {
     const lone = await run(only, { outcome: "passed", why: "10 rows", facts: { rows: 10 } });
     const a = lone.h.sent[0]!;
-    check(`an answer that is only its CHECK line: read, and the line nowhere its person reads (${only.length})`, lone.asked.length === 1 && lone.job.verified?.outcome === "passed" && ![lone.job.summary, lone.job.result, a.text].some((s) => s?.includes("CHECK")) && a.text === "In Jobs to download: May costs.xlsx, notes.pdf", { s: lone.job.summary, r: lone.job.result, t: a.text, asked: lone.asked });
+    check(`an answer that is only its CHECK line: read, and the line nowhere its person reads (${only.length})`, lone.asked.length === 1 && lone.job.verified?.outcome === "passed" && ![lone.job.summary, lone.job.result, a.text].some((s) => s?.includes("CHECK")) && a.text === `${checked}\n\nIn Jobs to download: May costs.xlsx, notes.pdf`, { s: lone.job.summary, r: lone.job.result, t: a.text, asked: lone.asked });
   }
   const oneBlock = await run('Ten bills, by date.\nCHECK: file="May costs.xlsx" rows=10', { outcome: "failed", why: "9 rows, not 10", facts: { rows: 9 } });
   check("one block with prose and its CHECK line: read, the prose kept for summary and message", oneBlock.asked.length === 1 && oneBlock.job.status === "failed" && oneBlock.job.summary === "Ten bills, by date." && oneBlock.h.sent[0]!.text.includes("Ten bills, by date.") && !oneBlock.h.sent[0]!.text.includes("CHECK"), { s: oneBlock.job.summary, t: oneBlock.h.sent[0]!.text });
 
   const notFiles = await run(SAID, { outcome: "failed", why: "x" }, { files: [file(1, "May costs.xlsx")] });
   check("a job that does not make files is never read, and its line still taken out", notFiles.asked.length === 0 && notFiles.job.status === "done" && notFiles.job.verified === undefined && notFiles.h.sent[0]!.text === plain.replace(/\n\nIn Jobs to download: .*$/, "\n\nIn Jobs to download: May costs.xlsx"), notFiles.h.sent[0]!.text);
-  const noFiles = await run(SAID, { outcome: "failed", why: "x" }, { mode: "files" });
-  check("nor one that gave none: code says no file was made", noFiles.asked.length === 0 && noFiles.job.verified === undefined && noFiles.job.missing?.join() === "No file was made.", noFiles.job);
+  // Its CHECK line says what a file holds, and it gave none: known by code, so it ends failed, never "Done:" (it was done before).
+  const noFiles = await run(SAID, { outcome: "passed", why: "x" }, { mode: "files" });
+  check("nor one that gave none: not read, code says no file was made, and it is not called done", noFiles.asked.length === 0 && noFiles.job.status === "failed" && noFiles.job.verified?.outcome === "failed" && noFiles.job.verified.file === "may costs.xlsx" && noFiles.job.missing?.includes("No file was made.") && !/^Done/.test(noFiles.h.sent[0]!.title) && noFiles.h.sent[0]!.made === undefined, noFiles.job);
+  const looked = await run("SUMMARY: The PDF lists ten bills, the largest RM 300.", { outcome: "failed", why: "x" }, { mode: "files" });
+  check("…but an answer that only looked at what it was given, with no CHECK line, still ends done", looked.job.status === "done" && looked.job.verified === undefined && looked.h.sent[0]!.title === "Done: Costs", looked.job);
   const malformed = await run(SAID.replace("rows=10", "rows=ten"), { outcome: "failed", why: "x" });
   check("a CHECK line that does not parse: not read, not said", malformed.asked.length === 0 && malformed.job.status === "done" && malformed.h.sent[0]!.text === plain);
 }

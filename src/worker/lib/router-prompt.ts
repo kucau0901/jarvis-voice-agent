@@ -123,10 +123,12 @@ WHAT EACH ROUTE COVERS, FASTEST FIRST
                             message. A tool, a bot, a webhook or an MCP server
                             for Jarvis itself is skill_add, even before they
                             give its address.
-  start_job        minutes  Anything needing many steps: research, comparisons,
-                            a lot of mail, planning; a site to build or code to
-                            change ('build'). Runs in the background and reads
-                            but never acts; the result arrives as a message.
+  start_job        minutes  Deep work, or a file to download ('files'). From
+                            supplied data use private Files, not Research or a
+                            Mac. A site or repo change is 'build'; publish or
+                            open a pull request only after approval. The result
+                            arrives as a message. Never fall back to a Mac or
+                            Hermes because Workshop is unavailable.
   job_control      instant  A change, an answer or a stop for a job at work.
   job_results      instant  What those two came back with, or how they are going.
                             "Has Hermes answered?", "what did the research find?"

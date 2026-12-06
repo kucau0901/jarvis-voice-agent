@@ -849,6 +849,11 @@ export async function handleJobs(req: Request, env: Env, url: URL, principal: Pr
     if (b.mode === "thorough" && !allows(grants, "routines")) return err(403, 'a thorough job needs "routines"', { need: "routines" });
     // Several times an ordinary job's share of what the house pays for.
     if (b.helpers === true && !allows(grants, "routines")) return err(403, 'a job with helpers needs "routines"', { need: "routines" });
+    // One kind or the other, never one quietly in place of the other (tools/jobs.ts mismatch): research makes no files and builds nothing.
+    if (b.engine === "research" && (b.mode === "files" || b.mode === "build")) return err(400, 'research makes a report or a table, no other files: start it, or a job with mode "files" or "build", not both');
+    if (b.engine === "hermes" && (b.mode === "files" || b.mode === "build")) return err(400, 'a Workshop job with mode "files" or "build" cannot use the Hermes engine');
+    // Claude Code on a Mac is asked for in their own words in chat, where the computer scope and a linked Mac are looked at (tools/jobs.ts).
+    if (b.coder !== undefined) return err(400, "coder is not chosen here: ask for Claude Code in chat");
     if (b.mode === "files" || b.mode === "build") {
       if (!allows(grants, "workshop")) return err(403, 'a job that makes files needs "workshop"', { need: "workshop" });
       if (!workshopConfig(env)) return err(400, "making files needs the workshop, which is not set up (Settings → Workshop)");
