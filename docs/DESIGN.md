@@ -2764,7 +2764,15 @@ Chrome (`lib/browser.ts`, `tools/browser.ts`), run beside it
   owner key, bound to the person and the site, never sent to the app, and
   not in an export; a move carries it sealed, and it opens at the new place
   only under the same owner key. What a tool gives back never holds it, even
-  from a site that shows it back.
+  from a site that shows it back: the sign-in gives back one fixed note
+  (`SIGN_IN_TRIED`), and every run has its own state with the browser
+  (`BrowserAlone`, made in `lib/router.ts` for a person's run), so its
+  browser calls go one at a time and, once a saved password may have been
+  typed, no other is carried out for the rest of that run, whether the model
+  asked for it beside the sign-in or in a later step (`SIGN_IN_WAITS`). The
+  run itself goes on, to tell the person to look; the reading they ask for
+  afterwards is another run and an ordinary reading. A call with no such
+  state types no saved password at all.
 - **One thing it never does.** It answers no "are you human" check:
   the reading says the page has one and tells the model to stop and hand
   over. Passing one for the person is exactly what the check exists to stop.

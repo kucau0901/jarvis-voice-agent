@@ -1090,18 +1090,25 @@ export type SavedFor = (origin: string) => Promise<{ user: string; password: str
 export const SIGN_IN_TRIED =
   "Sign-in was tried with the sign-in the user saved for this site: the password was sent to the page's password box and Enter pressed after it, unless the browser failed part-way, which is not said here either. " +
   "Whether it worked is not known. Nothing of the page is read or passed on once a saved password may have been typed, so this note is the same whatever happened. " +
-  "Do not go on to read the page yourself to find out. Tell the user that sign-in was tried, ask them to look in Jarvis's menu under Browser to see whether they are signed in, and wait until they say.";
+  "The browser does nothing more in this turn, so do not go on to read the page yourself to find out. Tell the user that sign-in was tried, ask them to look in Jarvis's menu under Browser to see whether they are signed in, and wait until they say.";
 
 /**
- * A routine's run with the browser, for as long as that one run lasts
- * (routes/routines.ts askForRoutine makes it; tools/browser.ts keeps to it).
- * SIGN_IN_TRIED sends the model to a person, to look and to say; a routine
- * has nobody. So once a saved password may have been typed in such a run
- * (`signInTried`, set before it leaves for the browser), the browser does
- * nothing more in it, the run is stopped (`stop`), and what the routine
- * tells its person is SIGN_IN_UNVERIFIED, written here and not by a model.
- * `last` is the run's browser call before this one: they go one at a time,
- * so none begun beside a sign-in can read the page after it.
+ * One run with the browser, for as long as that one run lasts: anyone's
+ * (lib/router.ts run makes a person's; routes/routines.ts askForRoutine a
+ * routine's; tools/browser.ts keeps to it). `last` is the run's browser call
+ * before this one: they go one at a time, so none begun beside a sign-in can
+ * read the page after it, or move the keyboard under it. Once a saved
+ * password may have been typed in the run (`signInTried`, set before it
+ * leaves for the browser), the browser does nothing more in it, whoever
+ * asks: every later call of the run is given fixed words of ours and the
+ * browser is asked nothing.
+ *
+ * What differs is who is there. SIGN_IN_TRIED sends the model to a person,
+ * to look and to say: their run goes on to its answer, the held calls are
+ * given SIGN_IN_WAITS, and the reading they ask for once they have looked is
+ * another run, a reading like any other. A routine has nobody: its run is
+ * stopped (`stop`), and what it tells its person is SIGN_IN_UNVERIFIED,
+ * written here and not by a model.
  */
 export interface BrowserAlone {
   signInTried: boolean;
@@ -1110,6 +1117,16 @@ export interface BrowserAlone {
 }
 
 export const browserAlone = (stop: () => void): BrowserAlone => ({ signInTried: false, last: Promise.resolve(), stop });
+
+/**
+ * What any other browser call of a person's run gives back once that run
+ * tried a sign-in, whether begun beside it or in a later step: nothing was
+ * asked of the browser for it. The same words whatever the page did.
+ */
+export const SIGN_IN_WAITS =
+  "Not done: a sign-in with a saved password was tried earlier in this turn, so the browser does nothing more in it, and nothing of the page was read or changed for this call. " +
+  "Whether the sign-in worked is not known. Tell the user that sign-in was tried, ask them to look in Jarvis's menu under Browser to see whether they are signed in, and wait until they say. " +
+  "Call no other browser tool in this turn.";
 
 /**
  * What a routine's sign-in gives back in place of SIGN_IN_TRIED: as fixed,
@@ -1157,16 +1174,19 @@ const NOT_ON_SECRET_BOX =
  * made sure, so none of it is looked at: no settling, no reading, no list of
  * tabs, no message box's words, no error's. Whatever happens, typing or Enter
  * failing and the hang-up failing included, SIGN_IN_TRIED is what comes back,
- * and it says tried, not done. Only this call is so: a reading someone asks
- * for afterwards is a reading like any other.
+ * and it says tried, not done. That is this call; the rest of the run it was
+ * made in is held by the tools (BrowserAlone, tools/browser.ts), and a
+ * reading someone asks for in a later run is a reading like any other.
  *
  * Between the look at what has the keyboard and the typing, a page's own
  * code can still move the keyboard: the browser offers no way to do both at
  * once. That is the page of the saved site typing its own user's password
  * into another of its own boxes, and whatever it shows of it is not read.
+ * Jarvis's own calls cannot: a run's go one at a time (BrowserAlone).
  *
  * `typing` is told just before the password leaves for the browser, and at
- * no other time: how a routine's run knows to stop (BrowserAlone).
+ * no other time: how the run knows to hold its browser, and a routine's to
+ * stop (BrowserAlone).
  */
 export async function browserSignIn(deps: BrowserDeps, saved: SavedFor, typing?: () => void): Promise<string> {
   const tab = await Tab.open(deps);

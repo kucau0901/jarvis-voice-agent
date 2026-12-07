@@ -85,9 +85,11 @@ export interface ToolContext {
    */
   browserSites?: readonly string[];
   /**
-   * That same run's own state, made with its sites and never without them:
-   * what stops it, and holds the browser, once a saved password may have been
-   * typed with nobody there to look (lib/browser.ts BrowserAlone).
+   * One run's own state with the browser, a person's (lib/router.ts run) or
+   * a routine's (made with its sites and never without them): what holds the
+   * browser for the rest of the run once a saved password may have been
+   * typed, and stops a routine's, which has nobody there to look
+   * (lib/browser.ts BrowserAlone). Without it no saved sign-in is typed.
    */
   browserAlone?: BrowserAlone;
   /**

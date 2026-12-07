@@ -1,6 +1,6 @@
 import type { Tool, ToolContext } from "./registry.ts";
 import type { Env } from "../types.ts";
-import { browserCloseTab, browserFill, browserFront, browserOpen, browserPress, browserRead, browserSignIn, dialWebSocket, SIGN_IN_ALONE, SIGN_IN_HELD, type BrowserDeps, type SavedFor } from "../lib/browser.ts";
+import { browserCloseTab, browserFill, browserFront, browserOpen, browserPress, browserRead, browserSignIn, dialWebSocket, SIGN_IN_ALONE, SIGN_IN_HELD, SIGN_IN_TRIED, SIGN_IN_WAITS, type BrowserDeps, type SavedFor } from "../lib/browser.ts";
 import { OWNER } from "../lib/context.ts";
 import { stateStub } from "../lib/state-client.ts";
 import { onSites, siteOf, unseal } from "../lib/vault.ts";
@@ -49,34 +49,40 @@ const gated = async (ctx: ToolContext, work: () => Promise<string>, address?: st
 };
 
 /**
- * A routine's run (ToolContext.browserAlone, lib/browser.ts BrowserAlone):
- * its browser calls go one after another, each looking first at whether a
- * sign-in was tried earlier in the run. Once one was, nothing is asked of the
- * browser: not the page, not the list of tabs, not the tab behind a closed
- * one. Anyone else's call goes ahead as it came.
+ * One run's browser calls (ToolContext.browserAlone, lib/browser.ts
+ * BrowserAlone), a person's and a routine's alike: they go one after
+ * another, each looking first at whether a sign-in was tried earlier in the
+ * run. Once one was, nothing is asked of the browser: not the page, not the
+ * list of tabs, not the tab behind a closed one. What is given back is fixed
+ * words: a routine's (ToolContext.browserSites) say nobody is there, a
+ * person's send the model to them. A call with no run to keep to goes ahead
+ * as it came: it can sign nobody in (signIn).
  */
 const alone = (ctx: ToolContext, work: () => Promise<string>): Promise<string> => {
   const run = ctx.browserAlone;
   if (!run) return work();
-  const turn = run.last.then(() => (run.signInTried ? SIGN_IN_HELD : work()));
+  const turn = run.last.then(() => (run.signInTried ? (ctx.browserSites ? SIGN_IN_HELD : SIGN_IN_WAITS) : work()));
   run.last = turn.catch(() => {});
   return turn;
 };
 
 const NOT_ALONE = "Not signed in: a routine's run can sign in only where it can be stopped afterwards, and this one cannot. Nothing was typed. Stop and say so.";
+const NOT_KEPT = "Not signed in: a saved sign-in is used only where the browser can be held afterwards, and here it cannot. Nothing was typed. Tell the user to sign in themselves, in Jarvis's menu under Browser.";
 
 /**
- * Signing in, for whoever asks. A person is given SIGN_IN_TRIED, and is
- * there to look. A routine's run (ToolContext.browserSites) has nobody: from
- * the moment its saved password may have been typed it is given
- * SIGN_IN_ALONE whatever came of it, and is stopped; without the means to
- * stop it, nothing is typed at all.
+ * Signing in, for whoever asks, and only in a run that can hold its browser
+ * afterwards (BrowserAlone): without one, nothing is typed at all. A person
+ * is given SIGN_IN_TRIED, and is there to look; their run goes on, with its
+ * browser held (alone). A routine's run (ToolContext.browserSites) has
+ * nobody: from the moment its saved password may have been typed it is given
+ * SIGN_IN_ALONE whatever came of it, and is stopped.
  */
 const signIn = async (ctx: ToolContext, login: string): Promise<string> => {
   const run = ctx.browserAlone;
-  if (ctx.browserSites && !run) return NOT_ALONE;
-  const out = await browserSignIn(deps(ctx), savedFor(ctx.env, login), run ? () => void (run.signInTried = true) : undefined);
-  if (!run?.signInTried) return out;
+  if (!run) return ctx.browserSites ? NOT_ALONE : NOT_KEPT;
+  const out = await browserSignIn(deps(ctx), savedFor(ctx.env, login), () => void (run.signInTried = true));
+  if (!run.signInTried) return out;
+  if (!ctx.browserSites) return SIGN_IN_TRIED;
   run.stop();
   return SIGN_IN_ALONE;
 };

@@ -7,6 +7,7 @@
 import OpenAI from "openai";
 import type { Env } from "../types.ts";
 import { redact } from "./http.ts";
+import { browserAlone } from "./browser.ts";
 import { asQuotedData, hasQuoted, ownPart, wellFormed } from "./quote.ts";
 import type { AttachedFile } from "./photos.ts";
 import type { EventSink } from "./sse.ts";
@@ -74,7 +75,7 @@ export interface RunOptions {
   routineIfImportant?: boolean;
   /** For a routine given the browser: the only sites it may use it on (routes/routines.ts askForRoutine; tools/browser.ts). */
   browserSites?: readonly string[];
-  /** With them, that run's own state: what stops it at a sign-in nobody is there to check (lib/browser.ts BrowserAlone). */
+  /** With them, that run's own state: what stops it at a sign-in nobody is there to check (lib/browser.ts BrowserAlone). A person's run makes its own (run). */
   browserAlone?: ToolContext["browserAlone"];
   /**
    * Photos the user just took and is asking about (data: URLs). They go to the
@@ -559,6 +560,10 @@ export async function run(
   // What learning reads of this turn (lib/learning.ts): each call, what it was given and the start of what it said, and the rounds of them.
   const trail: LearnedTurn["tools"] = [];
   let rounds = 0;
+  // This run's own state with the browser (lib/browser.ts BrowserAlone): its calls go one at a time, and none is carried
+  // out once a saved password may have been typed. A routine brings its own, which also stops it; one given sites and no
+  // state is left without, and types nothing (tools/browser.ts).
+  const browserRun = opts.browserAlone ?? (opts.browserSites ? null : browserAlone(() => {}));
   const began = Date.now();
   // Whose words learning may read of this turn (lib/learning.ts): asked from a screen or device in their own words, by one
   // whose memory it may keep. Never a routine, a tile, a bot or an MCP client's model (relayed), none in anyone's own words.
@@ -728,7 +733,7 @@ export async function run(
         env, signal, memory: p!.memory, grants, offered: p!.tools, asked: opts.relayed ? undefined : ownWords(turns, opts), lately: lately(turns, opts), screenless: opts.screenless === true,
         ...(opts.images?.length || opts.files?.length ? { attached: { images: opts.images, files: opts.files } } : {}),
         ...(opts.browserSites ? { browserSites: opts.browserSites } : {}),
-        ...(opts.browserAlone ? { browserAlone: opts.browserAlone } : {}),
+        ...(browserRun ? { browserAlone: browserRun } : {}),
         ...(outside ? { outside: { said: ownPart(ownWords(turns, opts) ?? opts.standing ?? "") } } : {}),
         ...(opts.openMic ? { overheard: true as const } : {}),
         // What this turn has done so far, for a look back learn_now begins before it ends (tools/specialties.ts).

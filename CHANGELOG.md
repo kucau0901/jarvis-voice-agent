@@ -49,9 +49,12 @@ of every release, and in the [README](README.md#updating).
   says sign-in was *tried*, not that it worked: Jarvis will ask you to look in the **Browser**
   panel and say whether you are signed in. Before typing, Jarvis now also checks again that
   the password box is still there, still on the site the sign-in was saved for, and is what
-  the keyboard is in; otherwise no password is typed and it says so. This covers the sign-in
-  step only: if the page is read later, because you ask or say you are signed in, that is an
-  ordinary reading, and a site that still shows your password then would be read as it is.
+  the keyboard is in; otherwise no password is typed and it says so. The same holds for the
+  rest of that answer: the browser's steps now go one at a time, and anything else Jarvis
+  asked of the browser beside the sign-in or after it (a reading, a press, a closed tab) is
+  not carried out and gets a fixed note too. It ends when that answer does: if the page is
+  read later, because you ask or say you are signed in, that is an ordinary reading, and a
+  site that still shows your password then would be read as it is.
   A routine has nobody to ask, so one that signs in by itself now stops there: it does nothing
   more in the browser on that run, and sends you one fixed message asking you to look in the
   **Browser** panel, in place of its usual answer. Its next run starts afresh.

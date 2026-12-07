@@ -2,7 +2,7 @@
 // of Chrome's debugging port, what it gives back, what it refuses, and who is
 // ever offered it. Chrome is a stand-in here; the scripts that run inside a
 // page were tried against a real one.
-import { asViewEvents, browserAlone, browserCloseTab, browserFill, browserInput, browserOpen, browserPress, browserRead, browserScreen, browserSignIn, describe, SIGN_IN_ALONE, SIGN_IN_HELD, SIGN_IN_TRIED, SIGN_IN_UNVERIFIED, webAddress, type BrowserDeps } from "../src/worker/lib/browser.ts";
+import { asViewEvents, browserAlone, browserCloseTab, browserFill, browserInput, browserOpen, browserPress, browserRead, browserScreen, browserSignIn, describe, SIGN_IN_ALONE, SIGN_IN_HELD, SIGN_IN_TRIED, SIGN_IN_UNVERIFIED, SIGN_IN_WAITS, webAddress, type BrowserDeps } from "../src/worker/lib/browser.ts";
 import { Collector } from "../src/worker/lib/collector.ts";
 import { run } from "../src/worker/lib/router.ts";
 import { seal } from "../src/worker/lib/vault.ts";
@@ -1051,13 +1051,67 @@ console.log("\na sign-in with nobody there to check it: a person's asking, and a
   // The tools themselves, called as the router calls them.
   {
     const c = there();
+    // A person's run, as lib/router.ts run makes it: its own state, no sites, and nothing to stop.
     const [signedIn, read] = await wired(c, () => ({ say: "" }), async () => {
-      const first = await tool("browser_sign_in").run({ login: null }, ctxOf());
-      return [first, await tool("browser_read").run({ part: 1 }, ctxOf())];
+      const first = await tool("browser_sign_in").run({ login: null }, ctxOf({ browserAlone: browserAlone(quietly) }));
+      // Another run: they looked, and ask.
+      return [first, await tool("browser_read").run({ part: 1 }, ctxOf({ browserAlone: browserAlone(quietly) }))];
     });
     const a = after(c);
     check("a person's own call: the note that sends them to look, as before, and nothing of the page with it", signedIn === SIGN_IN_TRIED && a.typed.join() === `staff01,${PW}`, [signedIn, a.typed.length]);
-    check("…and a reading they ask for afterwards is a reading like any other: nothing is held for a person", String(read).startsWith("--- web page:") && String(read).includes("You typed"), String(read).slice(0, 80));
+    check("…and a reading they ask for afterwards, in another run, is a reading like any other", String(read).startsWith("--- web page:") && String(read).includes("You typed"), String(read).slice(0, 80));
+  }
+  check("the fixed words a person's held call is given: no piece of the made-up password, no site, nothing of a page, and they send the model to the person",
+    noEcho(SIGN_IN_WAITS) && !SIGN_IN_WAITS.includes("hr.example") && !/---|Address:/.test(SIGN_IN_WAITS) && /^Not done:/.test(SIGN_IN_WAITS) && /menu under Browser/.test(SIGN_IN_WAITS) && /wait until they say/.test(SIGN_IN_WAITS) && SIGN_IN_WAITS !== SIGN_IN_HELD && /browser does nothing more in this turn/.test(SIGN_IN_TRIED));
+  {
+    const c = there();
+    let stopped = 0;
+    const state = browserAlone(() => void stopped++);
+    const ctx = ctxOf({ browserAlone: state });
+    // One round of a person's calls, begun together as runCalls begins them: the sign-in first.
+    const outs = await wired(c, () => ({ say: "" }), () => Promise.all([
+      tool("browser_sign_in").run({ login: null }, ctx),
+      tool("browser_read").run({ part: 1 }, ctx),
+      tool("browser_close_tab").run({}, ctx),
+      tool("browser_open").run({ address: `${SITE}/home` }, ctx),
+      tool("browser_press").run({ number: 1, hover: false }, ctx),
+      tool("browser_fill").run({ number: 1, text: "x", enter: true }, ctx),
+    ]));
+    const a = after(c);
+    check("a person's sign-in with other calls begun beside it: the note that sends them to look, and their run not stopped", outs[0] === SIGN_IN_TRIED && state.signInTried && stopped === 0, [outs[0], stopped]);
+    check("…every other browser call begun beside it is held, in a person's fixed words: reading, closing a tab, opening, pressing, typing", outs.slice(1).every((o) => o === SIGN_IN_WAITS), outs.slice(1));
+    check("…for none of them was the browser asked anything, and nothing but the name and the password was typed", a.quiet && a.lists === 1 && a.typed.join() === `staff01,${PW}` && c.dialled.length === 1 && !c.methods().includes("Page.navigate"), [a, c.methods()]);
+    check("…nor does anything given back hold a piece of the password the page shows back", noEcho(outs));
+    const later = await wired(c, () => ({ say: "" }), () => Promise.all([tool("browser_read").run({ part: 1 }, ctx), tool("browser_close_tab").run({}, ctx)]));
+    check("…nor in a later step of the same run", later.every((o) => o === SIGN_IN_WAITS) && after(c).quiet && after(c).lists === 1 && c.dialled.length === 1, later);
+    const next = await wired(c, () => ({ say: "" }), () => tool("browser_read").run({ part: 1 }, ctxOf({ browserAlone: browserAlone(quietly) })));
+    check("…while their next run reads the page, as ever", String(next).startsWith("--- web page:"), String(next).slice(0, 40));
+  }
+  {
+    const c = there({ page: PAGE });
+    const ctx = ctxOf({ browserAlone: browserAlone(quietly) });
+    const [read, filled, signedIn] = await wired(c, () => ({ say: "" }), () => Promise.all([tool("browser_read").run({ part: 1 }, ctx), tool("browser_fill").run({ number: 2, text: "x", enter: false }, ctx), tool("browser_sign_in").run({ login: null }, ctx)]));
+    const typed = c.sent.filter((s) => s.method === "Input.insertText").map((s) => s.params.text);
+    check("a person's reading and typing begun before the sign-in in the same round are finished before the password is typed, never beside it", String(read).startsWith("--- web page:") && String(filled).includes("--- web page:") && signedIn === SIGN_IN_TRIED && typed.join() === `x,staff01,${PW}` && after(c).quiet, [String(read).slice(0, 40), String(filled).slice(0, 40), signedIn, typed.length]);
+  }
+  {
+    const c = there();
+    const out = await wired(c, () => ({ say: "" }), () => tool("browser_sign_in").run({ login: null }, ctxOf()));
+    check("a call with no run to hold the browser afterwards: nothing is typed at all, whoever asks", /^Not signed in: a saved sign-in is used only where the browser can be held afterwards/.test(String(out)) && c.sent.length === 0 && c.fetched.length === 0, [out, c.methods()]);
+  }
+  {
+    const c = there({ focus: { origin: SITE, password: false } });
+    const state = browserAlone(quietly);
+    const ctx = ctxOf({ browserAlone: state });
+    const [out, read] = await wired(c, () => ({ say: "" }), async () => [await tool("browser_sign_in").run({ login: null }, ctx), await tool("browser_read").run({ part: 1 }, ctx)]);
+    check("a person's sign-in that typed no password: said as before, and their browser not held", /^Not signed in: the keyboard could not be put in the password box/.test(String(out)) && !state.signInTried && String(read).startsWith("--- web page:") && after(c).typed.join() === "staff01", [out, String(read).slice(0, 40)]);
+  }
+  {
+    const loud = `Cannot do that with ${PW} / ${spelt[1]} / ${spelt[2]}`;
+    const c = there({ errorOn: (m, p) => (m === "Input.insertText" && p.text === PW ? loud : undefined) });
+    const ctx = ctxOf({ browserAlone: browserAlone(quietly) });
+    const outs = await wired(c, () => ({ say: "" }), () => Promise.all([tool("browser_sign_in").run({ login: null }, ctx), tool("browser_read").run({ part: 1 }, ctx)]));
+    check("the browser refusing a person's typing, in words with the password in them: the same two fixed notes, and the browser held all the same", outs[0] === SIGN_IN_TRIED && outs[1] === SIGN_IN_WAITS && noEcho(outs) && c.dialled.length === 1, outs);
   }
   {
     const c = there();
@@ -1128,6 +1182,71 @@ console.log("\na sign-in with nobody there to check it: a person's asking, and a
       return m;
     });
     check("…and when they say they are signed in, the page is read for them", m2.asked === 2 && m2.outputs.length === 1 && m2.outputs[0]!.startsWith("--- web page:") && again.finish().text === "You are in.", [m2.outputs.map((o) => o.slice(0, 40)), again.finish()]);
+  }
+
+  // The same, with a model that does not wait: the real router's own round of calls (runCalls), begun together.
+  /** A sink that also keeps every event as it was sent: what the app is shown of each call, its preview with it. */
+  const watched = () => {
+    const sink = new Collector();
+    const seen: Record<string, unknown>[] = [];
+    const send = sink.send.bind(sink);
+    sink.send = ((ev: Record<string, unknown>) => (seen.push(ev), send(ev as never))) as typeof sink.send;
+    const previews = () => seen.filter((e) => e.type === "tool" && e.phase === "done").map((e) => `${String(e.name)}=${String(e.preview)}`);
+    return { sink, previews };
+  };
+  const HANDED = "I tried the sign-in. Look in the Browser panel and tell me whether you are signed in.";
+  {
+    const c = there();
+    const w = watched();
+    // Sign in, read and close a tab, all asked for in one response: none has the others' results yet.
+    const m = await wired(c, (n) => (n === 0 ? { calls: [["browser_sign_in", { login: null }], ["browser_read", { part: 1 }], ["browser_close_tab", {}]] } : { say: HANDED }), async (m) => {
+      await run(envWith(), [{ role: "user", text: "Sign in to the HR portal and tell me what it says." }], w.sink, AbortSignal.timeout(30_000), ["*"], { surface: "chat" });
+      return m;
+    });
+    const r = w.sink.finish();
+    const a = after(c);
+    check("a person's run that signs in, reads and closes a tab in one round: the sign-in is given its note, the other two are held, in the order asked", m.asked === 2 && m.outputs.join("|") === [SIGN_IN_TRIED, SIGN_IN_WAITS, SIGN_IN_WAITS].join("|"), m.outputs.map((o) => o.slice(0, 60)));
+    check("…the browser asked nothing once the password went: the page not read, no tab closed or listed", a.quiet && a.lists === 1 && c.dialled.length === 1 && !c.fetched.some((u) => u.includes("/json/close/")) && a.typed.join() === `staff01,${PW}`, [a, c.methods(), c.fetched]);
+    check("…the run not cut off: the model goes on to its own answer, which sends the person to look", r.ok && r.text === HANDED, r);
+    check("…and no piece of the password in what the model was given, what the app was shown of each call, or the answer", noEcho(m.outputs) && noEcho(w.previews()) && noEcho(r) && w.previews().length === 3 && w.previews().every((p) => !p.includes("web page")), w.previews().map((p) => p.slice(0, 60)));
+    // They looked, and say so: a new run, and its reading is an ordinary one.
+    const again = watched();
+    const m2 = await wired(c, (n) => (n === 0 ? { calls: [["browser_read", { part: 1 }]] } : { say: "You are in." }), async (m) => {
+      await run(envWith(), [{ role: "user", text: "I am signed in now, read the page." }], again.sink, AbortSignal.timeout(30_000), ["*"], { surface: "chat" });
+      return m;
+    });
+    check("…while the reading they ask for once they have looked, in their next run, is carried out", m2.asked === 2 && m2.outputs.length === 1 && m2.outputs[0]!.startsWith("--- web page:") && again.sink.finish().text === "You are in.", m2.outputs.map((o) => o.slice(0, 40)));
+  }
+  {
+    const c = there();
+    const w = watched();
+    // One after another, each in a step of its own, by a model that goes on although told not to: then a round of everything else.
+    const steps: Said[] = [
+      { calls: [["browser_sign_in", { login: null }]] },
+      { calls: [["browser_read", { part: 1 }]] },
+      { calls: [["browser_close_tab", {}]] },
+      { calls: [["browser_open", { address: `${SITE}/home` }], ["browser_press", { number: 1, hover: false }], ["browser_fill", { number: 1, text: "x", enter: true }], ["browser_sign_in", { login: null }]] },
+    ];
+    const m = await wired(c, (n) => steps[n] ?? { say: HANDED }, async (m) => {
+      await run(envWith(), [{ role: "user", text: "Sign in to the HR portal and tell me what it says." }], w.sink, AbortSignal.timeout(30_000), ["*"], { surface: "chat" });
+      return m;
+    });
+    const r = w.sink.finish();
+    const a = after(c);
+    const held = m.outputs.filter((o) => o === SIGN_IN_WAITS).length;
+    check("a person's run that signs in, then reads, then closes a tab, then tries everything, step after step: only the sign-in is carried out, every later call of the run held", m.asked === 5 && m.outputs[0] === SIGN_IN_TRIED && m.outputs.every((o) => o === SIGN_IN_TRIED || o === SIGN_IN_WAITS) && held >= 6 && m.outputs.filter((o) => o === SIGN_IN_TRIED).length === m.outputs.length - held, [m.asked, m.outputs.map((o) => o.slice(0, 40))]);
+    check("…the browser asked nothing once the password went, in any of those steps, and the password typed once", a.quiet && a.lists === 1 && c.dialled.length === 1 && a.typed.join() === `staff01,${PW}` && !c.methods().includes("Page.navigate") && !c.fetched.some((u) => u.includes("/json/close/")), [a, c.methods(), c.fetched]);
+    check("…the answer still the model's own, and no piece of the password anywhere it went", r.ok && r.text === HANDED && noEcho(m.outputs) && noEcho(w.previews()) && noEcho(r) && w.previews().length === 7 && w.previews().every((p) => !p.includes("web page")), [r, w.previews().map((p) => p.slice(0, 60))]);
+  }
+  {
+    const c = there({ page: PAGE });
+    const w = watched();
+    // The reading asked for first in the round, the sign-in after it.
+    const m = await wired(c, (n) => (n === 0 ? { calls: [["browser_read", { part: 1 }], ["browser_sign_in", { login: null }]] } : { say: HANDED }), async (m) => {
+      await run(envWith(), [{ role: "user", text: "Read the HR portal and sign in." }], w.sink, AbortSignal.timeout(30_000), ["*"], { surface: "chat" });
+      return m;
+    });
+    check("a person's reading asked for before the sign-in in the same round: finished before the password is typed, never beside it", m.asked === 2 && m.outputs.length === 2 && m.outputs[0]!.startsWith("--- web page:") && m.outputs[1] === SIGN_IN_TRIED && after(c).quiet, [m.outputs.map((o) => o.slice(0, 40)), c.methods()]);
   }
 
   // A routine: as the scheduler asks it (state.ts schedulerDeps → askForRoutine), with nobody there.
