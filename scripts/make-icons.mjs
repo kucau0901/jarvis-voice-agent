@@ -9,6 +9,7 @@ import { writeFileSync, mkdirSync } from "node:fs";
  * image library to a project that otherwise has three runtime dependencies.
  *
  *   node scripts/make-icons.mjs
+ *   node scripts/make-icons.mjs ../jarvis-desktop
  */
 
 const CRC = (() => {
@@ -57,81 +58,57 @@ function png(width, height, rgba) {
   ]);
 }
 
-const mix = (a, b, t) => a + (b - a) * Math.max(0, Math.min(1, t));
+// Android launcher artwork: jarvis-glasses-android@85e065cc, core/src/main/res/
+// drawable/ic_launcher_{background,foreground}.xml. Keep positions and colours in sync.
+const dots = [30, 42, 54, 66, 78].flatMap((x, i) => {
+  const [first, last] = i === 0 || i === 4 ? [38, 70] : [30, 78];
+  return Array.from({ length: (last - first) / 8 + 1 }, (_, row) => {
+    const y = first + 8 * row;
+    return [x, y, i === 2 ? [76, 196, 110] : y === first || y === last ? [44, 44, 44] : [237, 237, 237]];
+  });
+});
 
-/**
- * The orb, roughly as the shader draws it: a cyan sphere lit from the upper
- * left, sitting on the app's own background.
- *
- * `inset` keeps the orb inside the maskable safe zone — Android crops a maskable
- * icon to whatever shape the launcher likes, and anything past 80% of the width
- * can be cut off entirely.
- */
-function drawOrb(size, inset) {
+function drawMeter(size, viewport, rounded = false) {
   const buf = Buffer.alloc(size * size * 4);
-  const c = size / 2;
-  const r = (size / 2) * inset;
-
+  const unit = viewport / size;
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
+      const dx = (x + 0.5 - size / 2) * unit;
+      const dy = (y + 0.5 - size / 2) * unit;
       const i = (y * size + x) * 4;
-      const dx = x - c;
-      const dy = y - c;
-      const d = Math.hypot(dx, dy);
-
-      // Background, with a faint glow so the orb is not a sticker on a square.
-      const glow = Math.max(0, 1 - d / (r * 1.9)) ** 3;
-      let R = mix(5, 24, glow);
-      let G = mix(7, 74, glow);
-      let B = mix(11, 88, glow);
-
-      if (d < r) {
-        // Lambert-ish shading from a light up and to the left.
-        const nx = dx / r;
-        const ny = dy / r;
-        const nz = Math.sqrt(Math.max(0, 1 - nx * nx - ny * ny));
-        const lit = Math.max(0, nx * -0.45 + ny * -0.55 + nz * 0.7);
-        const body = 0.22 + 0.78 * lit;
-
-        R = mix(12, 79, body * 0.9);
-        G = mix(40, 209, body);
-        B = mix(52, 224, body);
-
-        // A tighter specular, so it reads as a sphere at 48 pixels.
-        const spec = Math.max(0, lit) ** 14;
-        R = Math.min(255, R + spec * 150);
-        G = Math.min(255, G + spec * 120);
-        B = Math.min(255, B + spec * 110);
-
-        // Feather the edge, or it aliases badly at small sizes.
-        const edge = Math.min(1, (r - d) / 1.5);
-        R = mix(mix(5, 24, glow), R, edge);
-        G = mix(mix(7, 74, glow), G, edge);
-        B = mix(mix(11, 88, glow), B, edge);
-      }
-
-      buf[i] = R;
-      buf[i + 1] = G;
-      buf[i + 2] = B;
+      buf.fill(14, i, i + 3);
       buf[i + 3] = 255;
+      if (rounded) {
+        const radius = viewport * 0.21;
+        const q = viewport / 2 - radius;
+        const d = Math.hypot(Math.max(0, Math.abs(dx) - q), Math.max(0, Math.abs(dy) - q));
+        buf[i + 3] = Math.round(255 * Math.max(0, Math.min(1, 0.5 + (radius - d) / unit)));
+      }
+      for (const [cx, cy, rgb] of dots) {
+        const d = Math.hypot(dx + 54 - cx, dy + 54 - cy);
+        const coverage = Math.max(0, Math.min(1, 0.5 + (3.4 - d) / unit));
+        if (coverage === 0) continue;
+        for (let c = 0; c < 3; c++) buf[i + c] = Math.round(14 + (rgb[c] - 14) * coverage);
+        break;
+      }
     }
   }
   return png(size, size, buf);
 }
 
-mkdirSync("public/icons", { recursive: true });
-
-const out = [
-  // Plain icons: the orb fills most of the square.
-  ["public/icons/icon-192.png", 192, 0.78],
-  ["public/icons/icon-512.png", 512, 0.78],
-  // iOS does not honour `purpose`, and puts its own rounded corners on top.
-  ["public/icons/apple-touch-icon.png", 180, 0.74],
-  // Maskable: smaller, so a circular or squircle crop cannot clip the orb.
-  ["public/icons/maskable-512.png", 512, 0.56],
+const desktop = process.argv[2];
+const out = desktop ? [
+  [`${desktop}/assets/icon.png`, 128, 78, true],
+  [`${desktop}/build/icon.png`, 512, 78, true],
+] : [
+  ["public/icons/icon-192.png", 192, 78],
+  ["public/icons/icon-512.png", 512, 78],
+  ["public/icons/apple-touch-icon.png", 180, 78],
+  // Full adaptive viewport keeps every dot within the maskable safe circle.
+  ["public/icons/maskable-512.png", 512, 108],
 ];
-
-for (const [path, size, inset] of out) {
-  writeFileSync(path, drawOrb(size, inset));
+if (!desktop) mkdirSync("public/icons", { recursive: true });
+for (const [path, size, viewport, rounded] of out) {
+  writeFileSync(path, drawMeter(size, viewport, rounded));
   console.log(`${path}  ${size}x${size}`);
 }
