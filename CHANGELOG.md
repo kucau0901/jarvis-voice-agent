@@ -17,6 +17,10 @@ of every release, and in the [README](README.md#updating).
 
 ## [Unreleased]
 
+### Changed
+
+- **Web icon matches Android.** The browser tab, installed web app and push notifications use the Android launcher's white and green dot meter.
+
 ### Added
 
 - **Hand long questions to a job** (Settings → Advanced, off by default). When a question you
