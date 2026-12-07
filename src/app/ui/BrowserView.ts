@@ -1,5 +1,7 @@
 import { api } from "../key";
 import { button, el } from "./util";
+import { BrowserInputQueue, type ViewEvent } from "./browser-input.ts";
+export type { ViewEvent } from "./browser-input.ts";
 
 /**
  * The browser's screen as a picture that takes a hand (src/worker/routes/browser.ts):
@@ -17,8 +19,6 @@ export interface Screen {
   title: string;
 }
 
-export type ViewEvent = Record<string, unknown>;
-
 /** The keys passed on as keys; anything else typed is text. */
 const KEYS = new Set(["Enter", "Tab", "Backspace", "Delete", "Escape", "ArrowLeft", "ArrowUp", "ArrowRight", "ArrowDown"]);
 
@@ -28,12 +28,14 @@ export class BrowserView {
   private screen: Screen | null = null;
   private timer = 0;
   private on = false;
-  /** A finger or the mouse is down on the picture. */
-  private held = false;
-  /** Moves of a drag not yet sent. */
-  private moves: ViewEvent[] = [];
-  /** What is being sent, one request after another, so nothing overtakes. */
-  private sending: Promise<void> = Promise.resolve();
+  private pointer: number | null = null;
+  private queue: BrowserInputQueue;
+  private reading = false;
+  private generation = 0;
+  /** A down was sent but we have not yet confirmed its release. */
+  private remoteHeld = false;
+  private activeUntil = 0;
+  private refresh = false;
   private seen: (s: Screen) => void;
   private say: (text: string, bad?: boolean) => void;
 
@@ -42,46 +44,57 @@ export class BrowserView {
     this.key = key;
     this.seen = seen;
     this.say = say;
+    this.queue = new BrowserInputQueue(async (events) => {
+      if (events.some((e) => e.kind === "mouse" && e.type === "down")) this.remoteHeld = true;
+      await api(this.key, "POST", "/api/browser/input", { events });
+      for (const e of events) {
+        if (e.kind === "mouse" && (e.type === "down" || e.type === "up")) this.remoteHeld = e.type === "down";
+      }
+    }, (failed) => {
+      if (!this.on) return;
+      this.say(failed ? "The browser didn't confirm that input. Check the page before trying again." : "", failed);
+      this.activeUntil = performance.now() + 1000;
+      this.refresh = true;
+      this.schedule(0);
+    });
     this.el = el("img", "bscreen");
     this.el.alt = "The browser's screen";
     this.el.tabIndex = 0;
     this.el.draggable = false;
 
     this.el.addEventListener("pointerdown", (e) => {
+      if (!this.on || !this.inSight() || this.pointer !== null || e.button !== 0) return;
       const at = this.at(e);
       if (!at) return;
       e.preventDefault();
       // Without moving the page under the finger: the next tap must land where it was aimed.
       this.el.focus({ preventScroll: true });
       this.el.setPointerCapture(e.pointerId);
-      this.held = true;
+      this.pointer = e.pointerId;
       this.send([{ kind: "mouse", type: "down", ...at }]);
     });
     this.el.addEventListener("pointermove", (e) => {
-      const at = this.held ? this.at(e) : null;
-      if (at) this.moves.push({ kind: "mouse", type: "move", ...at });
+      const at = this.pointer === e.pointerId ? this.at(e) : null;
+      if (at) this.send([{ kind: "mouse", type: "move", ...at }]);
     });
     this.el.addEventListener("pointerup", (e) => {
-      if (!this.held) return;
-      this.held = false;
+      if (this.pointer !== e.pointerId) return;
+      this.pointer = null;
       const at = this.at(e);
-      this.send([...this.moves.splice(0), ...(at ? [{ kind: "mouse", type: "up", ...at }] : [])]);
+      this.queue.add([{ kind: "mouse", type: "up", ...(at ?? { x: 0, y: 0 }) }]);
     });
     // A touch that turned into a pinch (zooming in to see): let go in a corner, so nothing on the page is pressed.
-    this.el.addEventListener("pointercancel", () => {
-      if (!this.held) return;
-      this.held = false;
-      this.moves.length = 0;
-      this.send([{ kind: "mouse", type: "move", x: 0, y: 0 }, { kind: "mouse", type: "up", x: 0, y: 0 }]);
-    });
+    const cancel = (e: PointerEvent) => { if (this.pointer === e.pointerId) this.release(); };
+    this.el.addEventListener("pointercancel", cancel);
+    this.el.addEventListener("lostpointercapture", cancel);
     this.el.addEventListener("wheel", (e) => {
-      if (calm && document.activeElement !== this.el) return;
+      if (!this.on || (calm && document.activeElement !== this.el)) return;
       e.preventDefault();
       this.wheel(e.deltaY, this.at(e) ?? undefined);
     }, { passive: false });
     // With a keyboard: keys pressed while the picture has focus go straight to the browser.
     this.el.addEventListener("keydown", (e) => {
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (!this.on || !this.inSight() || e.metaKey || e.ctrlKey || e.altKey) return;
       if (KEYS.has(e.key)) this.send([{ kind: "key", key: e.key }]);
       else if (e.key.length === 1) this.send([{ kind: "text", text: e.key }]);
       else return;
@@ -92,19 +105,37 @@ export class BrowserView {
   start(): void {
     if (this.on) return;
     this.on = true;
-    void this.tick();
+    this.refresh = true;
+    this.schedule(0);
   }
 
   stop(): void {
+    this.queue.clear();
+    this.pointer = null;
+    if (this.remoteHeld) this.releaseRemote();
     this.on = false;
+    this.generation++;
+    this.screen = null;
+    this.el.removeAttribute("src");
     clearTimeout(this.timer);
+  }
+
+  private release(): void {
+    if (this.pointer === null) return;
+    this.pointer = null;
+    this.releaseRemote();
+  }
+
+  private releaseRemote(): void {
+    this.queue.add([{ kind: "mouse", type: "move", x: 0, y: 0 }, { kind: "mouse", type: "up", x: 0, y: 0 }]);
   }
 
   /** Where on the browser's own screen a point on the picture is. */
   private at(e: MouseEvent): { x: number; y: number } | null {
     const r = this.el.getBoundingClientRect();
     if (!this.screen || !r.width || !r.height) return null;
-    return { x: Math.round(((e.clientX - r.left) / r.width) * this.screen.width), y: Math.round(((e.clientY - r.top) / r.height) * this.screen.height) };
+    const to = (ratio: number, size: number) => Math.round(Math.max(0, Math.min(1, ratio)) * Math.max(0, size - 1));
+    return { x: to((e.clientX - r.left) / r.width, this.screen.width), y: to((e.clientY - r.top) / r.height, this.screen.height) };
   }
 
   wheel(dy: number, at?: { x: number; y: number }): void {
@@ -113,15 +144,7 @@ export class BrowserView {
   }
 
   send(events: ViewEvent[]): void {
-    if (!events.length) return;
-    this.sending = this.sending.then(async () => {
-      try {
-        await api(this.key, "POST", "/api/browser/input", { events });
-        this.say("");
-      } catch (e) {
-        this.say(e instanceof Error ? e.message : String(e), true);
-      }
-    });
+    if (this.on) this.queue.add(events);
   }
 
   /** Whether the picture is on the page and where it can be seen: nothing is fetched for one that is not. */
@@ -133,24 +156,37 @@ export class BrowserView {
     return r.width > 0 && r.bottom > 0 && r.top < window.innerHeight;
   }
 
-  /** The picture, again and again: quicker while a drag is under way. */
-  private async tick(): Promise<void> {
+  private schedule(ms: number): void {
+    if (!this.on || this.reading) return;
     clearTimeout(this.timer);
-    if (!this.on) return;
-    if (this.inSight()) {
-      // A drag's moves go as it happens, so a slider is seen to follow the finger.
-      if (this.held) this.send(this.moves.splice(0));
-      try {
-        await this.sending;
-        const s = (await api(this.key, "GET", "/api/browser/screen")) as Screen;
+    this.timer = window.setTimeout(() => void this.tick(), ms);
+  }
+
+  /** One screenshot request at a time; input and painting do not block one another. */
+  private async tick(): Promise<void> {
+    if (!this.on || this.reading) return;
+    if (!this.inSight()) return this.schedule(500);
+    this.reading = true;
+    this.refresh = false;
+    const generation = this.generation;
+    let failed = false;
+    try {
+      const s = (await api(this.key, "GET", "/api/browser/screen")) as Screen;
+      // A stale snapshot can still advance the picture during sustained input;
+      // a fresh request immediately follows it, never the other way around.
+      if (this.on && generation === this.generation && this.inSight()) {
         this.screen = s;
         this.el.src = `data:image/jpeg;base64,${s.jpeg}`;
         this.seen(s);
-      } catch (e) {
-        this.say(e instanceof Error ? e.message : String(e), true);
       }
+    } catch (e) {
+      failed = true;
+      if (this.on && generation === this.generation) this.say(e instanceof Error ? e.message : String(e), true);
+    } finally {
+      this.reading = false;
+      this.schedule(generation !== this.generation ? 0 : failed ? 1500 : this.refresh ? 0 :
+        this.pointer !== null || performance.now() < this.activeUntil ? 120 : 500);
     }
-    if (this.on) this.timer = window.setTimeout(() => void this.tick(), this.held ? 120 : 500);
   }
 }
 
