@@ -2734,7 +2734,22 @@ Chrome (`lib/browser.ts`, `tools/browser.ts`), run beside it
   request, so the list is theirs to keep short. Looking only (no pressing
   or typing) and pressing only were weighed and left out at the owner's
   choice: neither could reply to a comment. A human check or a one-time
-  code still stops the run, which says what is needed. Known limit: a
+  code still stops the run, which says what is needed. So does a sign-in
+  with a saved password, and that one in code: the note a sign-in gives back
+  sends the model to a person, to look and to say, and a routine has nobody.
+  Its calls to the browser go one at a time, and from the moment the
+  password may have been typed (`BrowserAlone`, `lib/browser.ts`) no other
+  is carried out in that run, the run is cut off, and what its person is
+  sent is one fixed sentence asking them to look (`SIGN_IN_UNVERIFIED`,
+  with `stopped: "sign-in-unverified"` from `askForRoutine`), whatever the
+  model said. Nothing checks the sign-in for it: anything that could is the
+  page's to say, and the page may show the password back. The next run
+  starts afresh and finds the browser signed in or not. Not offering a
+  routine the sign-in at all was weighed: smaller, but a site that signs
+  out by the clock would then stop every run until a person came. Known
+  limits: the run's record says it was told, not that it failed, since a
+  routine's answer is either sent or a failure and this one has to be sent;
+  a wrong saved password is tried again each run; and a
   routine works in the browser's front tab, so one that runs while a person
   is using the browser shares it with them.
 - **A password is the person's, and the model never has one.** A password

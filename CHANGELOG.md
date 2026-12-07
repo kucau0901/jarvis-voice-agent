@@ -20,6 +20,41 @@ of every release, and in the [README](README.md#updating).
 ### Changed
 
 - **Web icon matches Android.** The browser tab, installed web app and push notifications use the Android launcher's white and green dot meter.
+- **Buttons that read alike are told apart in the browser.** When a page lists several links or
+  buttons of one name (a "Reply" under each comment), each is listed with the first words of the
+  article it sits in, when it is the only one of that name in that article. Where that is not so
+  or cannot be counted (several of the name in one article, a form's own submit button among
+  them, on this part of a long page or another; a page with too many things to count; an
+  article that is a form or can be typed in), the button is listed as before, with nothing
+  added. Only words are given, never a link's address.
+  These words are a hint of what surrounds a button, not which comment it belongs to: on a page
+  whose comments are not marked up as articles of their own, they are the opening words of the
+  whole post. Jarvis is told this ahead of every such reading, where a long page cannot push it
+  out of what a job keeps, and told not to press or submit when it is unclear which button is
+  meant. A button with a made-up kind is listed as a button and counted as one. The hint does
+  not check that the page is up to date, that every word given is in sight, or that anything
+  was posted.
+- **A page cannot dress up a line of its browser list.** Whatever a page calls a link, button
+  or box, and whatever a box holds, is listed on one line between quote marks it cannot close,
+  and a made-up kind of thing is listed as a button. A link's name can no longer pass itself
+  off as the hint above, as a ticked box, or as another numbered line. Names, hints and what a
+  box holds now show a quote mark or backslash of their own with a backslash before it, and a
+  curly or other look-alike quote mark as a plain one. The page's own running words above the
+  list are still the page's to lay out.
+- **Signing in with a saved password no longer reads the page afterwards.** A site can show
+  back what was typed, whole or in part, cut short or spelt another way, and taking a password
+  out of a page's words cannot be made sure. So once a saved password may have been typed,
+  Jarvis is given one fixed note and nothing from the page or the browser: not the page, its
+  address, a message box, or an error, and the same note if typing or Enter failed. The note
+  says sign-in was *tried*, not that it worked: Jarvis will ask you to look in the **Browser**
+  panel and say whether you are signed in. Before typing, Jarvis now also checks again that
+  the password box is still there, still on the site the sign-in was saved for, and is what
+  the keyboard is in; otherwise no password is typed and it says so. This covers the sign-in
+  step only: if the page is read later, because you ask or say you are signed in, that is an
+  ordinary reading, and a site that still shows your password then would be read as it is.
+  A routine has nobody to ask, so one that signs in by itself now stops there: it does nothing
+  more in the browser on that run, and sends you one fixed message asking you to look in the
+  **Browser** panel, in place of its usual answer. Its next run starts afresh.
 
 ### Added
 

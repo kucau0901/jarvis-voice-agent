@@ -1,6 +1,6 @@
 import type { Tool, ToolContext } from "./registry.ts";
 import type { Env } from "../types.ts";
-import { browserCloseTab, browserFill, browserFront, browserOpen, browserPress, browserRead, browserSignIn, dialWebSocket, type BrowserDeps, type SavedFor } from "../lib/browser.ts";
+import { browserCloseTab, browserFill, browserFront, browserOpen, browserPress, browserRead, browserSignIn, dialWebSocket, SIGN_IN_ALONE, SIGN_IN_HELD, type BrowserDeps, type SavedFor } from "../lib/browser.ts";
 import { OWNER } from "../lib/context.ts";
 import { stateStub } from "../lib/state-client.ts";
 import { onSites, siteOf, unseal } from "../lib/vault.ts";
@@ -49,6 +49,39 @@ const gated = async (ctx: ToolContext, work: () => Promise<string>, address?: st
 };
 
 /**
+ * A routine's run (ToolContext.browserAlone, lib/browser.ts BrowserAlone):
+ * its browser calls go one after another, each looking first at whether a
+ * sign-in was tried earlier in the run. Once one was, nothing is asked of the
+ * browser: not the page, not the list of tabs, not the tab behind a closed
+ * one. Anyone else's call goes ahead as it came.
+ */
+const alone = (ctx: ToolContext, work: () => Promise<string>): Promise<string> => {
+  const run = ctx.browserAlone;
+  if (!run) return work();
+  const turn = run.last.then(() => (run.signInTried ? SIGN_IN_HELD : work()));
+  run.last = turn.catch(() => {});
+  return turn;
+};
+
+const NOT_ALONE = "Not signed in: a routine's run can sign in only where it can be stopped afterwards, and this one cannot. Nothing was typed. Stop and say so.";
+
+/**
+ * Signing in, for whoever asks. A person is given SIGN_IN_TRIED, and is
+ * there to look. A routine's run (ToolContext.browserSites) has nobody: from
+ * the moment its saved password may have been typed it is given
+ * SIGN_IN_ALONE whatever came of it, and is stopped; without the means to
+ * stop it, nothing is typed at all.
+ */
+const signIn = async (ctx: ToolContext, login: string): Promise<string> => {
+  const run = ctx.browserAlone;
+  if (ctx.browserSites && !run) return NOT_ALONE;
+  const out = await browserSignIn(deps(ctx), savedFor(ctx.env, login), run ? () => void (run.signInTried = true) : undefined);
+  if (!run?.signInTried) return out;
+  run.stop();
+  return SIGN_IN_ALONE;
+};
+
+/**
  * The asker's own saved sign-in for a site (lib/vault.ts), opened here and
  * handed only to the code that types it. `named` picks one when they saved
  * several for the site.
@@ -94,7 +127,7 @@ export const browserTools: Tool[] = [
       required: ["address"],
       additionalProperties: false,
     },
-    run: (args, ctx) => attempt(gated(ctx, () => browserOpen(deps(ctx), String(args.address ?? "")), String(args.address ?? ""))),
+    run: (args, ctx) => attempt(alone(ctx, () => gated(ctx, () => browserOpen(deps(ctx), String(args.address ?? "")), String(args.address ?? "")))),
   },
   {
     name: "browser_read",
@@ -111,7 +144,7 @@ export const browserTools: Tool[] = [
       required: ["part"],
       additionalProperties: false,
     },
-    run: (args, ctx) => attempt(gated(ctx, () => browserRead(deps(ctx), Number(args.part) || 1))),
+    run: (args, ctx) => attempt(alone(ctx, () => gated(ctx, () => browserRead(deps(ctx), Number(args.part) || 1)))),
   },
   {
     name: "browser_press",
@@ -127,7 +160,7 @@ export const browserTools: Tool[] = [
       required: ["number", "hover"],
       additionalProperties: false,
     },
-    run: (args, ctx) => attempt(gated(ctx, () => browserPress(deps(ctx), Number(args.number), args.hover === true))),
+    run: (args, ctx) => attempt(alone(ctx, () => gated(ctx, () => browserPress(deps(ctx), Number(args.number), args.hover === true)))),
   },
   {
     name: "browser_fill",
@@ -147,7 +180,7 @@ export const browserTools: Tool[] = [
       required: ["number", "text", "enter"],
       additionalProperties: false,
     },
-    run: (args, ctx) => attempt(gated(ctx, () => browserFill(deps(ctx), Number(args.number), String(args.text ?? ""), args.enter === true))),
+    run: (args, ctx) => attempt(alone(ctx, () => gated(ctx, () => browserFill(deps(ctx), Number(args.number), String(args.text ?? ""), args.enter === true)))),
   },
   {
     name: "browser_close_tab",
@@ -158,7 +191,7 @@ export const browserTools: Tool[] = [
       "Close the browser's tab in front (a window a page opened that is finished with, or was never wanted), " +
       "then read the tab behind it. Never closes the last tab.",
     parameters: { type: "object", properties: {}, required: [], additionalProperties: false },
-    run: (_args, ctx) => attempt(browserCloseTab(deps(ctx))),
+    run: (_args, ctx) => attempt(alone(ctx, () => browserCloseTab(deps(ctx)))),
   },
   {
     name: "browser_sign_in",
@@ -166,17 +199,16 @@ export const browserTools: Tool[] = [
     available,
     pace: "fast",
     description:
-      "Sign in on the page the browser is on, with the sign-in the user saved for that site in Jarvis (menu, " +
-      "Browser). The only way a password is ever typed: you never see it, and it is used on no other site. Use it " +
-      "when a page asks to sign in, or has signed the user out. If none is saved, it says so; a one-time code or " +
-      "an 'are you human' check after it is still the user's to do.",
+      "Use the saved sign-in for this site only. The password is never returned. The note says sign-in was tried, " +
+      "never that it worked. Ask the user to look in Jarvis menu under Browser and wait for them to say. They " +
+      "handle any one-time code or human check.",
     parameters: {
       type: "object",
       properties: { login: { type: ["string", "null"], description: "Which login name, only when the user has several saved for this site. Null otherwise." } },
       required: ["login"],
       additionalProperties: false,
     },
-    run: (args, ctx) => attempt(gated(ctx, () => browserSignIn(deps(ctx), savedFor(ctx.env, typeof args.login === "string" ? args.login : "")))),
+    run: (args, ctx) => attempt(alone(ctx, () => gated(ctx, () => signIn(ctx, typeof args.login === "string" ? args.login : "")))),
   },
   {
     name: "browser_show",
