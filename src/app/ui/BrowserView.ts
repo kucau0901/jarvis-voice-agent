@@ -38,24 +38,38 @@ export class BrowserView {
   private refresh = false;
   private seen: (s: Screen) => void;
   private say: (text: string, bad?: boolean) => void;
+  private inputStatus(): void {
+    const paused = this.queue.typingPaused;
+    this.say(paused ? "The browser didn't confirm that input. Check the page, then click the field again to resume typing." : "", paused);
+  }
 
   /** `calm`: in a conversation, the wheel scrolls the conversation until the picture has been pressed. */
   constructor(key: string, seen: (s: Screen) => void, say: (text: string, bad?: boolean) => void, calm = false) {
     this.key = key;
     this.seen = seen;
     this.say = say;
+    const post = (events: ViewEvent[]) => api(this.key, "POST", "/api/browser/input", { events }, AbortSignal.timeout(25_000));
     this.queue = new BrowserInputQueue(async (events) => {
       if (events.some((e) => e.kind === "mouse" && e.type === "down")) this.remoteHeld = true;
-      await api(this.key, "POST", "/api/browser/input", { events });
+      await post(events);
       for (const e of events) {
         if (e.kind === "mouse" && (e.type === "down" || e.type === "up")) this.remoteHeld = e.type === "down";
       }
-    }, (failed) => {
-      if (!this.on) return;
-      this.say(failed ? "The browser didn't confirm that input. Check the page before trying again." : "", failed);
-      this.activeUntil = performance.now() + 1000;
-      this.refresh = true;
-      this.schedule(0);
+    }, async (failed) => {
+      if (this.on) {
+        this.inputStatus();
+        this.activeUntil = performance.now() + 1000;
+        this.refresh = true;
+        this.schedule(0);
+      }
+      if (failed) {
+        this.pointer = null;
+        if (this.remoteHeld) {
+          this.remoteHeld = false;
+          // Only release the button, once. Never resend keys or text.
+          await post(this.cornerRelease()).catch(() => {});
+        }
+      }
     });
     this.el = el("img", "bscreen");
     this.el.alt = "The browser's screen";
@@ -66,6 +80,10 @@ export class BrowserView {
       if (!this.on || !this.inSight() || this.pointer !== null || e.button !== 0) return;
       const at = this.at(e);
       if (!at) return;
+      if (this.queue.typingPaused) {
+        this.queue.rearm();
+        this.inputStatus();
+      }
       e.preventDefault();
       // Without moving the page under the finger: the next tap must land where it was aimed.
       this.el.focus({ preventScroll: true });
@@ -127,7 +145,11 @@ export class BrowserView {
   }
 
   private releaseRemote(): void {
-    this.queue.add([{ kind: "mouse", type: "move", x: 0, y: 0 }, { kind: "mouse", type: "up", x: 0, y: 0 }]);
+    this.queue.add(this.cornerRelease());
+  }
+
+  private cornerRelease(): ViewEvent[] {
+    return [{ kind: "mouse", type: "move", x: 0, y: 0 }, { kind: "mouse", type: "up", x: 0, y: 0 }];
   }
 
   /** Where on the browser's own screen a point on the picture is. */
@@ -181,7 +203,7 @@ export class BrowserView {
       }
     } catch (e) {
       failed = true;
-      if (this.on && generation === this.generation) this.say(e instanceof Error ? e.message : String(e), true);
+      if (this.on && generation === this.generation && !this.queue.typingPaused) this.say(e instanceof Error ? e.message : String(e), true);
     } finally {
       this.reading = false;
       this.schedule(generation !== this.generation ? 0 : failed ? 1500 : this.refresh ? 0 :

@@ -37,7 +37,7 @@ test("unconfirmed typing never sends the queued submission or retries the text",
   const results: boolean[] = [];
   let fail!: () => void;
   const gate = new Promise<never>((_, reject) => { fail = () => reject(new Error("synthetic fault")); });
-  const q = new BrowserInputQueue(async (events) => { sent.push(events); await gate; }, (result) => results.push(result));
+  const q = new BrowserInputQueue(async (events) => { sent.push(events); await gate; }, (result) => { results.push(result); });
   q.add([{ kind: "text", text: "synthetic test" }]);
   await next();
   q.add([{ kind: "key", key: "Enter" }]);
@@ -59,4 +59,24 @@ test("respects both HTTP limits while preserving keyboard order", async () => {
     assert.ok(events.length <= 80);
     assert.ok(new TextEncoder().encode(JSON.stringify({ events })).length < 32_768);
   }
+});
+
+test("later keys or Enter cannot resume typing after uncertain delivery", async () => {
+  const sent: ViewEvent[][] = [];
+  const q = new BrowserInputQueue(async (events) => {
+    sent.push(events);
+    if (sent.length === 1) throw new Error("synthetic fault");
+  }, () => {});
+  const enter = { kind: "key", key: "Enter" };
+  q.add([{ kind: "text", text: "fixture" }]);
+  await next();
+  assert.equal(q.typingPaused, true);
+  q.add([{ kind: "text", text: "queued repeat" }, enter, { kind: "wheel", x: 5, y: 5, dy: 10 }]);
+  await next();
+  assert.deepEqual(sent[1].map((e) => e.kind), ["wheel"]);
+  assert.equal(q.typingPaused, true);
+  q.rearm();
+  q.add([enter]);
+  await next();
+  assert.deepEqual(sent[2], [enter]);
 });

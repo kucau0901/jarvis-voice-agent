@@ -10,12 +10,13 @@ export class BrowserInputQueue {
   private pending: ViewEvent[] = [];
   private timer: ReturnType<typeof setTimeout> | undefined;
   private busy = false;
+  private needsRearm = false;
   private post: (events: ViewEvent[]) => Promise<void>;
-  private finished: (failed: boolean) => void;
+  private finished: (failed: boolean) => void | Promise<void>;
 
   constructor(
     post: (events: ViewEvent[]) => Promise<void>,
-    finished: (failed: boolean) => void,
+    finished: (failed: boolean) => void | Promise<void>,
   ) {
     this.post = post;
     this.finished = finished;
@@ -23,6 +24,7 @@ export class BrowserInputQueue {
 
   add(events: ViewEvent[]): void {
     for (const event of events) {
+      if (this.needsRearm && (event.kind === "text" || event.kind === "key")) continue;
       const last = this.pending.at(-1);
       if (last?.kind === "mouse" && last.type === "move" && event.kind === "mouse" && event.type === "move") {
         this.pending[this.pending.length - 1] = event;
@@ -38,6 +40,11 @@ export class BrowserInputQueue {
       }, BATCH_MS);
     }
   }
+
+  /** Deliberate refocus of the remote picture re-enables typing. */
+  rearm(): void { this.needsRearm = false; }
+
+  get typingPaused(): boolean { return this.needsRearm; }
 
   clear(): void {
     clearTimeout(this.timer);
@@ -64,9 +71,12 @@ export class BrowserInputQueue {
     } catch {
       // A submission/key must not follow text that might not have arrived.
       this.clear();
-      this.finished(true);
+      this.needsRearm = true;
+      await this.finished(true);
     } finally {
       this.busy = false;
+      // A deliberate new gesture while failure cleanup was in flight can now go.
+      if (this.pending.length) this.add([]);
     }
   }
 }
