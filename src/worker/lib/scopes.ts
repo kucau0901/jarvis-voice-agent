@@ -311,6 +311,10 @@ export function requiredScope(pathname: string, method: string): RouteRequiremen
     // to a device or a member. The route narrows it further, to the owner alone among admins.
     case "/api/facebook/handled":
       return "owner";
+    // The comment-row structure diagnostic (routes/facebook-targets.ts): the same, and narrowed the same way.
+    // Not "browser": holding that scope does not open this to a member or a device.
+    case "/api/facebook/targets":
+      return "owner";
 
     // Diagnostics, the stored probe runs, the data export and moving another Jarvis here are the owner's business.
     case "/api/export":

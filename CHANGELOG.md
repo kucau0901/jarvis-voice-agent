@@ -31,6 +31,7 @@ of every release, and in the [README](README.md#updating).
   what Jarvis wrote is an error and is left untouched, never read as empty or written over, and
   a removal that did not take is an error, not "was not marked". Nothing uses it yet: no routine
   or job reads it.
+- **A read-only look at comment-row structure on the Facebook page already open.** The owner can ask `/api/facebook/targets` how many rows on the front tab have the shape a reply would need, and why the others do not. It reads once, only on `https://www.facebook.com` exactly, and gives back counts and fixed reasons: never a link, a comment's number, its words or its author. Nothing is opened, pressed, typed, posted or stored, there is no tool for it, and `eligibleForPosting` is always 0: a structured row is not a target.
 
 ### Changed
 
