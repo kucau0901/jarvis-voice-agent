@@ -41,6 +41,17 @@ of every release, and in the [README](README.md#updating).
   "unverified" and `eligibleForPosting` is always 0, so an unhandled row is still not a target.
   It is the owner's alone. There is no tool for it and no routine or job uses it. Nothing is
   opened, pressed, typed, posted or stored. `/api/facebook/targets` answers exactly as before.
+- **A Facebook auto-reply coordinator, not connected to anything.** `lib/facebook-autoreply.ts`
+  decides whether one new comment may be replied to, claims it at most once (kept in the state
+  object's SQLite), and calls a reply "verified" only when a readback under that exact comment
+  shows one new reply by the page, with the ID the send reported and exactly the draft's words.
+  It is off unless the owner turns it on for named posts of a named page. Turning it on never
+  answers comments already there. A comment the owner marked handled is never claimed. A
+  comment that changed before the send is abandoned unsent. Anything uncertain after a send is
+  kept as "unresolved" and is never sent again, and it holds back every later reply until the
+  owner settles it. Comment and draft words are passed along as data and never choose what is
+  done. Nothing uses it yet: there is no route, tool, routine or alarm for it, and no adapter
+  that reads, sends or reads back on Facebook, so it is exercised only by synthetic tests.
 
 ### Changed
 
