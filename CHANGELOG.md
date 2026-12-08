@@ -32,6 +32,15 @@ of every release, and in the [README](README.md#updating).
   a removal that did not take is an error, not "was not marked". Nothing uses it yet: no routine
   or job reads it.
 - **A read-only look at comment-row structure on the Facebook page already open.** The owner can ask `/api/facebook/targets` how many rows on the front tab have the shape a reply would need, and why the others do not. It reads once, only on `https://www.facebook.com` exactly, and gives back counts and fixed reasons: never a link, a comment's number, its words or its author. Nothing is opened, pressed, typed, posted or stored, there is no tool for it, and `eligibleForPosting` is always 0: a structured row is not a target.
+- **A no-send routing preview for Facebook comments.** The owner can ask `/api/facebook/routing`
+  (`POST {"diagnose": "routing"}`, nothing else) how many of the structured rows on the front tab
+  they have already marked handled, and how many they have not. A row counts as handled only when
+  its comment's number is exactly one in the ledger. Only the two counts come back, never a
+  comment's number from the page or the ledger. The ledger is read before the page, and a damaged
+  ledger is an error with the browser never asked. Freshness, ownership and timestamps are always
+  "unverified" and `eligibleForPosting` is always 0, so an unhandled row is still not a target.
+  It is the owner's alone. There is no tool for it and no routine or job uses it. Nothing is
+  opened, pressed, typed, posted or stored. `/api/facebook/targets` answers exactly as before.
 
 ### Changed
 
