@@ -41,6 +41,53 @@ of every release, and in the [README](README.md#updating).
   "unverified" and `eligibleForPosting` is always 0, so an unhandled row is still not a target.
   It is the owner's alone. There is no tool for it and no routine or job uses it. Nothing is
   opened, pressed, typed, posted or stored. `/api/facebook/targets` answers exactly as before.
+- **A Facebook auto-reply coordinator, not connected to anything.** `lib/facebook-autoreply.ts`
+  decides whether one new comment may be replied to, claims it at most once (kept in the state
+  object's SQLite), and calls a reply "verified" only when a readback under that exact comment
+  shows one new reply by the page, with the ID the send reported and exactly the draft's words.
+  It is off unless the owner turns it on for named posts of a named page. Turning it on never
+  answers comments already there. A comment the owner marked handled is never claimed. A
+  comment that changed before the send is abandoned unsent. Anything uncertain after a send is
+  kept as "unresolved" and is never sent again, and it holds back every later reply until the
+  owner settles it. Comment and draft words are passed along as data and never choose what is
+  done. Nothing uses it yet but the offline scheduler below: there is no route, tool, routine or
+  alarm for it, and no adapter that reads, sends or reads back on Facebook, so it is exercised
+  only by synthetic tests.
+- **A scheduler for that coordinator, not connected to anything.** `lib/facebook-replies.ts`
+  decides when the coordinator would run and whether it may: only for the owner, never while
+  replies are off, the settings cannot be read, or there is no adapter or drafter, and only once
+  per period even with overlapping runs. The first run after replies are turned on only records
+  the comments already there, from a listing that is complete and freshly read, and none of them
+  is ever replied to. That record belongs to one turning-on: each time replies are turned on (even
+  at the same cutoff, after the clock went back, or only to change the posts) it gets a new number
+  that never goes back, and a record counts only for that number and the exact cutoff, page and
+  posts it was taken for. If that number cannot be read or would overflow, replies stay off;
+  settings saved before these numbers existed read as off until turned on again. A run that sees
+  replies turned off and on, or changed, while it waits stops before claiming or before sending.
+  Every run needs a fresh check that the adapter acts as the configured page.
+  A draft is asked for with one fixed instruction and the comment's words as data, with no tools.
+  What it keeps and reports is an outcome, a fixed reason, IDs and counts, never a comment's or a
+  draft's words. Nothing imports it: no route, tool, routine, job, alarm or state object. There
+  is no Facebook adapter and no drafter in the app, so it cannot read, post or reply to anything;
+  it is exercised only by synthetic tests with a fake adapter and clock.
+- **A no-send proof that a followed Facebook notification landed on its own comment, not connected
+  to anything.** `lib/facebook-notification-proof.ts` is given a notifications list as observed, the
+  one the owner followed, and the routing diagnostic's reading of the page it landed on. It binds
+  only when the followed notice names exactly one comment on `https://www.facebook.com`, and the
+  landed page is the notice's own thread and shows that exact comment as a structured row. A
+  thread is known only from `/<page>/posts/<post>` (no thread selector in the query) or from
+  `/permalink.php` and `/story.php` with exactly one canonical `story_fbid` and one `id`; the
+  landing must have the same exact thread. It refuses, in a fixed order, on a sign-in or
+  checkpoint, an unsafe or off-origin link, a notice naming no comment or a reply, any other link
+  shape or a missing, repeated or competing thread selector (on the notice or the landing), a
+  comment named by two notices, a missing time or ownership, a
+  stale time, an older related notice that is unread or not known to be read, a wrong thread on the
+  same origin, and a landed reading it cannot use. Unread comes only from the caller and is
+  "unknown" when not given. Time and ownership are reported as the caller's, apart from the
+  evidence. Comment time stays "unverified", `eligibleForPosting` is always 0, and no comment
+  number appears in what it returns. Nothing imports it: no route, tool, routine or job, and it
+  never asks a browser anything. It is exercised only by synthetic tests. `AUTH_PATHS` in
+  `lib/facebook-targets.ts` is now exported for it; the diagnostics' scripts are unchanged.
 
 ### Changed
 
