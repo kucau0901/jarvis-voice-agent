@@ -548,12 +548,14 @@ console.log("\nverified only by an exact readback");
   }
 }
 
-console.log("\nnothing outside this file and its test uses it");
+console.log("\nnothing outside this file, its scheduler and their tests uses it");
 {
   const root = new URL("../src/", import.meta.url);
+  // The scheduler (lib/facebook-replies.ts) is the one allowed user; its own test checks nothing in src/ uses it.
+  const allowed = new Set(["worker/lib/facebook-autoreply.ts", "worker/lib/facebook-replies.ts"]);
   const users = (readdirSync(root, { recursive: true }) as string[])
     .filter((f) => /\.(ts|tsx|mjs|js)$/.test(f))
-    .filter((f) => f.replaceAll("\\", "/") !== "worker/lib/facebook-autoreply.ts")
+    .filter((f) => !allowed.has(f.replaceAll("\\", "/")))
     .filter((f) => /facebook-autoreply|fb_autoreply/.test(readFileSync(new URL(f, root), "utf8")));
   check("no route, tool, routine, job or alarm imports the coordinator", users.length === 0, users);
 }

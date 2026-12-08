@@ -102,7 +102,7 @@ export type InPageReason = (typeof IN_PAGE_REASONS)[number];
 export type PageSaid = InPageReason | "unreadable";
 
 /** Where Facebook asks who you are, or stops you to check: nothing is read there. */
-const AUTH_PATHS = ["/login", "/checkpoint", "/recover", "/two_step_verification", "/two_factor", "/reg", "/r.php", "/privacy/consent"];
+export const AUTH_PATHS = ["/login", "/checkpoint", "/recover", "/two_step_verification", "/two_factor", "/reg", "/r.php", "/privacy/consent"];
 
 /**
  * Run in the page, once, in one synchronous turn. Where the page is comes
