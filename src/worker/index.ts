@@ -44,6 +44,7 @@ import { handleProposals } from "./routes/proposals.ts";
 import { handleLookAnswer, handleMacPins } from "./routes/routines.ts";
 import { handleTelegram } from "./routes/telegram.ts";
 import { handleHandled } from "./routes/handled.ts";
+import { handleFacebookTargets } from "./routes/facebook-targets.ts";
 import { TELEGRAM_PATH } from "./lib/telegram.ts";
 
 // The Durable Object class must be exported from the entry for the runtime to find it.
@@ -295,6 +296,8 @@ async function route(
       return await handleBrowser(req, env, principal);
     case "/api/facebook/handled":
       return await handleHandled(req, env, principal);
+    case "/api/facebook/targets":
+      return await handleFacebookTargets(req, env, principal);
     case "/api/health":
       return new Response(JSON.stringify({ ok: true, ts: Date.now(), version: JARVIS_VERSION }), {
         headers: { "content-type": "application/json" },

@@ -547,6 +547,154 @@ const tabs = async (deps: BrowserDeps): Promise<Listed[]> => pages(parsed(deps, 
 /** The address of the tab in front, "" with none: where the next call acts (tools/browser.ts checks it for a routine). */
 export const browserFront = async (deps: BrowserDeps): Promise<string> => (await tabs(deps))[0]?.url ?? "";
 
+/** Why browserPeek() asked nothing of a page, or got nothing from it. Our words only: never the browser's or the page's. */
+export type PeekRefusal = "browser-unreachable" | "no-tab" | "off-origin" | "no-answer";
+
+/**
+ * A listed tab's own debugger address, or null when it is not that: the
+ * debugging port that was asked (`deps.base`) in its WebSocket form, at
+ * exactly this tab's id, with nothing else in it. http pairs with ws and https
+ * with wss, never across; the host is the same, and so is the port, each
+ * scheme's own default counted (http and ws 80, https and wss 443), so an
+ * address that only leaves the port out is not taken for the one asked. What
+ * listed the tabs does not get to point the connection at another machine,
+ * another port, a weaker scheme or another target. The address given back is
+ * the parsed one, not the text as listed.
+ */
+function pinned(deps: BrowserDeps, tab: Listed): string | null {
+  try {
+    const base = new URL(deps.base);
+    const ws = new URL(tab.webSocketDebuggerUrl);
+    const pair = base.protocol === "http:" ? "ws:" : base.protocol === "https:" ? "wss:" : "";
+    if (!pair || ws.protocol !== pair) return null;
+    const port = (u: URL): string => u.port || (u.protocol === "https:" || u.protocol === "wss:" ? "443" : "80");
+    if (!ws.hostname || ws.hostname !== base.hostname || port(ws) !== port(base)) return null;
+    if (ws.username || ws.password || ws.search || ws.hash) return null;
+    return /^[A-Za-z0-9-]{1,64}$/.test(tab.id) && ws.pathname === `/devtools/page/${tab.id}` ? ws.href : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A listed address is a document of `origin`, loaded over https: not a blob:
+ * (or any other pseudo address) made by a page there, which URL gives that
+ * page's origin all the same.
+ */
+function documentOn(listed: string, origin: string): boolean {
+  try {
+    const u = new URL(listed);
+    return u.protocol === "https:" && u.origin === origin;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * One script's answer from the tab already in front, and only if that tab is
+ * a document on `origin` exactly, loaded over https (so `origin` is an https
+ * one; a blob: address a page there made is not it). The narrow way in for something that must change
+ * nothing (lib/facebook-targets.ts); Tab.open() below is not that: it opens a
+ * tab when there is none or the front one hung, and answers message boxes.
+ *
+ * All this asks of the browser: GET /json/list once, then one connection to
+ * the first listed tab carrying one Runtime.evaluate, then it hangs up. Only
+ * that tab: one behind it is never looked for, whatever it has open. Nothing
+ * is asked twice. No tab is opened, closed or brought forward, nothing is
+ * navigated, no domain is enabled, no message box is answered and no input is
+ * sent. A tab that does not answer is left as it is.
+ *
+ * Told to stop (`deps.signal`) before it began, nothing is asked at all, not
+ * even the list; told between the list and the connection, or while
+ * connecting, nothing is sent on it. Whatever way it ends, the connection is
+ * hung up, the clock stopped and the signal let go of.
+ *
+ * The listed address is only a first look: the page can move between the list
+ * and the evaluation, so `expression` must check `location` itself before it
+ * reads anything. It must be synchronous (a promise is not awaited) and answer
+ * a string: only the answer to this one evaluation is taken, and only when it
+ * is a string given by value.
+ *
+ * The evaluation is asked for as the page's own script would run, with no
+ * user gesture, and silently (what it throws is not reported to the page's
+ * console and pauses nothing). It is not asked for with throwOnSideEffect:
+ * that has the browser refuse what it takes to be a side effect, and what it
+ * takes for one (a style computed, an address parsed) differs by version and
+ * could not be checked here against a real one. That `expression` only reads
+ * is for its own text to keep.
+ */
+export async function browserPeek(deps: BrowserDeps, origin: string, expression: string, within = CALL_MS): Promise<{ value: string } | { refused: PeekRefusal }> {
+  const signal = deps.signal;
+  if (signal?.aborted) return { refused: "no-answer" };
+  let all: Listed[];
+  try {
+    all = await tabs(deps);
+  } catch {
+    return { refused: "browser-unreachable" };
+  }
+  if (signal?.aborted) return { refused: "no-answer" };
+  const front = all[0];
+  if (!front) return { refused: "no-tab" };
+  if (!documentOn(front.url, origin)) return { refused: "off-origin" };
+  const socket = pinned(deps, front);
+  if (!socket) return { refused: "browser-unreachable" };
+  let wire: Wire | null = null;
+  // Set the moment the wait ends, however it ends: nothing is sent, and nothing heard is taken, after it.
+  let over = false;
+  let asked = false;
+  let late: ReturnType<typeof setTimeout> | undefined;
+  let stopped: (() => void) | undefined;
+  try {
+    const value = await new Promise<string>((resolve, reject) => {
+      const end = (why: string): void => {
+        over = true;
+        reject(new Error(why));
+      };
+      late = setTimeout(() => end(LATE), within);
+      stopped = () => end("stopped");
+      signal?.addEventListener("abort", stopped, { once: true });
+      const heard = (text: string): void => {
+        if (over || !asked) return;
+        let m: { id?: unknown; error?: unknown; result?: { result?: { type?: unknown; value?: unknown }; exceptionDetails?: unknown } };
+        try {
+          m = JSON.parse(text);
+        } catch {
+          return;
+        }
+        // Only the answer to the one thing asked. Anything else the browser says is not answered.
+        if (!m || typeof m !== "object" || m.id !== 1) return;
+        const got = m.result?.result;
+        if (m.error || !m.result || m.result.exceptionDetails || !got || got.type !== "string" || typeof got.value !== "string") return end("the page would not run it");
+        over = true;
+        resolve(got.value);
+      };
+      deps.dial(socket, heard, (why) => end(why)).then((w) => {
+        try {
+          // Connected only after the wait was given up or stopped: hung up at once, nothing asked.
+          if (over) return void w.close();
+          wire = w;
+          asked = true;
+          w.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression, returnByValue: true, awaitPromise: false, userGesture: false, silent: true } }));
+        } catch {
+          end("the browser would not take it");
+        }
+      }, () => end("the browser would not take a connection"));
+    });
+    return { value };
+  } catch {
+    return { refused: "no-answer" };
+  } finally {
+    over = true;
+    if (late !== undefined) clearTimeout(late);
+    if (stopped) signal?.removeEventListener("abort", stopped);
+    try {
+      (wire as Wire | null)?.close();
+    } catch {
+      /* hanging up failed: there is nothing more to do with it */
+    }
+  }
+}
+
 /** One tab, for the length of one call. */
 class Tab {
   /** What message boxes the page put up during this call said (each was answered OK). */
