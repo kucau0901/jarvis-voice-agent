@@ -315,6 +315,9 @@ export function requiredScope(pathname: string, method: string): RouteRequiremen
     // Not "browser": holding that scope does not open this to a member or a device.
     case "/api/facebook/targets":
       return "owner";
+    // The no-send routing preview (routes/facebook-routing.ts): the two above together, narrowed the same way.
+    case "/api/facebook/routing":
+      return "owner";
 
     // Diagnostics, the stored probe runs, the data export and moving another Jarvis here are the owner's business.
     case "/api/export":

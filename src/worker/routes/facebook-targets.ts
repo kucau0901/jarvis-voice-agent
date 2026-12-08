@@ -53,14 +53,22 @@ export async function handleFacebookTargets(req: Request, env: Env, principal: P
   }
   if (!env.BROWSER_URL) return refuse(404, "no browser is set up: Settings → Browser");
 
-  const deps: BrowserDeps = {
-    base: env.BROWSER_URL,
+  return reportResponse(await facebookTargets(browserDeps(env.BROWSER_URL)));
+}
+
+/** The browser at `base`, asked within 20 seconds. Shared with routes/facebook-routing.ts. */
+export function browserDeps(base: string): BrowserDeps {
+  return {
+    base,
     fetch: (url, init) => fetch(url, init),
     dial: dialWebSocket,
     sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
     signal: AbortSignal.timeout(20_000),
   };
-  const report = await facebookTargets(deps);
+}
+
+/** 200 when read; 503 when the browser itself did not answer; 409 otherwise. Shared with routes/facebook-routing.ts. */
+export function reportResponse(report: { read: true } | { read: false; side: "browser" | "page"; unsupported: string }): Response {
   if (report.read) return json(report, NO_STORE);
   const status = report.side === "browser" && (report.unsupported === "browser-unreachable" || report.unsupported === "no-answer") ? 503 : 409;
   return json({ error: `not read: ${report.unsupported}`, ...report }, { status, ...NO_STORE });

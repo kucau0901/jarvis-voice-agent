@@ -5,12 +5,15 @@
  *
  * It reads, once, and changes nothing (lib/browser.ts browserPeek): no tab is
  * opened, nothing is navigated, pressed, typed or posted, nobody is signed in,
- * no model is asked and nothing is stored. routes/facebook-targets.ts is the
- * only way in, on the owner's own request; there is no tool for it.
+ * no model is asked and nothing is stored. routes/facebook-targets.ts and
+ * routes/facebook-routing.ts (facebookRouting, below) are the only ways in, on
+ * the owner's own request; there is no tool for either.
  *
  * What comes back is counts and reasons, in this file's words only. A link, a
  * comment's number, its words, its author and the page's address never leave
- * the page: the script gives back numbers under fixed names, and readAnswer()
+ * the page (ROUTING_SCRIPT alone also gives the structured rows' numbers, to
+ * facebookRouting(), which drops them after counting): the script gives back
+ * numbers under fixed names, and readAnswer()
  * drops anything that is not exactly that, so a page that answers something
  * else of its own is "unreadable" and none of its words are passed on.
  *
@@ -42,6 +45,7 @@
  * and `eligibleForPosting` is always 0. A structured row is not a target.
  */
 import { browserPeek, type BrowserDeps, type PeekRefusal } from "./browser.ts";
+import { isCommentId } from "./handled.ts";
 
 /** The one origin read. Not facebook.com, not m. or web. or a look-alike: this, exactly. */
 export const FB_ORIGIN = "https://www.facebook.com";
@@ -118,8 +122,13 @@ const AUTH_PATHS = ["/login", "/checkpoint", "/recover", "/two_step_verification
  * structured only when its number was noted against itself alone.
  *
  * Written without a backslash, so it is the same text here as in the page.
+ *
+ * `withIds` adds only this: the numbers of the structured rows, under `ids`,
+ * for ROUTING_SCRIPT. Without it the text is exactly what it was, so
+ * TARGETS_SCRIPT and what /api/facebook/targets gives back are unchanged.
  */
-export const TARGETS_SCRIPT = `(() => {
+function targetsScript(withIds: boolean): string {
+  return `(() => {
   const ORIGIN = ${JSON.stringify(FB_ORIGIN)};
   const stop = (reason) => JSON.stringify({ v: 1, ok: false, reason });
   try {
@@ -211,14 +220,20 @@ export const TARGETS_SCRIPT = `(() => {
       if (bad) { no(bad); continue; }
       kept.push(id);
     }
-    let structured = 0;
-    for (const id of kept) { if (named.has(id) && named.get(id).size === 1) structured++; else no("duplicate-comment-id"); }
+    let structured = 0;${withIds ? " const found = [];" : ""}
+    for (const id of kept) { if (named.has(id) && named.get(id).size === 1) structured++${withIds ? ", found.push(id)" : ""}; else no("duplicate-comment-id"); }
     if (String(location.href) !== at || location.origin !== ORIGIN || location.protocol !== "https:") return stop("navigated");
-    return JSON.stringify({ v: 1, ok: true, candidates: all.length - unlabeled, structured, rejected });
+    return JSON.stringify({ v: 1, ok: true, candidates: all.length - unlabeled, structured, rejected${withIds ? ", ids: found" : ""} });
   } catch (e) {
     return stop("page-error");
   }
 })()`;
+}
+
+/** The structure diagnostic's script: counts and reasons only. */
+export const TARGETS_SCRIPT = targetsScript(false);
+/** The same reading, also giving the structured rows' numbers, for facebookRouting() alone: they never leave this file. */
+export const ROUTING_SCRIPT = targetsScript(true);
 
 const NOTE =
   "Structure only, read once from the page already open. A structured row is not a target: the row's link is not known to be its timestamp, " +
@@ -288,4 +303,77 @@ export async function facebookTargets(deps: BrowserDeps): Promise<TargetsReport>
   const answer = readAnswer(peek.value);
   if ("refused" in answer) return { ...base, read: false, side: "page", unsupported: answer.refused };
   return { ...base, read: true, ...answer };
+}
+
+// --- the no-send routing preview: structured rows against the owner's handled ledger ---
+
+/** ROUTING_SCRIPT's answer at its longest: the counts, and every row's number (25 digits, quoted, a comma). */
+const ROUTING_MAX = ANSWER_MAX + MAX_ROWS * 28;
+
+/**
+ * What ROUTING_SCRIPT answered, read strictly: exactly readAnswer()'s shape
+ * plus `ids`, one numeric comment ID per structured row, none twice, each in
+ * the handled ledger's one spelling (isCommentId). Anything else is
+ * "unreadable". A refusal is read exactly as readAnswer() reads one.
+ */
+export function readRoutingAnswer(value: unknown): { candidates: number; structured: number; unsupported: Partial<Record<RowReason, number>>; ids: string[] } | { refused: PageSaid } {
+  const unreadable = { refused: "unreadable" } as const;
+  if (typeof value !== "string" || value.length > ROUTING_MAX) return unreadable;
+  let v: unknown;
+  try {
+    v = JSON.parse(value);
+  } catch {
+    return unreadable;
+  }
+  if (!v || typeof v !== "object" || Array.isArray(v)) return unreadable;
+  const { ids, ...rest } = v as Record<string, unknown>;
+  if (rest.ok !== true) {
+    if ("ids" in (v as object)) return unreadable;
+    // ok !== true, so readAnswer() can only refuse here; pass on exactly the refusal, never a success shape.
+    const said = readAnswer(value);
+    return "refused" in said ? { refused: said.refused } : unreadable;
+  }
+  if (!Array.isArray(ids) || ids.length > MAX_ROWS || !ids.every(isCommentId) || new Set(ids).size !== ids.length) return unreadable;
+  const counts = readAnswer(JSON.stringify(rest));
+  if ("refused" in counts || counts.structured !== ids.length) return unreadable;
+  return { ...counts, ids: [...ids] };
+}
+
+/** Always so: the ledger and the page are read apart, and neither says when a comment was made. */
+export const ROUTING_UNVERIFIED = { ...UNVERIFIED, freshness: "unverified" } as const;
+
+const ROUTING_NOTE =
+  "A preview only, read once from the page already open and the owner's handled ledger. `handled` counts structured rows whose comment the owner marked by hand; " +
+  "`unhandled` counts the rest. Neither is a target: whose post a row is under, when it was made, whether its Reply works and whether either changed between the two readings " +
+  "are not known. No comment's number is given. Nothing was opened, pressed, typed, posted or stored.";
+
+export type RoutingReport = {
+  diagnostic: "facebook-routing-preview";
+  origin: typeof FB_ORIGIN;
+  timestamps: "unverified";
+  ownPost: "unverified";
+  freshness: "unverified";
+  /** Always 0: an unhandled row is not one to reply to. */
+  eligibleForPosting: 0;
+  note: string;
+} & (
+  | { read: true; candidates: number; structured: number; handled: number; unhandled: number; unsupported: Partial<Record<RowReason, number>> }
+  | { read: false; side: "browser"; unsupported: PeekRefusal }
+  | { read: false; side: "page"; unsupported: PageSaid }
+);
+
+/**
+ * The preview, once: the front tab read by ROUTING_SCRIPT, each structured
+ * row's number looked up in `handled` (the owner's ledger IDs, read by the
+ * caller) by exact equality. Only the two counts leave: the numbers are
+ * dropped here.
+ */
+export async function facebookRouting(deps: BrowserDeps, handled: ReadonlySet<string>): Promise<RoutingReport> {
+  const base = { diagnostic: "facebook-routing-preview", origin: FB_ORIGIN, ...ROUTING_UNVERIFIED, note: ROUTING_NOTE } as const;
+  const peek = await browserPeek(deps, FB_ORIGIN, ROUTING_SCRIPT);
+  if ("refused" in peek) return { ...base, read: false, side: "browser", unsupported: peek.refused };
+  const answer = readRoutingAnswer(peek.value);
+  if ("refused" in answer) return { ...base, read: false, side: "page", unsupported: answer.refused };
+  const done = answer.ids.filter((id) => handled.has(id)).length;
+  return { ...base, read: true, candidates: answer.candidates, structured: answer.structured, handled: done, unhandled: answer.structured - done, unsupported: answer.unsupported };
 }

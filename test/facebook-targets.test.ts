@@ -5,7 +5,7 @@
 //   node test/facebook-targets.test.ts
 import { Script } from "node:vm";
 import { browserPeek, type BrowserDeps, type Wire } from "../src/worker/lib/browser.ts";
-import { facebookTargets, FB_ORIGIN, readAnswer, TARGETS_SCRIPT } from "../src/worker/lib/facebook-targets.ts";
+import { facebookRouting, facebookTargets, FB_ORIGIN, readAnswer, readRoutingAnswer, ROUTING_SCRIPT, TARGETS_SCRIPT } from "../src/worker/lib/facebook-targets.ts";
 
 let pass = 0;
 let fail = 0;
@@ -527,6 +527,73 @@ function sandbox(kids: Kid[], url = POST): Record<string, unknown> {
     URL,
     getComputedStyle: () => ({ pointerEvents: "auto", display: "block", visibility: "visible", opacity: "1" }),
   };
+}
+
+// --- the no-send routing preview: ROUTING_SCRIPT, readRoutingAnswer(), facebookRouting() ---
+
+console.log("\nthe routing preview: the script");
+{
+  check("neither script has a backslash", !TARGETS_SCRIPT.includes("\\") && !ROUTING_SCRIPT.includes("\\"));
+  const bare = ROUTING_SCRIPT.replace(" const found = [];", "").replace(", found.push(id)", "").replace(", ids: found", "");
+  check("ROUTING_SCRIPT is TARGETS_SCRIPT plus three insertions, no more", bare === TARGETS_SCRIPT && ROUTING_SCRIPT !== TARGETS_SCRIPT);
+  check("TARGETS_SCRIPT gives back no numbers", !TARGETS_SCRIPT.includes("found"));
+
+  const run = (script: string, kids: Kid[]): unknown => new Script(script).runInNewContext(sandbox(kids));
+  const replyRow = row("Reply by Badrul", link(`${comment("100001")}&reply_comment_id=100009`), reply());
+  const kids = [good("100001"), replyRow, good("100002"), good("100002"), good("100003"), good("100004")];
+  const said = run(ROUTING_SCRIPT, kids);
+  check("only the structured rows' numbers: not one named by a reply, not one named twice", said === '{"v":1,"ok":true,"candidates":6,"structured":2,"rejected":{"reply-row":1,"duplicate-comment-id":3},"ids":["100003","100004"]}', said);
+  check("the same page under TARGETS_SCRIPT: the old answer, no numbers", run(TARGETS_SCRIPT, kids) === '{"v":1,"ok":true,"candidates":6,"structured":2,"rejected":{"reply-row":1,"duplicate-comment-id":3}}');
+  check("and readAnswer still refuses the routing answer whole", same(readAnswer(said), { refused: "unreadable" }));
+  check("readRoutingAnswer takes it", same(readRoutingAnswer(said), { candidates: 6, structured: 2, unsupported: { "reply-row": 1, "duplicate-comment-id": 3 }, ids: ["100003", "100004"] }), readRoutingAnswer(said));
+  check("a refusal from the page reads the same", same(readRoutingAnswer(stop("page-loading")), { refused: "page-loading" }));
+}
+
+console.log("\nthe routing preview: what is taken from a page's answer");
+{
+  const unreadable = { refused: "unreadable" };
+  const ok = (o: Record<string, unknown>): string => JSON.stringify({ v: 1, ok: true, candidates: 3, structured: 2, rejected: { nested: 1 }, ids: ["100001", "100002"], ...o });
+  check("the honest shape", same(readRoutingAnswer(ok({})), { candidates: 3, structured: 2, unsupported: { nested: 1 }, ids: ["100001", "100002"] }));
+  const bad: [string, string][] = [
+    ["fewer numbers than structured rows", ok({ ids: ["100001"] })],
+    ["more", ok({ ids: ["100001", "100002", "100003"] })],
+    ["a leading zero", ok({ ids: ["0100001", "100002"] })],
+    ["a number twice", ok({ ids: ["100001", "100001"] })],
+    ["a number not as text", ok({ ids: [100001, "100002"] })],
+    ["too short", ok({ ids: ["1234", "100002"] })],
+    ["words", ok({ ids: ["Aminah Zul", "100002"] })],
+    ["ids not a list", ok({ ids: "100001,100002" })],
+    ["no ids", JSON.stringify({ v: 1, ok: true, candidates: 3, structured: 2, rejected: { nested: 1 } })],
+    ["a key beside them", ok({ note: "x" })],
+    ["counts that do not add up", ok({ candidates: 4 })],
+    ["ids beside a refusal", JSON.stringify({ v: 1, ok: false, reason: "page-loading", ids: [] })],
+    ["too long", ok({}) + " ".repeat(2048 + 200 * 28)],
+  ];
+  for (const [what, v] of bad) check(`${what}: unreadable`, same(readRoutingAnswer(v), unreadable), readRoutingAnswer(v));
+  check("not a string", [undefined, null, 7, {}].every((v) => same(readRoutingAnswer(v), unreadable)));
+}
+
+console.log("\nthe routing preview: against the ledger, end to end over a fake Chrome");
+{
+  const page = [good("100001"), good("100002"), good("100003"), good("100003"), row(AUTHOR, link(comment("100004")))];
+  const c = chrome(POST, (expression) => new Script(expression).runInNewContext(sandbox(page)));
+  // 100002 is handled; 999999 is in the ledger but not on the page; 0100001 is no ledger spelling and matches nothing.
+  const r = await facebookRouting(c.deps, new Set(["100002", "999999", "0100001", "10000"]));
+  check("the list once, one connection, one evaluation, hung up", same(c.trace, ONCE), c.trace);
+  check("the evaluation is ROUTING_SCRIPT, by value, no gesture", c.sent.length === 1 && c.sent[0]!.params.expression === ROUTING_SCRIPT && c.sent[0]!.params.userGesture === false && c.sent[0]!.params.returnByValue === true);
+  check("handled by exact equality: 1 handled, 1 unhandled", r.read === true && r.structured === 2 && r.handled === 1 && r.unhandled === 1 && r.candidates === 5, r);
+  check("nothing fit to reply to; nothing known fresh or the owner's", r.eligibleForPosting === 0 && r.timestamps === "unverified" && r.ownPost === "unverified" && r.freshness === "unverified" && r.diagnostic === "facebook-routing-preview", r);
+  check("no number from the page or the ledger in the report", !/10000\d|999999|Aminah|Sedap|kedai|comment_id|"ids"/.test(JSON.stringify(r)), r);
+
+  const none = await facebookRouting(chrome(POST, (e) => new Script(e).runInNewContext(sandbox(page))).deps, new Set());
+  check("an empty ledger: every structured row unhandled", none.read === true && none.handled === 0 && none.unhandled === 2, none);
+
+  const words = chrome(POST, () => "Aminah Zul: jumpa di 12 Jalan Bukit");
+  const w = await facebookRouting(words.deps, new Set(["100002"]));
+  check("a page that answers words: unreadable, none passed on", w.read === false && w.side === "page" && w.unsupported === "unreadable" && w.eligibleForPosting === 0 && !/Aminah|100002/.test(JSON.stringify(w)), w);
+  const off = chrome("https://m.facebook.com/kedai/posts/77", () => "never");
+  const o = await facebookRouting(off.deps, new Set());
+  check("off the origin: no connection", o.read === false && o.side === "browser" && o.unsupported === "off-origin" && same(off.trace, ["GET http://127.0.0.1:9222/json/list"]), o);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
