@@ -21,7 +21,12 @@
  *   or stored row. Extra fields given at construction are not read.
  * - The first ready run after each enable takes a baseline and does nothing
  *   else: every comment the listing shows is recorded, and none of them is
- *   ever replied to. A baseline is taken only from a listing that says its
+ *   ever replied to. A baseline belongs to one enable: it is keyed by the
+ *   config's enable generation (never by the cutoff, which a clock gone back
+ *   can repeat) and records the cutoff, page and posts it was taken for; all
+ *   must match the config read now, or there is no baseline. Rows in the
+ *   tables keyed by cutoff alone, from before generations, are never read.
+ *   The config is read again after every wait, and any change stops the run. A baseline is taken only from a listing that says its
  *   coverage is complete, reaching back a full MAX_AGE_MS before the cutoff,
  *   in which every item reads cleanly and was read during the listing. A
  *   partial listing is never a baseline: the run stops, and the next tries
@@ -146,7 +151,9 @@ export const COORDINATOR_REASONS: ReadonlySet<string> = new Set([
   "the comment changed",
   "the replies under it could not be read before sending",
   "the handled ledger could not be read before sending",
+  "turned off and on, or changed, during the run",
   "turned off before sending",
+  "turned off and on, or changed, before sending",
   "marked handled by the owner",
   "the page has already replied",
   "the sender said not sent; not checked",
@@ -177,8 +184,13 @@ const safeId = (v: unknown): string | null => (isCommentId(v) ? v : null);
 
 export function repliesSchema(sql: Sql): void {
   sql.exec("CREATE TABLE IF NOT EXISTS fb_replies_sched (person TEXT PRIMARY KEY, next_at INTEGER NOT NULL, lease_until INTEGER NOT NULL, lease_id TEXT, last_report TEXT)").toArray();
-  sql.exec("CREATE TABLE IF NOT EXISTS fb_replies_baseline (person TEXT NOT NULL, since INTEGER NOT NULL, comment_id TEXT NOT NULL, PRIMARY KEY (person, since, comment_id))").toArray();
-  sql.exec("CREATE TABLE IF NOT EXISTS fb_replies_baseline_done (person TEXT NOT NULL, since INTEGER NOT NULL, at INTEGER NOT NULL, count INTEGER NOT NULL, PRIMARY KEY (person, since))").toArray();
+  // Keyed by enable generation. The earlier fb_replies_baseline / fb_replies_baseline_done, keyed by cutoff, are never read.
+  sql.exec("CREATE TABLE IF NOT EXISTS fb_replies_gen_baseline (person TEXT NOT NULL, gen INTEGER NOT NULL, comment_id TEXT NOT NULL, PRIMARY KEY (person, gen, comment_id))").toArray();
+  sql
+    .exec(
+      "CREATE TABLE IF NOT EXISTS fb_replies_gen_baseline_done (person TEXT NOT NULL, gen INTEGER NOT NULL, since INTEGER NOT NULL, page_id TEXT NOT NULL, post_ids TEXT NOT NULL, at INTEGER NOT NULL, count INTEGER NOT NULL, PRIMARY KEY (person, gen))",
+    )
+    .toArray();
   sql
     .exec(
       "CREATE TABLE IF NOT EXISTS fb_replies_runs (seq INTEGER PRIMARY KEY AUTOINCREMENT, person TEXT NOT NULL, at INTEGER NOT NULL, outcome TEXT NOT NULL, reason TEXT, comment_id TEXT, reply_id TEXT, count INTEGER)",
@@ -300,14 +312,14 @@ export class FacebookReplies {
     if (probed.pageId !== cfg.pageId) return this.#notReady(p1, R.wrongPage);
     if (!isTime(probed.observedAt) || probed.observedAt < p0 || probed.observedAt > p1) return this.#notReady(p1, R.probeStale);
 
-    if (!this.#baselineDone(cfg.since)) return this.#baseline(adapter, cfg);
+    if (!this.#baselineDone(cfg)) return this.#baseline(adapter, cfg);
 
     const deps: AutoreplyDeps = {
       sql: this.#sql,
       person: this.#person,
       clock: this.#clock,
       handled: this.#handled,
-      source: this.#source(adapter),
+      source: this.#source(adapter, cfg),
       drafter: draftPort(ask),
       sender: sendPort(adapter),
       readback: readbackPort(adapter),
@@ -315,8 +327,21 @@ export class FacebookReplies {
     return this.#fromRun(await runOnce(deps));
   }
 
-  #baselineDone(since: number): boolean {
-    return this.#sql.exec("SELECT 1 FROM fb_replies_baseline_done WHERE person = ? AND since = ?", this.#person, since).toArray().length === 1;
+  /** The done row for this enable, if it was taken for exactly this config. */
+  #doneRow(cfg: Config): Record<string, unknown> | null {
+    const row = this.#sql.exec("SELECT since, page_id, post_ids, at, count FROM fb_replies_gen_baseline_done WHERE person = ? AND gen = ?", this.#person, cfg.gen).toArray()[0];
+    if (!row) return null;
+    return row.since === cfg.since && row.page_id === cfg.pageId && row.post_ids === JSON.stringify(cfg.postIds) ? row : null;
+  }
+
+  #baselineDone(cfg: Config): boolean {
+    return this.#doneRow(cfg) !== null;
+  }
+
+  /** Still on, and still the very enable `cfg` was: same generation, cutoff, page and posts. */
+  #still(cfg: Config): boolean {
+    const now = this.#active();
+    return !!now && sameConfig(now, cfg);
   }
 
   /** The first ready run after an enable: record what is there, reply to none of it. */
@@ -344,20 +369,35 @@ export class FacebookReplies {
       ids.push(c.commentId);
     }
     // No await from here to the end: the config is read again, and the baseline written whole, done row last.
-    const now = this.#active();
-    if (!now || now.since !== cfg.since || now.pageId !== cfg.pageId) return incomplete(R.changed);
-    for (const id of ids) this.#sql.exec("INSERT INTO fb_replies_baseline (person, since, comment_id) VALUES (?, ?, ?) ON CONFLICT DO NOTHING", this.#person, cfg.since, id).toArray();
+    if (!this.#still(cfg)) return incomplete(R.changed);
+    // A done row already there for this enable (another run's, or one not matching it) is never added to.
+    if (this.#sql.exec("SELECT 1 FROM fb_replies_gen_baseline_done WHERE person = ? AND gen = ?", this.#person, cfg.gen).toArray().length) return incomplete(R.changed);
+    for (const id of ids) this.#sql.exec("INSERT INTO fb_replies_gen_baseline (person, gen, comment_id) VALUES (?, ?, ?) ON CONFLICT DO NOTHING", this.#person, cfg.gen, id).toArray();
     const count = new Set(ids).size;
-    this.#sql.exec("INSERT INTO fb_replies_baseline_done (person, since, at, count) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING", this.#person, cfg.since, this.#clock(), count).toArray();
+    this.#sql
+      .exec(
+        "INSERT INTO fb_replies_gen_baseline_done (person, gen, since, page_id, post_ids, at, count) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+        this.#person,
+        cfg.gen,
+        cfg.since,
+        cfg.pageId,
+        JSON.stringify(cfg.postIds),
+        this.#clock(),
+        count,
+      )
+      .toArray();
     return { at: this.#clock(), outcome: "baseline", reason: R.taken, commentId: null, replyId: null, count };
   }
 
-  /** The coordinator's source: only what is past the baseline, and only what was read during the call. */
-  #source(adapter: FacebookAdapter): SourcePort {
+  /**
+   * The coordinator's source: only what is past this enable's baseline, and
+   * only what was read during the call. The config is read before and after
+   * the listing and must still be `cfg`'s enable, its baseline done.
+   */
+  #source(adapter: FacebookAdapter, cfg: Config): SourcePort {
     return {
       list: async () => {
-        const cfg = this.#active();
-        if (!cfg || !this.#baselineDone(cfg.since)) return { ok: false };
+        if (!this.#still(cfg) || !this.#baselineDone(cfg)) return { ok: false };
         const t0 = this.#clock();
         let listed: unknown;
         try {
@@ -366,10 +406,11 @@ export class FacebookReplies {
           return { ok: false };
         }
         const t1 = this.#clock();
+        if (!this.#still(cfg) || !this.#baselineDone(cfg)) return { ok: false };
         if (!isObj(listed) || listed.ok !== true || !Array.isArray(listed.items) || listed.items.length > CANDIDATES_MAX) return { ok: false };
         const base = new Set(
           this.#sql
-            .exec("SELECT comment_id FROM fb_replies_baseline WHERE person = ? AND since = ?", this.#person, cfg.since)
+            .exec("SELECT comment_id FROM fb_replies_gen_baseline WHERE person = ? AND gen = ?", this.#person, cfg.gen)
             .toArray()
             .map((r) => String(r.comment_id)),
         );
@@ -448,7 +489,7 @@ export class FacebookReplies {
   status(): { active: boolean; adapter: boolean; drafter: boolean; nextWake: number | null; baseline: { since: number; at: number; count: number } | null; runs: RunRecord[] } | null {
     if (this.#person !== OWNER) return null;
     const cfg = this.#active();
-    const b = cfg ? this.#sql.exec("SELECT since, at, count FROM fb_replies_baseline_done WHERE person = ? AND since = ?", this.#person, cfg.since).toArray()[0] : undefined;
+    const b = cfg ? this.#doneRow(cfg) : null;
     const runs = this.#sql
       .exec("SELECT at, outcome, reason, comment_id, reply_id, count FROM fb_replies_runs WHERE person = ? ORDER BY seq DESC LIMIT ?", this.#person, RUNS_KEPT)
       .toArray()
@@ -469,6 +510,11 @@ export class FacebookReplies {
       runs,
     };
   }
+}
+
+/** The same enable: generation, cutoff, page and posts, all exactly. */
+function sameConfig(a: Config, b: Config): boolean {
+  return a.enabled === b.enabled && a.gen === b.gen && a.since === b.since && a.pageId === b.pageId && JSON.stringify(a.postIds) === JSON.stringify(b.postIds);
 }
 
 // ——— ports over the adapter ———

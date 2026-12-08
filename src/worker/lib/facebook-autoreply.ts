@@ -15,6 +15,9 @@
  *   read cleanly, is off. Turning it on sets a cutoff of "now": a comment
  *   made at or before it is never replied to, so the first enable answers no
  *   backlog, and every re-enable moves the cutoff forward, never back.
+ *   Every enable also takes a new generation, stored apart and never moved
+ *   back; a run belongs to the generation it began under, and one that sees
+ *   another before claiming or before sending stops unsent.
  * - Only exact targets: a top-level comment (its parent is the post), on a
  *   post the owner listed when enabling, written by the page the owner named
  *   and not by that page itself, made after the cutoff, seen recently, read
@@ -123,6 +126,8 @@ export function autoreplySchema(sql: Sql): void {
       "CREATE TABLE IF NOT EXISTS fb_autoreply_config (person TEXT PRIMARY KEY, enabled INTEGER NOT NULL, since INTEGER NOT NULL, page_id TEXT NOT NULL, post_ids TEXT NOT NULL, at INTEGER NOT NULL)",
     )
     .toArray();
+  // One row per person: how many times it has been turned on. Never reset, never moved back.
+  sql.exec("CREATE TABLE IF NOT EXISTS fb_autoreply_enables (person TEXT PRIMARY KEY, gen INTEGER NOT NULL)").toArray();
   sql
     .exec(
       "CREATE TABLE IF NOT EXISTS fb_autoreply (person TEXT NOT NULL, comment_id TEXT NOT NULL, post_id TEXT NOT NULL, created_at INTEGER NOT NULL, comment_hash TEXT NOT NULL, " +
@@ -139,13 +144,28 @@ export interface Config {
   since: number;
   pageId: string;
   postIds: string[];
+  /**
+   * Which enable this is: 1 for the first, one more for each after, for
+   * good. Two enables never share one, whatever the clock did, so anything
+   * keyed by it (the scheduler's baseline) belongs to exactly one enable.
+   */
+  gen: number;
 }
 
-/** The config, read strictly. Anything not exactly what enable() wrote reads as off. */
+/** An enable generation: a safe integer, 1 or more. */
+const isGen = (n: unknown): n is number => typeof n === "number" && Number.isSafeInteger(n) && n >= 1;
+
+/**
+ * The config, read strictly. Anything not exactly what enable() wrote reads
+ * as off, including a config with no enable generation beside it (one
+ * written before generations existed): it must be turned on again.
+ */
 export function readConfig(sql: Sql, person: string): Config | null {
   autoreplySchema(sql);
   const row = sql.exec("SELECT enabled, since, page_id, post_ids FROM fb_autoreply_config WHERE person = ?", person).toArray()[0];
   if (!row) return null;
+  const g = sql.exec("SELECT gen FROM fb_autoreply_enables WHERE person = ?", person).toArray()[0];
+  if (!g || !isGen(g.gen)) return null;
   let posts: unknown;
   try {
     posts = JSON.parse(String(row.post_ids));
@@ -155,13 +175,15 @@ export function readConfig(sql: Sql, person: string): Config | null {
   if (row.enabled !== 0 && row.enabled !== 1) return null;
   if (!isTime(row.since) || !isId(row.page_id)) return null;
   if (!Array.isArray(posts) || posts.length === 0 || posts.length > POSTS_MAX || !posts.every(isId) || new Set(posts).size !== posts.length) return null;
-  return { enabled: row.enabled === 1, since: row.since, pageId: row.page_id, postIds: posts };
+  return { enabled: row.enabled === 1, since: row.since, pageId: row.page_id, postIds: posts, gen: g.gen };
 }
 
 /**
  * Turn it on, for the owner only, for exactly these posts of exactly this
  * page. The cutoff is now (or the last cutoff, if the clock went back): no
- * comment made at or before it is ever replied to.
+ * comment made at or before it is ever replied to. Every call, while on or
+ * off, takes the next enable generation; if that cannot be read or would
+ * overflow, nothing is written and it stays as it was.
  */
 export function enable(sql: Sql, person: string, opts: { pageId: unknown; postIds: unknown }, now: number): { ok: true; since: number } | { ok: false; error: string } {
   if (person !== OWNER) return { ok: false, error: "only the owner may turn on Facebook replies" };
@@ -172,9 +194,19 @@ export function enable(sql: Sql, person: string, opts: { pageId: unknown; postId
   if (posts.length > POSTS_MAX) return { ok: false, error: `at most ${POSTS_MAX} posts` };
   if (!posts.every(isId) || new Set(posts).size !== posts.length) return { ok: false, error: "each post is a numeric ID, once" };
   autoreplySchema(sql);
+  const g = sql.exec("SELECT gen FROM fb_autoreply_enables WHERE person = ?", person).toArray()[0];
+  if (g && !isGen(g.gen)) return { ok: false, error: "the enable count cannot be read; not turned on" };
+  const prev = g ? (g.gen as number) : 0;
+  const gen = prev + 1;
+  if (!Number.isSafeInteger(gen)) return { ok: false, error: "the enable count is used up; not turned on" };
   const old = sql.exec("SELECT since FROM fb_autoreply_config WHERE person = ?", person).toArray()[0];
   const oldSince = old?.since;
   const since = Math.max(now, isTime(oldSince) ? oldSince : 0);
+  // The generation moves only from the value just read: a write that finds another stops here, unwritten.
+  const bumped = g
+    ? sql.exec("UPDATE fb_autoreply_enables SET gen = ? WHERE person = ? AND gen = ? RETURNING gen", gen, person, prev).toArray()
+    : sql.exec("INSERT INTO fb_autoreply_enables (person, gen) VALUES (?, ?) ON CONFLICT (person) DO NOTHING RETURNING gen", person, gen).toArray();
+  if (bumped.length !== 1) return { ok: false, error: "the enable count moved; not turned on" };
   sql
     .exec(
       "INSERT INTO fb_autoreply_config (person, enabled, since, page_id, post_ids, at) VALUES (?, 1, ?, ?, ?, ?) " +
@@ -342,7 +374,9 @@ export async function runOnce(d: AutoreplyDeps): Promise<RunResult> {
   if (d.person !== OWNER) return { outcome: "refused", reason: "only the owner's coordinator runs" };
   const { sql, person } = d;
   autoreplySchema(sql);
-  if (!readConfig(sql, person)?.enabled) return { outcome: "disabled" };
+  // The enable this run belongs to. Turned off and on again, or changed, during the run, and it is not this one's.
+  const cfg0 = readConfig(sql, person);
+  if (!cfg0?.enabled) return { outcome: "disabled" };
   const open0 = openClaims(sql, person);
   if (open0.length) return { outcome: "halted", open: open0 };
 
@@ -360,6 +394,7 @@ export async function runOnce(d: AutoreplyDeps): Promise<RunResult> {
   // (and the claim's own statement checks the first two again).
   const cfg = readConfig(sql, person);
   if (!cfg?.enabled) return { outcome: "disabled" };
+  if (cfg.gen !== cfg0.gen) return { outcome: "nothing", reason: "turned off and on, or changed, during the run" };
   const open1 = openClaims(sql, person);
   if (open1.length) return { outcome: "halted", open: open1 };
   const now = d.clock();
@@ -377,6 +412,7 @@ export async function runOnce(d: AutoreplyDeps): Promise<RunResult> {
       "INSERT INTO fb_autoreply (person, comment_id, post_id, created_at, comment_hash, state, at) " +
         "SELECT ?, ?, ?, ?, ?, 'claimed', ? WHERE NOT EXISTS (SELECT 1 FROM fb_autoreply WHERE person = ? AND state IN ('claimed','sending','unresolved')) " +
         "AND EXISTS (SELECT 1 FROM fb_autoreply_config WHERE person = ? AND enabled = 1) " +
+        "AND EXISTS (SELECT 1 FROM fb_autoreply_enables WHERE person = ? AND gen = ?) " +
         "ON CONFLICT DO NOTHING RETURNING comment_id",
       person,
       target.commentId,
@@ -386,6 +422,8 @@ export async function runOnce(d: AutoreplyDeps): Promise<RunResult> {
       d.clock(),
       person,
       person,
+      person,
+      cfg0.gen,
     )
     .toArray();
   if (claimed.length !== 1) return { outcome: "nothing", reason: "claimed elsewhere, or stopped" };
@@ -435,6 +473,7 @@ export async function runOnce(d: AutoreplyDeps): Promise<RunResult> {
   // The last gate, with no await between it and the move to "sending".
   const cfg2 = readConfig(sql, person);
   if (!cfg2?.enabled) return abandon("turned off before sending");
+  if (cfg2.gen !== cfg0.gen) return abandon("turned off and on, or changed, before sending");
   if (handled1.has(id)) return abandon("marked handled by the owner");
   if (before.some((r) => r.authorId === cfg2.pageId)) return abandon("the page has already replied");
   const why = ineligible(again, cfg2, d.clock());

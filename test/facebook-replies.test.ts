@@ -6,7 +6,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { memorySql } from "./sql.ts";
 import { StateHost, type Storage } from "../src/worker/lib/state-host.ts";
 import { OWNER } from "../src/worker/lib/context.ts";
-import { FRESH_MS, MAX_AGE_MS, CANDIDATES_MAX, claims, disable, enable } from "../src/worker/lib/facebook-autoreply.ts";
+import { FRESH_MS, MAX_AGE_MS, CANDIDATES_MAX, claims, disable, enable, readConfig } from "../src/worker/lib/facebook-autoreply.ts";
 import * as replies from "../src/worker/lib/facebook-replies.ts";
 import { COORDINATOR_REASONS, EVERY_MS, LEASE_MS, REPLY_INSTRUCTIONS, FacebookReplies, type FacebookAdapter, type FacebookRepliesDeps, type RunRecord } from "../src/worker/lib/facebook-replies.ts";
 
@@ -151,7 +151,7 @@ async function based(w: World): Promise<FacebookReplies> {
 }
 const adapterCalls = (w: World) => w.calls.probe + w.calls.list + w.calls.recheck + w.calls.send + w.calls.replies;
 const noWork = (w: World) => adapterCalls(w) === 0 && w.calls.ask === 0 && claims(w.sql, OWNER).length === 0;
-const baselines = (w: World) => w.sql.exec("SELECT since, count FROM fb_replies_baseline_done").toArray();
+const baselines = (w: World) => w.sql.exec("SELECT gen, since, count FROM fb_replies_gen_baseline_done").toArray();
 const stateOf = (w: World, id: string) => claims(w.sql, OWNER).find((c) => c.commentId === id);
 
 console.log("inactive, missing and unready fail closed");
@@ -253,6 +253,162 @@ console.log("\nthe first run takes a baseline, and replies to none of it");
   w.t += EVERY_MS;
   const r4 = await s.tick();
   check("…and what came while off, or before that baseline, is never replied to", r4.outcome === "nothing" && !stateOf(w, meanwhile) && !stateOf(w, late) && w.calls.send === 0, r4);
+}
+
+console.log("\nre-enabled at the same cutoff (clock equal or gone back): still a new baseline");
+const POST2 = "200000000002";
+for (const [what, back, posts] of [
+  ["re-enabled at the clock of the first enable", 0, [POST]],
+  ["re-enabled with the clock gone back before it", 5 * 60_000, [POST]],
+  ["re-enabled with the clock gone back, and another post added", 5 * 60_000, [POST, POST2]],
+] as const) {
+  const w = world();
+  const since0 = on(w);
+  const s = sched(w);
+  const b0 = await s.tick();
+  w.t += EVERY_MS;
+  const n0 = await s.tick();
+  check(`${what}: (first baseline, then a quiet run)`, b0.outcome === "baseline" && n0.outcome === "nothing", [b0, n0]);
+  const lastTick = w.t;
+  disable(w.sql, OWNER, w.t);
+  w.t += 60_000;
+  // Made while off, after the first cutoff: by the cutoff alone it would be eligible.
+  const whileOff = comment(w, { createdAt: w.t - 1000, postId: posts.at(-1), parentId: posts.at(-1) });
+  w.t = since0 - back;
+  const re = enable(w.sql, OWNER, { pageId: PAGE, postIds: [...posts] }, w.t);
+  check(`${what}: the cutoff is the old one (the case a cutoff key cannot tell apart)`, re.ok && re.since === since0, re);
+  check(`…but the enable generation is new`, readConfig(w.sql, OWNER)?.gen === 2, readConfig(w.sql, OWNER));
+  w.t = lastTick + EVERY_MS;
+  const r1 = await s.tick();
+  check(`…first run after: a new baseline, nothing drafted, nothing sent, nothing claimed`, r1.outcome === "baseline" && w.calls.ask === 0 && w.calls.send === 0 && claims(w.sql, OWNER).length === 0 && baselines(w).length === 2, r1);
+  w.t += EVERY_MS;
+  const r2 = await s.tick();
+  check(`…and the comment made while off is never replied to`, r2.outcome === "nothing" && !stateOf(w, whileOff) && w.calls.send === 0, r2);
+  const fresh = comment(w, { postId: posts.at(-1), parentId: posts.at(-1) });
+  w.t += EVERY_MS;
+  const r3 = await s.tick();
+  check(`…while one made after that baseline is (so the gate is the baseline, not a broken run)`, r3.outcome === "verified" && (r3 as RunRecord).commentId === fresh && w.calls.send === 1, r3);
+}
+{
+  const w = world();
+  const since0 = on(w);
+  const s = sched(w);
+  await s.tick();
+  const lastTick = w.t;
+  w.t += 60_000;
+  const before = comment(w);
+  // Changed while on, without turning off, at the first enable's clock.
+  const re = enable(w.sql, OWNER, { pageId: PAGE, postIds: [POST, POST2] }, since0);
+  w.t = lastTick + EVERY_MS;
+  const r = await s.tick();
+  check("config changed while on (no disable), same cutoff: a new baseline, nothing sent", re.ok && re.since === since0 && r.outcome === "baseline" && w.calls.send === 0 && !stateOf(w, before), r);
+  w.t += EVERY_MS;
+  check("…and what was there before it is never replied to", (await s.tick()).outcome === "nothing" && !stateOf(w, before) && w.calls.send === 0);
+}
+
+console.log("\nthe config is read again across every wait");
+{
+  // Turned off and on during the baseline's listing, at the same cutoff: identical config but for the generation.
+  const w = world();
+  const since0 = on(w);
+  const id = comment(w);
+  w.hooks.list = () => {
+    disable(w.sql, OWNER, w.t);
+    enable(w.sql, OWNER, { pageId: PAGE, postIds: [POST] }, since0);
+    return { ok: true, coverage: { complete: true, from: 0 }, items: w.comments.map((c) => seen(w, c)) };
+  };
+  const r = await sched(w).tick();
+  check("re-enabled during the baseline listing, same cutoff, page and posts: incomplete, nothing recorded", r.outcome === "baseline-incomplete" && (r as RunRecord).reason === "turned off or changed during the baseline" && baselines(w).length === 0 && !stateOf(w, id) && w.calls.send === 0, r);
+}
+{
+  // Re-enabled during the coordinator's listing: the listing belongs to the old enable's baseline.
+  const w = world();
+  const since0 = on(w);
+  const s = sched(w);
+  await s.tick();
+  w.t += EVERY_MS;
+  const id = comment(w);
+  w.hooks.list = () => {
+    enable(w.sql, OWNER, { pageId: PAGE, postIds: [POST] }, since0);
+    return { ok: true, coverage: { complete: true, from: 0 }, items: w.comments.map((c) => seen(w, c)) };
+  };
+  const r = await s.tick();
+  check("re-enabled during the run's listing: nothing claimed, drafted or sent", r.outcome === "nothing" && !stateOf(w, id) && w.calls.ask === 0 && w.calls.send === 0, r);
+  w.hooks = {};
+  w.t += EVERY_MS;
+  const r2 = await s.tick();
+  check("…the next run is the new enable's baseline, and that comment is never replied to", r2.outcome === "baseline" && w.calls.send === 0 && !stateOf(w, id), r2);
+}
+{
+  // Re-enabled after the claim, while drafting: abandoned before the send.
+  const w = world();
+  const since0 = on(w);
+  const s = sched(w);
+  await s.tick();
+  w.t += EVERY_MS;
+  const id = comment(w);
+  w.hooks.ask = () => {
+    enable(w.sql, OWNER, { pageId: PAGE, postIds: [POST] }, since0);
+    return DRAFT;
+  };
+  const r = await s.tick();
+  check("re-enabled while drafting: abandoned, never sent", r.outcome === "abandoned" && (r as RunRecord).reason === "turned off and on, or changed, before sending" && stateOf(w, id)?.state === "abandoned" && w.calls.send === 0, r);
+}
+
+console.log("\nthe enable generation fails closed");
+{
+  const w = world();
+  on(w);
+  disable(w.sql, OWNER, w.t);
+  w.sql.exec("UPDATE fb_autoreply_enables SET gen = ? WHERE person = ?", Number.MAX_SAFE_INTEGER, OWNER).toArray();
+  const r = enable(w.sql, OWNER, { pageId: PAGE, postIds: [POST] }, w.t);
+  check("a generation that would overflow: not turned on, nothing written", !r.ok && readConfig(w.sql, OWNER)?.enabled === false && readConfig(w.sql, OWNER)?.gen === Number.MAX_SAFE_INTEGER, r);
+  const s = sched(w);
+  check("…no wake, and a tick is inactive with no work", s.nextWake() === null && (await s.tick()).outcome === "inactive" && noWork(w));
+
+  const w2 = world();
+  on(w2);
+  w2.sql.exec("UPDATE fb_autoreply_enables SET gen = 'two' WHERE person = ?", OWNER).toArray();
+  check("a generation that does not read cleanly: off, and enable refuses", readConfig(w2.sql, OWNER) === null && !enable(w2.sql, OWNER, { pageId: PAGE, postIds: [POST] }, w2.t).ok);
+  w2.sql.exec("UPDATE fb_autoreply_enables SET gen = 0 WHERE person = ?", OWNER).toArray();
+  check("…nor does a generation of 0", readConfig(w2.sql, OWNER) === null && !enable(w2.sql, OWNER, { pageId: PAGE, postIds: [POST] }, w2.t).ok);
+  comment(w2);
+  check("…and a tick is inactive with no work", (await sched(w2).tick()).outcome === "inactive" && noWork(w2));
+}
+{
+  // A config from before generations: on, but with no generation beside it.
+  const w = world();
+  on(w);
+  w.sql.exec("DELETE FROM fb_autoreply_enables").toArray();
+  comment(w);
+  const s = sched(w);
+  check("a config with no enable generation reads as off: no wake, inactive, no work", readConfig(w.sql, OWNER) === null && s.nextWake() === null && (await s.tick()).outcome === "inactive" && noWork(w));
+  const re = enable(w.sql, OWNER, { pageId: PAGE, postIds: [POST] }, w.t);
+  w.t += 60_000;
+  const r = await s.tick();
+  check("…turned on again: generation 1, and a baseline first, nothing sent", re.ok && readConfig(w.sql, OWNER)?.gen === 1 && r.outcome === "baseline" && w.calls.send === 0, r);
+}
+{
+  // Baseline rows in the tables keyed by cutoff, for this very cutoff: never read.
+  const w = world();
+  const since = enable(w.sql, OWNER, { pageId: PAGE, postIds: [POST] }, w.t);
+  w.t += 60_000;
+  w.sql.exec("CREATE TABLE IF NOT EXISTS fb_replies_baseline (person TEXT NOT NULL, since INTEGER NOT NULL, comment_id TEXT NOT NULL, PRIMARY KEY (person, since, comment_id))").toArray();
+  w.sql.exec("CREATE TABLE IF NOT EXISTS fb_replies_baseline_done (person TEXT NOT NULL, since INTEGER NOT NULL, at INTEGER NOT NULL, count INTEGER NOT NULL, PRIMARY KEY (person, since))").toArray();
+  w.sql.exec("INSERT INTO fb_replies_baseline_done (person, since, at, count) VALUES (?, ?, ?, 0)", OWNER, since.ok ? since.since : 0, w.t).toArray();
+  const id = comment(w);
+  const r = await sched(w).tick();
+  check("an old cutoff-keyed done row for this cutoff: ignored, a baseline is taken, nothing sent", r.outcome === "baseline" && w.calls.send === 0 && !stateOf(w, id), r);
+
+  // A done row for this generation that does not match the config read now: not a baseline, and never added to.
+  const w2 = world();
+  on(w2);
+  w2.sql.exec("CREATE TABLE IF NOT EXISTS fb_replies_gen_baseline_done (person TEXT NOT NULL, gen INTEGER NOT NULL, since INTEGER NOT NULL, page_id TEXT NOT NULL, post_ids TEXT NOT NULL, at INTEGER NOT NULL, count INTEGER NOT NULL, PRIMARY KEY (person, gen))").toArray();
+  w2.sql.exec("INSERT INTO fb_replies_gen_baseline_done (person, gen, since, page_id, post_ids, at, count) VALUES (?, 1, 0, ?, ?, 0, 0)", OWNER, PAGE, JSON.stringify([POST])).toArray();
+  const id2 = comment(w2);
+  const s2 = sched(w2);
+  const r2 = await s2.tick();
+  check("a done row for this generation but another cutoff: no baseline, nothing claimed or sent", r2.outcome === "baseline-incomplete" && w2.calls.send === 0 && w2.calls.ask === 0 && !stateOf(w2, id2) && s2.status()?.baseline === null, r2);
 }
 for (const [what, setup, reason] of [
   ["coverage partial", (w: World) => (w.coverage = { complete: false, from: 0 }), "the listing's coverage is partial"],

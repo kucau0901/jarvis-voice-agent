@@ -246,6 +246,10 @@ console.log("\nthe first enable answers no backlog");
   enable(w2.sql, OWNER, { pageId: PAGE, postIds: [POST] }, w2.t);
   enable(w2.sql, OWNER, { pageId: PAGE, postIds: [POST] }, w2.t - 3_600_000);
   check("a clock gone back never moves the cutoff back", readConfig(w2.sql, OWNER)?.since === w2.t);
+  check("…but every enable takes a new generation, even at the same cutoff", readConfig(w2.sql, OWNER)?.gen === 2);
+  disable(w2.sql, OWNER, w2.t);
+  enable(w2.sql, OWNER, { pageId: PAGE, postIds: [POST] }, w2.t);
+  check("…and off and on again at the same clock: the next one", readConfig(w2.sql, OWNER)?.gen === 3 && readConfig(w2.sql, OWNER)?.since === w2.t);
 }
 
 console.log("\nonly exact targets");
@@ -339,6 +343,28 @@ console.log("\nturned off, or the target changed, before the send");
   };
   const r = await runOnce(deps(w));
   check("turned off while drafting: abandoned, never sent", r.outcome === "abandoned" && w.calls.send === 0 && stateOf(w, id)?.state === "abandoned", r);
+
+  // Off and on again while drafting, at the very same cutoff (the clock gone back): enabled, but another enable.
+  const wg = world();
+  const since = on(wg);
+  const gid = comment(wg);
+  wg.hooks.draft = () => {
+    disable(wg.sql, OWNER, wg.t);
+    enable(wg.sql, OWNER, { pageId: PAGE, postIds: [POST] }, since);
+    return { ok: true, text: DRAFT };
+  };
+  const rg = await runOnce(deps(wg));
+  check("off and on again while drafting, same cutoff: abandoned for the new enable, never sent", rg.outcome === "abandoned" && rg.reason === "turned off and on, or changed, before sending" && wg.calls.send === 0 && readConfig(wg.sql, OWNER)?.since === since, rg);
+
+  const wl = world();
+  const sinceL = on(wl);
+  const lid = comment(wl);
+  wl.hooks.list = () => {
+    enable(wl.sql, OWNER, { pageId: PAGE, postIds: [POST] }, sinceL);
+    return { ok: true, items: wl.comments.map((c) => listed(wl, c)) };
+  };
+  const rl = await runOnce(deps(wl));
+  check("re-enabled during the listing: nothing claimed, nothing drafted or sent", rl.outcome === "nothing" && rl.reason === "turned off and on, or changed, during the run" && !stateOf(wl, lid) && wl.calls.draft === 0 && wl.calls.send === 0, rl);
 
   for (const [what, change] of [
     ["its time", { createdAt: 1 }],

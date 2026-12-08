@@ -23,6 +23,11 @@ function check(name: string, cond: boolean, got?: unknown): void {
 const A = "10000000000000001";
 const B = "10000000000000002";
 const C = "10000000000000003";
+const STORY = "111222333";
+const OTHER_STORY = "999888777";
+const OWNER_ID = "222333444";
+const OTHER_OWNER = "555666777";
+const PFBID = `pfbid0${"Ab1".repeat(10)}`;
 const NOW = 1_800_000_000_000;
 const MIN = 60_000;
 
@@ -66,10 +71,66 @@ console.log("bound");
   check("landed address naming the same comment: bound", l.ok, l);
   const perma = proveNotificationLanding({
     ...base(),
-    notices: [{ href: `${FB_ORIGIN}/permalink.php?story_fbid=1&id=2&comment_id=${A}&notif_t=x`, time: NOW - MIN }],
-    landed: { href: `${FB_ORIGIN}/permalink.php?story_fbid=1&id=2`, answer: routing([A]) },
+    notices: [{ href: `${FB_ORIGIN}/permalink.php?story_fbid=${STORY}&id=${OWNER_ID}&comment_id=${A}&notif_t=x`, time: NOW - MIN }],
+    landed: { href: `${FB_ORIGIN}/permalink.php?story_fbid=${STORY}&id=${OWNER_ID}`, answer: routing([A]) },
   });
-  check("permalink.php shape (as in the handled tests); extra params not read: bound", perma.ok, perma);
+  check("permalink.php shape, same story_fbid and id; params that pick no thread are not read: bound", perma.ok, perma);
+}
+
+console.log("the thread is exact: same path, the query decides");
+{
+  // Followed notice and landing, both by href; the answer always shows the comment as a structured row.
+  const bind = (notice: string, landed: string) =>
+    proveNotificationLanding({ ...base(), notices: [{ href: notice, time: NOW - MIN }], landed: { href: landed, answer: routing([A]) } });
+  const P = `${FB_ORIGIN}/permalink.php`;
+  const S = `${FB_ORIGIN}/story.php`;
+  const N = `${P}?story_fbid=${STORY}&id=${OWNER_ID}&comment_id=${A}`;
+
+  check("same story_fbid and id, in the other order: bound", bind(N, `${P}?id=${OWNER_ID}&story_fbid=${STORY}`).ok);
+  check("story.php, same story_fbid and id: bound", bind(`${S}?story_fbid=${STORY}&id=${OWNER_ID}&comment_id=${A}`, `${S}?story_fbid=${STORY}&id=${OWNER_ID}`).ok);
+  check("a pfbid story: bound to itself", bind(`${P}?story_fbid=${PFBID}&id=${OWNER_ID}&comment_id=${A}`, `${P}?story_fbid=${PFBID}&id=${OWNER_ID}`).ok);
+  check("a posts path with a trailing slash on one side: bound", bind(at(A), `${POST}/`).ok);
+
+  refusedAs("same path, a different story_fbid", "wrong-thread", bind(N, `${P}?story_fbid=${OTHER_STORY}&id=${OWNER_ID}`));
+  refusedAs("same path, same story_fbid, a different owner id", "wrong-thread", bind(N, `${P}?story_fbid=${STORY}&id=${OTHER_OWNER}`));
+  refusedAs("same path, both different", "wrong-thread", bind(N, `${P}?story_fbid=${OTHER_STORY}&id=${OTHER_OWNER}`));
+  refusedAs("same pfbid on another owner", "wrong-thread", bind(`${P}?story_fbid=${PFBID}&id=${OWNER_ID}&comment_id=${A}`, `${P}?story_fbid=${PFBID}&id=${OTHER_OWNER}`));
+  refusedAs("permalink.php against story.php, same params", "wrong-thread", bind(N, `${S}?story_fbid=${STORY}&id=${OWNER_ID}`));
+  refusedAs("landed naming the comment, on another story", "wrong-thread", bind(N, `${P}?story_fbid=${OTHER_STORY}&id=${OWNER_ID}&comment_id=${A}`));
+
+  for (const [what, href] of [
+    ["no query at all", P],
+    ["story_fbid missing", `${P}?id=${OWNER_ID}`],
+    ["owner id missing", `${P}?story_fbid=${STORY}`],
+    ["story_fbid twice, the same", `${P}?story_fbid=${STORY}&story_fbid=${STORY}&id=${OWNER_ID}`],
+    ["story_fbid twice, competing", `${P}?story_fbid=${STORY}&story_fbid=${OTHER_STORY}&id=${OWNER_ID}`],
+    ["owner id twice", `${P}?story_fbid=${STORY}&id=${OWNER_ID}&id=${OTHER_OWNER}`],
+    ["story_fbid in another case", `${P}?Story_FBID=${STORY}&id=${OWNER_ID}`],
+    ["a competing selector beside them (fbid)", `${P}?story_fbid=${STORY}&id=${OWNER_ID}&fbid=${OTHER_STORY}`],
+    ["a competing selector beside them (multi_permalinks)", `${P}?story_fbid=${STORY}&id=${OWNER_ID}&multi_permalinks=${OTHER_STORY}`],
+    ["story_fbid with a leading zero", `${P}?story_fbid=0${STORY}&id=${OWNER_ID}`],
+    ["story_fbid empty", `${P}?story_fbid=&id=${OWNER_ID}`],
+    ["story_fbid not numeric", `${P}?story_fbid=abc&id=${OWNER_ID}`],
+    ["the path in another case", `${FB_ORIGIN}/Permalink.php?story_fbid=${STORY}&id=${OWNER_ID}`],
+    ["a fragment", `${P}?story_fbid=${STORY}&id=${OWNER_ID}#x`],
+    ["a posts path with a story_fbid in the query", `${POST}?story_fbid=${OTHER_STORY}`],
+    ["a posts path with an id in the query", `${POST}?id=${OTHER_OWNER}`],
+    ["a posts path, encoded", `${FB_ORIGIN}/somepage/posts%2F111222333`],
+    ["photo.php", `${FB_ORIGIN}/photo.php?fbid=${STORY}`],
+    ["/photo/", `${FB_ORIGIN}/photo/?fbid=${STORY}`],
+    ["/watch/", `${FB_ORIGIN}/watch/?v=${STORY}`],
+    ["a group permalink", `${FB_ORIGIN}/groups/${OWNER_ID}/permalink/${STORY}`],
+    ["the page itself", `${FB_ORIGIN}/somepage`],
+  ] as const) {
+    refusedAs(`landed (followed: a supported permalink): ${what}`, "landing-unsupported-thread", bind(N, href));
+    const sep = href.includes("?") ? "&" : "?";
+    const hash = href.indexOf("#");
+    const notice = hash < 0 ? `${href}${sep}comment_id=${A}` : `${href.slice(0, hash)}${sep}comment_id=${A}${href.slice(hash)}`;
+    refusedAs(`followed notice: ${what}`, "unsupported-thread", bind(notice, `${P}?story_fbid=${STORY}&id=${OWNER_ID}`));
+  }
+  const both = bind(`${P}?id=${OWNER_ID}&comment_id=${A}`, `${P}?id=${OWNER_ID}`);
+  refusedAs("story_fbid missing on both sides alike: never equal by absence", "unsupported-thread", both);
+  check("…and nothing of the thread is in the answer", ![STORY, OWNER_ID, OTHER_STORY, "permalink"].some((s) => JSON.stringify(bind(N, `${P}?story_fbid=${OTHER_STORY}&id=${OWNER_ID}`)).includes(s)));
 }
 
 console.log("unread is the caller's word, or unknown");

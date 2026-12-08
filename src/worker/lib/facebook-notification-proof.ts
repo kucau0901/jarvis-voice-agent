@@ -46,6 +46,7 @@ export const REFUSALS = [
   "unrelated-notice",
   "reply-notice",
   "malformed-comment-id",
+  "unsupported-thread",
   "ambiguous-comment",
   "missing-time",
   "missing-ownership",
@@ -55,6 +56,7 @@ export const REFUSALS = [
   "older-unread",
   "older-unread-unknown",
   "landing-unsafe",
+  "landing-unsupported-thread",
   "wrong-thread",
   "landing-refused",
   "landing-unreadable",
@@ -81,15 +83,75 @@ export interface NotificationProof {
   eligibleForPosting: 0;
 }
 
+/** Which thread a link is on, canonically, or null when that cannot be said exactly. */
+type Thread = string | null;
+
 type Link =
   | { kind: "unsafe" }
   | { kind: "challenge" }
-  | { kind: "unrelated"; path: string }
+  | { kind: "unrelated"; thread: Thread }
   | { kind: "reply"; named: string[] }
   | { kind: "malformed"; named: string[] }
-  | { kind: "comment"; id: string; path: string };
+  | { kind: "comment"; id: string; thread: Thread };
 
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
+
+/**
+ * Query names that pick a thread (or a photo, video, set or story standing
+ * in for one), matched in any letter case. Whatever the shape, any of these
+ * beyond exactly the ones the shape names is a competing selector.
+ */
+const THREAD_PARAMS: ReadonlySet<string> = new Set([
+  "story_fbid",
+  "id",
+  "fbid",
+  "v",
+  "set",
+  "post_id",
+  "story_id",
+  "multi_permalinks",
+  "permalink_id",
+  "ft_ent_identifier",
+  "album_id",
+  "photo_id",
+  "video_id",
+  "pfbid",
+  "owner_id",
+  "group_id",
+  "substory_index",
+]);
+/** The two shapes whose thread is in the query: exactly `story_fbid` and `id`, once each. */
+const QUERY_THREAD_PATHS: Readonly<Record<string, string>> = { "/permalink.php": "permalink", "/story.php": "story" };
+/** `/<page>/posts/<post>`, with at most one trailing slash. */
+const POSTS_PATH = /^\/([A-Za-z0-9.]{1,80})\/posts\/([0-9A-Za-z]{1,120})\/?$/;
+/** A post: one numeric ID, one spelling, or a pfbid token. */
+const isPostToken = (s: string | undefined): s is string => s !== undefined && (isCommentId(s) || /^pfbid0[0-9A-Za-z]{20,110}$/.test(s));
+
+/**
+ * The thread a same-origin link is on, as one exact key, or null. Only these
+ * shapes are supported, and each names its thread in one place only:
+ *   - `/<page>/posts/<post>`: the thread is the path; no thread selector in the query.
+ *   - `/permalink.php` or `/story.php`: `story_fbid` (the post) and `id` (its
+ *     owner), each exactly once, spelled so, canonical; no other selector.
+ * Anything else (another path, a missing, repeated, re-cased, non-canonical
+ * or extra selector, a fragment) is null: the thread is not known exactly.
+ * Two links are on the same thread only when both keys are non-null and equal.
+ */
+function threadOf(u: URL): Thread {
+  if (u.hash) return null;
+  const selectors = [...u.searchParams.keys()].filter((k) => THREAD_PARAMS.has(k.toLowerCase()));
+  const shape = Object.hasOwn(QUERY_THREAD_PATHS, u.pathname) ? QUERY_THREAD_PATHS[u.pathname] : undefined;
+  if (shape) {
+    if (selectors.length !== 2) return null;
+    const story = u.searchParams.getAll("story_fbid");
+    const owner = u.searchParams.getAll("id");
+    if (story.length !== 1 || owner.length !== 1 || !isPostToken(story[0]) || !isCommentId(owner[0])) return null;
+    return `${shape}:${story[0]}:${owner[0]}`;
+  }
+  const m = POSTS_PATH.exec(u.pathname);
+  if (!m || !isPostToken(m[2]) || selectors.length) return null;
+  return `posts:${m[1]}:${m[2]}`;
+}
 
 /** What one link is, read only from its text. */
 function linkOf(href: string): Link {
@@ -107,9 +169,9 @@ function linkOf(href: string): Link {
   const replies = u.searchParams.getAll("reply_comment_id");
   const named = [...ids, ...replies].map((s) => s.trim());
   if (replies.length) return { kind: "reply", named };
-  if (!ids.length) return { kind: "unrelated", path: u.pathname };
+  if (!ids.length) return { kind: "unrelated", thread: threadOf(u) };
   if (ids.length !== 1 || !isCommentId(ids[0])) return { kind: "malformed", named };
-  return { kind: "comment", id: ids[0]!, path: u.pathname };
+  return { kind: "comment", id: ids[0]!, thread: threadOf(u) };
 }
 
 interface Notice {
@@ -188,7 +250,9 @@ export function proveNotificationLanding(observation: unknown): NotificationProo
   if (f.kind === "unrelated") return refuse("unrelated-notice");
   if (f.kind === "reply") return refuse("reply-notice");
   if (f.kind !== "comment") return refuse("malformed-comment-id");
+  if (f.thread === null) return refuse("unsupported-thread");
   const id = f.id;
+  const thread = f.thread;
 
   // No other notice may name the same comment, as itself or as a reply's parent.
   for (const [i, l] of links.entries()) {
@@ -217,11 +281,13 @@ export function proveNotificationLanding(observation: unknown): NotificationProo
   out.freshness = "caller-time-within-window";
   out.ownership = "caller-asserted-own-post";
 
-  // The landing: this origin, the notice's own path, no other comment named in its address.
+  // The landing: this origin, no other comment named in its address, and exactly the notice's own thread.
   if (landedLink.kind === "unsafe") return refuse("landing-unsafe");
   if (landedLink.kind === "reply" || landedLink.kind === "malformed") return refuse("wrong-thread");
   if (landedLink.kind === "comment" && landedLink.id !== id) return refuse("wrong-thread");
-  if ((landedLink.kind === "comment" || landedLink.kind === "unrelated") && landedLink.path !== f.path) return refuse("wrong-thread");
+  if (landedLink.kind !== "comment" && landedLink.kind !== "unrelated") return refuse("landing-unsupported-thread");
+  if (landedLink.thread === null) return refuse("landing-unsupported-thread");
+  if (landedLink.thread !== thread) return refuse("wrong-thread");
 
   if ("refused" in answer) return refuse(answer.refused === "unreadable" ? "landing-unreadable" : "landing-refused");
   evidence.landedStructured = answer.structured;
