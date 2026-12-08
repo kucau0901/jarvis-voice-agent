@@ -307,6 +307,10 @@ export function requiredScope(pathname: string, method: string): RouteRequiremen
     // Components, their keys, what each offers and who reaches it (routes/components.ts): an admin's too.
     case "/api/components":
       return "owner";
+    // The owner's handled ledger (routes/handled.ts). Covered by the default too; stated so it is never opened
+    // to a device or a member. The route narrows it further, to the owner alone among admins.
+    case "/api/facebook/handled":
+      return "owner";
 
     // Diagnostics, the stored probe runs, the data export and moving another Jarvis here are the owner's business.
     case "/api/export":

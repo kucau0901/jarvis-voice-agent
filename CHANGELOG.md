@@ -17,6 +17,21 @@ of every release, and in the [README](README.md#updating).
 
 ## [Unreleased]
 
+### Added
+
+- **A handled ledger for Facebook comments, kept by hand.** The owner can mark a comment as dealt
+  with at `/api/facebook/handled`, by its numeric ID or its facebook.com link, list what is
+  marked, ask about one, and take a mark back. It is the owner's alone (the owner key, or the
+  first person signed in): never another admin's, a member's or a device's, and there is no tool
+  for it, so nothing is marked by a model. A mark says only that the owner marked it: Jarvis does
+  not read Facebook for it, and it never says a reply was posted or verified. The ledger holds
+  1,000 marks and refuses more when full, rather than dropping an old one. Asking about a mark or
+  taking one back takes one `target` and nothing else in the address, so a link pasted without
+  URL-encoding is refused rather than read as a different comment. A stored ledger that is not
+  what Jarvis wrote is an error and is left untouched, never read as empty or written over, and
+  a removal that did not take is an error, not "was not marked". Nothing uses it yet: no routine
+  or job reads it.
+
 ### Changed
 
 - **Web icon matches Android.** The browser tab, installed web app and push notifications use the Android launcher's white and green dot meter.

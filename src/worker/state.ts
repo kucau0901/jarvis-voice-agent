@@ -293,6 +293,18 @@ export class JarvisState extends DurableObject<Env> {
     return this.host.telegramSeen(updateId);
   }
 
+  handledList(person: string) {
+    return this.host.handledList(person);
+  }
+
+  handledMark(person: string, ids: string[]) {
+    return this.host.handledMark(person, ids);
+  }
+
+  handledForget(person: string, id: string) {
+    return this.host.handledForget(person, id);
+  }
+
   loadThread(key: string) {
     return this.host.loadThread(key);
   }
