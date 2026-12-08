@@ -57,6 +57,16 @@ import type { Days, Said } from "./conversation.ts";
 import type { PlanFailure, PlanStatus } from "./chatgpt-plan.ts";
 import type { Grant } from "./scopes.ts";
 import type { Change, Prefs } from "./house.ts";
+import { handledKey, markHandled, readLedger, type HandledEntry } from "./handled.ts";
+
+/** What marking said, with the entries as storage now holds them. */
+export interface HandledMarked {
+  ok: true;
+  added: string[];
+  already: string[];
+  items: HandledEntry[];
+  count: number;
+}
 
 /**
  * Everything behind the one Durable Object, as plain code.
@@ -276,6 +286,49 @@ export class StateHost {
     const ids = (await this.storage.get<number[]>("tg:seen")) ?? [];
     if (ids.includes(updateId)) return false;
     await this.storage.put("tg:seen", [...ids, updateId].slice(-100));
+    return true;
+  }
+
+  /** A person's handled ledger (lib/handled.ts), oldest first. */
+  async handledList(person: string): Promise<HandledEntry[]> {
+    return readLedger(await this.storage.get(handledKey(person)));
+  }
+
+  /**
+   * Mark comments handled by hand, all or none, and say what the ledger then
+   * holds for them, read back from storage rather than assumed.
+   *
+   * One read and one write with nothing between, as `consume` is, so two
+   * requests cannot drop each other's marks. Marking one already there writes
+   * nothing. Full, it refuses: an old mark is never dropped to make room.
+   * A stored ledger that is not one throws on the read (readLedger), before
+   * any write: it is never replaced by a partial reading of itself.
+   */
+  async handledMark(person: string, ids: string[], now = Date.now()): Promise<HandledMarked | { ok: false; error: string; full?: true }> {
+    const key = handledKey(person);
+    const m = markHandled(readLedger(await this.storage.get(key)), ids, now);
+    if (!m.ok) return m;
+    if (m.added.length) await this.storage.put(key, m.next);
+    const kept = readLedger(await this.storage.get(key));
+    const asked = new Set([...m.added, ...m.already]);
+    const items = kept.filter((e) => asked.has(e.id));
+    if (items.length !== asked.size) throw new Error("handled ledger: a mark was not there when read back");
+    return { ok: true, added: m.added, already: m.already, items, count: kept.length };
+  }
+
+  /**
+   * Take one mark back: true when it was there and is now gone, false when it
+   * was not there, and nothing written. Still there when read back is neither:
+   * it throws, as handledMark does, so a removal that did not take is never
+   * reported as a comment that was not marked.
+   */
+  async handledForget(person: string, id: string): Promise<boolean> {
+    const key = handledKey(person);
+    const kept = readLedger(await this.storage.get(key));
+    const next = kept.filter((e) => e.id !== id);
+    if (next.length === kept.length) return false;
+    await this.storage.put(key, next);
+    if (readLedger(await this.storage.get(key)).some((e) => e.id === id)) throw new Error("handled ledger: a mark was still there when read back after removing it");
     return true;
   }
 
@@ -870,6 +923,9 @@ export type StateApi = Pick<
   | "applyMemory"
   | "consume"
   | "telegramSeen"
+  | "handledList"
+  | "handledMark"
+  | "handledForget"
   | "loadThread"
   | "appendThread"
   | "getSettings"
