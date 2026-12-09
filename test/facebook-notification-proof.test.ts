@@ -6,6 +6,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { CLOCK_SKEW_MS, NOTICE_MAX_AGE_MS, NOTICES_MAX, proveNotificationLanding, type NotificationProof } from "../src/worker/lib/facebook-notification-proof.ts";
 import { FB_ORIGIN } from "../src/worker/lib/facebook-targets.ts";
+import { importsOf, landsAt } from "./imports.ts";
 
 let pass = 0;
 let fail = 0;
@@ -265,12 +266,21 @@ console.log("malformed observations, deterministically");
 console.log("standalone");
 {
   const root = new URL("../src/", import.meta.url);
-  const users = (readdirSync(root, { recursive: true }) as string[])
+  const CARD = "worker/lib/facebook-profile-card.ts";
+  const users =(readdirSync(root, { recursive: true }) as string[])
     .filter((f) => /\.(ts|tsx|mjs|js)$/.test(f))
     // The exact one-shot sender, the read-only source and the read-only hover proof read a tab's thread with linkOf(); their own tests check what uses them.
     .filter((f) => !["worker/lib/facebook-notification-proof.ts", "worker/lib/facebook-exact-sender.ts", "worker/lib/facebook-source.ts", "worker/lib/facebook-hover-proof.ts"].includes(f.replaceAll("\\", "/")))
+    // The read-only profile card reads links with linkOf() and postKeyOfThread() too: checked by its actual imports just below, not by a word.
+    .filter((f) => f.replaceAll("\\", "/") !== CARD)
     .filter((f) => readFileSync(new URL(f, root), "utf8").includes("facebook-notification-proof"));
   check("no route, tool, routine, job or alarm imports the proof", users.length === 0, users);
+  const card = readFileSync(new URL(CARD, root), "utf8");
+  const fromCard = importsOf(card)
+    .filter((m) => landsAt(CARD, m.spec) === "worker/lib/facebook-notification-proof")
+    .map((m) => `${m.form}: ${m.names.join(" ")}`);
+  check("the profile card takes only the pure link readers from it, in one plain import", fromCard.length === 1 && fromCard[0] === "import: linkOf postKeyOfThread", fromCard);
+  check("…and never names the landing proof", !/\bproveNotificationLanding\b|\bNotificationProof\b/.test(card));
   const self = readFileSync(new URL("worker/lib/facebook-notification-proof.ts", root), "utf8");
   check("it asks no browser and reaches no network", !/browserPeek|fetch\(|WebSocket|Runtime\.|Page\.|Input\./.test(self));
   check("it imports only the targets diagnostic and the handled ledger", [...self.matchAll(/from "([^"]+)"/g)].map((m) => m[1]).join() === "./facebook-targets.ts,./handled.ts");

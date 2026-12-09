@@ -4,7 +4,7 @@
  * lib/facebook-source.ts) and the exact sender (exactSender,
  * lib/facebook-exact-sender.ts), with the coordinator's one claim and last
  * gate (lib/facebook-autoreply.ts) unchanged between them. Two callers only:
- * the object (state.ts: its alarm, rearm() and the owner's four methods) and,
+ * the object (state.ts: its alarm, rearm() and the owner's five methods) and,
  * through those methods, the owner's route (routes/facebook-replies.ts).
  *
  * What it adds, and nothing more:
@@ -25,7 +25,16 @@
  * - A no-send preflight: one probe and one listing of the source, read-only,
  *   and nothing else. It builds no scheduler, takes no lease, writes no
  *   schedule, takes no baseline, claims nothing, never asks the drafter and
- *   never builds a sender, so nothing can be typed or pressed.
+ *   never builds a sender, so nothing can be typed or pressed. With a saved
+ *   config it also reports the profile-card corroboration
+ *   (lib/facebook-profile-card.ts) of the configured posts: one more read-only
+ *   reading, evidence only, counted in no readiness, enable or run. With
+ *   today's contracts (none) it refuses before any browser deps are made.
+ * - The owner's one-post profile-card diagnostic (profileCardDiagnostic):
+ *   one read-only reading of the front tab for one page ID and one post key
+ *   given in the request, as lookups only. It reads and writes no config,
+ *   schedule, baseline or claim, builds no sender and asks no drafter. With
+ *   today's contracts (none) it reads structure only and says so.
  * - Enable, refused unless every real contract is there and proves itself in
  *   the same request: no part missing, a model that can answer, the source's
  *   probe acting as exactly the page asked (read during the probe), and its
@@ -42,6 +51,7 @@ import { POSTS_MAX, claims, disable, enable, readConfig, type SendPort } from ".
 import { EVERY_MS, FacebookReplies, type Ask, type FacebookAdapter, type RunRecord, type TickResult } from "./facebook-replies.ts";
 import { facebookSource, SOURCE_CONTRACT_NAMES, SOURCE_CONTRACTS, SOURCE_REASONS, type SourceContracts } from "./facebook-source.ts";
 import { exactSender, EXACT_CONTRACTS, type ExactContracts } from "./facebook-exact-sender.ts";
+import { profileCardDiagnostic, profileCardProof, PROFILE_CARD_CONTRACTS, type ProfileCardContracts, type ProfileCardDiagnostic } from "./facebook-profile-card.ts";
 import { OWNER } from "./context.ts";
 
 /** How long one read of the front tab may take. */
@@ -71,10 +81,12 @@ export interface RepliesRuntimeDeps {
 export interface RepliesContracts {
   source: SourceContracts;
   exact: ExactContracts | null;
+  /** The profile-card corroboration's (lib/facebook-profile-card.ts). Preflight evidence only: never part of readiness, enable or a run. */
+  profileCard?: ProfileCardContracts | null;
 }
 
 /** The production contracts, exactly as their modules export them. */
-const PRODUCTION: RepliesContracts = Object.freeze({ source: SOURCE_CONTRACTS, exact: EXACT_CONTRACTS });
+const PRODUCTION: RepliesContracts = Object.freeze({ source: SOURCE_CONTRACTS, exact: EXACT_CONTRACTS, profileCard: PROFILE_CARD_CONTRACTS });
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const text = (s: unknown): s is string => typeof s === "string" && s.trim() !== "";
@@ -128,6 +140,8 @@ export interface RepliesRuntime {
   missing(): string[];
   status(): Record<string, unknown>;
   preflight(): Promise<Record<string, unknown>>;
+  /** One read-only reading about one post; touches no stored state. Evidence only, granting nothing. */
+  profileCard(input: { pageId: unknown; postId: unknown }): Promise<ProfileCardDiagnostic>;
   enable(input: { pageId: unknown; postIds: unknown }): Promise<EnableResult>;
   disable(): { ok: true; active: false };
 }
@@ -227,7 +241,7 @@ export function repliesRuntime(d: RepliesRuntimeDeps, contracts: RepliesContract
       const gaps = missing();
       const cfg = configView();
       const base = { noSend: true, ready: gaps.length === 0, missing: gaps, config: cfg };
-      if (!adapter) return { ...base, read: false, probe: null, list: null };
+      if (!adapter) return { ...base, read: false, probe: null, list: null, profileCard: null };
       let probe: unknown;
       try {
         probe = await adapter.probe();
@@ -241,7 +255,25 @@ export function repliesRuntime(d: RepliesRuntimeDeps, contracts: RepliesContract
         list = null;
       }
       const p = sourceView(probe);
-      return { ...base, read: true, probe: p, list: sourceView(list), pageMatches: cfg && p.ok === true ? p.pageId === cfg.pageId : null };
+      // Evidence only, about the configured posts: read last, counted in nothing above or below, granting nothing.
+      let profileCard: unknown = null;
+      if (cfg && read) {
+        try {
+          profileCard = await profileCardProof(read, { pageId: cfg.pageId, postIds: cfg.postIds }, contracts.profileCard ?? null);
+        } catch {
+          profileCard = { evidenceOnly: true, outcome: "refused", reason: "unreadable", posts: [] };
+        }
+      }
+      return { ...base, read: true, probe: p, list: sourceView(list), pageMatches: cfg && p.ok === true ? p.pageId === cfg.pageId : null, profileCard };
+    },
+
+    async profileCard(input) {
+      const given = contracts.profileCard ?? null;
+      try {
+        return await profileCardDiagnostic(read, { pageId: input?.pageId, postId: input?.postId }, given);
+      } catch {
+        return { noSend: true, evidenceOnly: true, mode: given ? "owner" : "structure", outcome: "refused", reason: "unreadable", postId: null, view: null, counts: null, binding: null, owner: null };
+      }
     },
 
     async enable(input) {

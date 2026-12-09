@@ -922,6 +922,7 @@ interface LiveApi {
 interface FacebookRepliesApi {
   facebookRepliesStatus(person: string): Promise<Record<string, unknown> | null>;
   facebookRepliesPreflight(person: string): Promise<Record<string, unknown> | null>;
+  facebookRepliesProfileCard(person: string, input: { pageId: unknown; postId: unknown }): Promise<Record<string, unknown> | null>;
   facebookRepliesEnable(person: string, input: { pageId: unknown; postIds: unknown }): Promise<Record<string, unknown> | null>;
   facebookRepliesDisable(person: string): Promise<Record<string, unknown> | null>;
 }

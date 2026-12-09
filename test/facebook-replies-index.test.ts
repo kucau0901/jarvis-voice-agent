@@ -61,6 +61,8 @@ async function device(id: string, owner?: string): Promise<string> {
 /** What the object was asked, in order: method and person. */
 const asked: string[] = [];
 let enableAnswer: Record<string, unknown> = { ok: false, status: 409, error: "not turned on: not every part is verified", missing: ["exact.contracts"] };
+let cardAnswer: Record<string, unknown> = { noSend: true, evidenceOnly: true, outcome: "refused", reason: "no-tab" };
+const CARD = { action: "profile-card", pageId: PAGE, postId: POST };
 const state = {
   getSettings: async () => ({}),
   hubCall: async (method: string, args: unknown[]) => {
@@ -71,6 +73,7 @@ const state = {
   consume: async () => ({ ok: true, n: 1 }),
   facebookRepliesStatus: async (p: string) => (asked.push(`status ${p}`), { ready: false, missing: ["exact.contracts"] }),
   facebookRepliesPreflight: async (p: string) => (asked.push(`preflight ${p}`), { noSend: true, read: true }),
+  facebookRepliesProfileCard: async (p: string, input: unknown) => (asked.push(`profile-card ${p} ${JSON.stringify(input)}`), cardAnswer),
   facebookRepliesEnable: async (p: string, input: unknown) => (asked.push(`enable ${p} ${JSON.stringify(input)}`), enableAnswer),
   facebookRepliesDisable: async (p: string) => (asked.push(`disable ${p}`), { ok: true, active: false }),
 };
@@ -122,7 +125,7 @@ try {
       ["another admin of the family", await signIn("u_ann", "admin", false)],
       ["an adult holding every scope", await signIn("u_sam", "adult", false)],
     ] as const) {
-      for (const [method, body] of [["GET", NO_BODY], ["POST", { action: "preflight" }], ["POST", { action: "enable", pageId: PAGE, postIds: [POST] }], ["POST", { action: "disable" }]] as const) {
+      for (const [method, body] of [["GET", NO_BODY], ["POST", { action: "preflight" }], ["POST", CARD], ["POST", { action: "enable", pageId: PAGE, postIds: [POST] }], ["POST", { action: "disable" }]] as const) {
         const r = await call(cred, method, body);
         check(`${what}, ${method} ${JSON.stringify(body === NO_BODY ? null : body)}: 403`, r.status === 403, r);
       }
@@ -141,6 +144,10 @@ try {
         ["an unknown action", { action: "send" }],
         ["preflight with a field beside it", { action: "preflight", commentId: "500000000001" }],
         ["disable with a field beside it", { action: "disable", force: true }],
+        ["profile-card without its page", { action: "profile-card", postId: POST }],
+        ["profile-card with a list of posts", { action: "profile-card", pageId: PAGE, postIds: [POST] }],
+        ["profile-card with an address beside it", { ...CARD, url: `https://www.facebook.com/profile.php?id=${PAGE}` }],
+        ["profile-card claiming who is signed in", { ...CARD, accountId: PAGE }],
         ["enable without its posts", { action: "enable", pageId: PAGE }],
         ["enable with a field more", { action: "enable", pageId: PAGE, postIds: [POST], verified: true }],
         ["a list", [{ action: "disable" }]],
@@ -171,6 +178,13 @@ try {
       const d = await call(cred, "POST", { action: "disable" });
       check("disable: 200, off", d.status === 200 && d.body.active === false, d);
       check("…each asked once, as the owner, the enable's two fields only", asked.length === 6 && asked.every((a) => / owner( |$)/.test(a)) && asked[2] === `enable owner ${JSON.stringify({ pageId: PAGE, postIds: [POST] })}`, asked);
+      asked.length = 0;
+      cardAnswer = { noSend: true, evidenceOnly: true, outcome: "refused", reason: "no-tab" };
+      const c = await call(cred, "POST", CARD);
+      check("profile-card: 200 with the object's answer, not stored, asked once as the owner with its two lookups only", c.status === 200 && c.body.reason === "no-tab" && c.cache === "no-store" && asked.length === 1 && asked[0] === `profile-card owner ${JSON.stringify({ pageId: PAGE, postId: POST })}`, { c, asked });
+      cardAnswer = { noSend: true, evidenceOnly: true, outcome: "refused", reason: "bad-post-id" };
+      const cb = await call(cred, "POST", { ...CARD, postId: "abc" });
+      check("profile-card the object finds malformed: 400 with its answer", cb.status === 400 && cb.body.reason === "bad-post-id", cb);
     }
     check("nothing fetched by the route itself", fetched.length === 0, fetched);
   }

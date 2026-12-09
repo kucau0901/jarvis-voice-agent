@@ -10,6 +10,11 @@ import { stateStub } from "../lib/state-client.ts";
  *   GET  /api/facebook/replies                                         status: saved scope, schedule, enabled
  *        state, baseline, first and last runs, open claims, what is missing, and how to stop it
  *   POST /api/facebook/replies  {"action": "preflight"}                no-send: one read-only probe and listing
+ *   POST /api/facebook/replies  {"action": "profile-card", "pageId": "…", "postId": "…"}
+ *        no-send, needing no saved config: one read-only reading of the front tab about that one post
+ *        (lib/facebook-profile-card.ts profileCardDiagnostic). The page ID and post key are lookups only, never
+ *        who anyone is and never a permission. 200 with the diagnostic, read or refused; 400 with it when the
+ *        page ID or post key is malformed. It enables, writes, claims and drafts nothing.
  *   POST /api/facebook/replies  {"action": "disable"}                  off, always; no wake after
  *   POST /api/facebook/replies  {"action": "enable", "pageId": "…", "postIds": ["…"]}
  *        409 and nothing written unless every real contract is there and proves itself in this request
@@ -44,6 +49,12 @@ export async function handleFacebookReplies(req: Request, env: Env, principal: P
     const r = await state.facebookRepliesPreflight(OWNER);
     return r ? json(r, NO_STORE) : refuse(403, "Facebook replies are the owner's alone");
   }
+  if (b && keys === "action,pageId,postId" && b.action === "profile-card") {
+    const r = await state.facebookRepliesProfileCard(OWNER, { pageId: b.pageId, postId: b.postId });
+    if (!r) return refuse(403, "Facebook replies are the owner's alone");
+    const status = r.reason === "bad-page-id" || r.reason === "bad-post-id" ? 400 : 200;
+    return json(r, { status, ...NO_STORE });
+  }
   if (b && keys === "action" && b.action === "disable") {
     const r = await state.facebookRepliesDisable(OWNER);
     return r ? json(r, NO_STORE) : refuse(403, "Facebook replies are the owner's alone");
@@ -54,5 +65,5 @@ export async function handleFacebookReplies(req: Request, env: Env, principal: P
     const status = r.ok === true ? 200 : r.status === 400 ? 400 : 409;
     return json(r, { status, ...NO_STORE });
   }
-  return refuse(400, 'send exactly {"action": "preflight"}, {"action": "disable"} or {"action": "enable", "pageId": "…", "postIds": ["…"]}');
+  return refuse(400, 'send exactly {"action": "preflight"}, {"action": "profile-card", "pageId": "…", "postId": "…"}, {"action": "disable"} or {"action": "enable", "pageId": "…", "postIds": ["…"]}');
 }

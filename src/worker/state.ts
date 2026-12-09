@@ -838,6 +838,15 @@ export class JarvisState extends DurableObject<Env> {
     return this.facebookReplies(await this.localEnv()).preflight();
   }
 
+  /**
+   * The owner's one-post profile-card diagnostic: one read-only reading, its page ID and post key lookups only. No
+   * config read or written, no schedule, claim, draft, sender or rearm. Evidence only, granting nothing.
+   */
+  async facebookRepliesProfileCard(person: string, input: { pageId: unknown; postId: unknown }): Promise<Record<string, unknown> | null> {
+    if (person !== OWNER) return null;
+    return { ...(await this.facebookReplies(await this.localEnv()).profileCard(input)) };
+  }
+
   /** Turned on only when every real contract is there and proves itself now; then the alarm is pointed again. */
   async facebookRepliesEnable(person: string, input: { pageId: unknown; postIds: unknown }): Promise<Record<string, unknown> | null> {
     if (person !== OWNER) return null;
