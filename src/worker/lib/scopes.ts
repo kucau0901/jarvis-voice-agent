@@ -318,7 +318,7 @@ export function requiredScope(pathname: string, method: string): RouteRequiremen
     // The no-send routing preview (routes/facebook-routing.ts): the two above together, narrowed the same way.
     case "/api/facebook/routing":
       return "owner";
-    // Facebook replies' status, no-send preflight, enable and disable (routes/facebook-replies.ts): the same, narrowed the same way.
+    // Facebook replies' status, no-send preflight, profile-card diagnostic, enable and disable (routes/facebook-replies.ts): the same, narrowed the same way.
     case "/api/facebook/replies":
       return "owner";
 

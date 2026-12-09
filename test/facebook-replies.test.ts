@@ -636,7 +636,7 @@ console.log("\nwired narrowly: one importer, one caller of that, read from actua
     importers("worker/lib/facebook-replies-runtime"),
   );
   const runtime = text.get(RUNTIME)!;
-  check("…whose production builder passes exactly SOURCE_CONTRACTS and EXACT_CONTRACTS, and no other", /const PRODUCTION: RepliesContracts = Object\.freeze\(\{ source: SOURCE_CONTRACTS, exact: EXACT_CONTRACTS \}\);/.test(runtime) && /return repliesRuntime\(d, PRODUCTION\);/.test(runtime));
+  check("…whose production builder passes exactly SOURCE_CONTRACTS, EXACT_CONTRACTS and PROFILE_CARD_CONTRACTS, and no other", /const PRODUCTION: RepliesContracts = Object\.freeze\(\{ source: SOURCE_CONTRACTS, exact: EXACT_CONTRACTS, profileCard: PROFILE_CARD_CONTRACTS \}\);/.test(runtime) && /return repliesRuntime\(d, PRODUCTION\);/.test(runtime));
   const state = text.get("worker/state.ts")!;
   const stateFb = importsOf(state).filter((m) => /facebook/.test(m.spec)).map((m) => `${landsAt("worker/state.ts", m.spec)}: ${m.names.join(" ")}`).sort();
   check(

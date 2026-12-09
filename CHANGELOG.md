@@ -21,7 +21,7 @@ of every release, and in the [README](README.md#updating).
 
 - **Facebook replies for the owner, wired but held off.** `/api/facebook/replies` and
   `lib/facebook-replies-runtime.ts` connect the scheduler, the read-only source and the exact sender
-  below to the state object: its alarm, `rearm()` and four owner methods. The route is the owner's
+  below to the state object: its alarm, `rearm()` and five owner methods. The route is the owner's
   alone (the owner key, or the first person signed in), checked in the route, in `scopes.ts` and
   again by the object; never another admin's, a member's or a device's. Nothing goes in the
   address, and it takes exactly these requests, nothing else:
@@ -32,6 +32,58 @@ of every release, and in the [README](README.md#updating).
     source, nothing else. It builds no scheduler or sender, takes no lease, baseline or claim,
     writes no schedule and asks no model. It does read the live browser's front tab when the owner
     calls it.
+  - `POST {"action": "profile-card", "pageId": "<numeric>", "postId": "<one post key>"}` — the
+    owner's one-post profile-card diagnostic (`profileCardDiagnostic` in
+    `lib/facebook-profile-card.ts`). It needs no saved config, so it works before `enable` (which
+    still answers 409). It makes one read-only reading of the front tab (one `Runtime.evaluate`,
+    the tab listed before and after) and nothing else: no enable, no config read or written, no
+    schedule, claim, draft, sender or browser input. `pageId` and `postId` are lookups only. They
+    are compared with the tab's own profile route and the cards' own links, and are never taken as
+    who is signed in or as permission for anything. `postId` is exactly one numeric ID or one
+    `pfbid:<owner>:<pfbid>` key, never a list or an address. Exactly these three fields are
+    accepted; any other field (a URL, an account) is a 400. While `PROFILE_CARD_CONTRACTS` is
+    `null` the reading is **structure only**: it never runs an account, insights or owner selector,
+    and the owner binding is always `"profile-card-unverified"`, never corroborated. The answer
+    always has every field below. It is 400 when the reason is `bad-page-id` or `bad-post-id`, and
+    200 otherwise (read or refused):
+
+    ```json
+    {
+      "noSend": true,
+      "evidenceOnly": true,
+      "mode": "structure",
+      "outcome": "read",
+      "reason": "read",
+      "postId": "200000000001",
+      "view": "numeric",
+      "counts": { "cards": 1, "holders": 1, "ownKeys": 1, "otherKeys": 0 },
+      "binding": "bound",
+      "owner": { "outcome": "refused", "reason": "profile-card-unverified" }
+    }
+    ```
+
+    - `mode`: `"structure"` (no contracts) or `"owner"` (contracts present, which happens in tests
+      only).
+    - `outcome`/`reason`: `"read"`/`"read"`, or `"refused"` with one of `bad-page-id`,
+      `bad-post-id`, `no-browser`, `browser-unreachable`, `no-tab`, `no-answer`, `tab-changed`,
+      `unreadable`, `not-top-frame`, `off-origin`, `auth-or-checkpoint`, `page-loading`,
+      `navigated`, `page-error`, `surface-covered`, `account-unreadable`, `account-off-bar`,
+      `insights-unreadable`, `page-too-large`, `address-changed`, `not-profile-view` or
+      `not-own-profile`. When refused, `view`, `counts`, `binding` and `owner` are all `null`.
+    - `postId`: the requested key, echoed only once it has passed validation; otherwise `null`.
+    - `view`: `"numeric"` (profile.php, whose id must equal `pageId`) or `"vanity"`. Either one is
+      a precondition only.
+    - `counts.cards`: the number of top-level articles. `counts.holders`: how many of them link the
+      key through their own links or their comment links. `ownKeys` and `otherKeys` are reported
+      for a single holder only (otherwise `null`): `ownKeys` is the number of distinct posts the
+      card's own links name (an unkeyable link counts as one), and `otherKeys` is the number of
+      distinct posts other than the key that its comment links name.
+    - `binding`: `no-card`, `many-cards`, `card-key-unclear`, `card-mixed` or `bound`, decided from
+      links alone.
+    - `owner`: `{"outcome": "refused", "reason": "profile-card-unverified"}` in structure mode.
+      In owner mode it is `account-not-numeric` or `account-not-page`, or else the proof's own
+      per-post answer (`no-insights` … `not-owner`, or `corroborated`). Even `corroborated` is
+      evidence only: no readiness, enable, scheduler or send reads it.
   - `POST {"action": "disable"}` — always allowed. Replies go off and the alarm is pointed again,
     so there is no wake after. This is how to stop it, and every status says so.
   - `POST {"action": "enable", "pageId": "…", "postIds": ["…"]}` — refused with 409, and nothing
