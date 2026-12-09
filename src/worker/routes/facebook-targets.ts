@@ -56,14 +56,17 @@ export async function handleFacebookTargets(req: Request, env: Env, principal: P
   return reportResponse(await facebookTargets(browserDeps(env.BROWSER_URL)));
 }
 
-/** The browser at `base`, asked within 20 seconds. Shared with routes/facebook-routing.ts. */
-export function browserDeps(base: string): BrowserDeps {
+/**
+ * The browser at `base`, asked within `within` ms (20 seconds unless said), counted from this call: make one per
+ * use. Shared with routes/facebook-routing.ts and the Facebook replies wiring (state.ts).
+ */
+export function browserDeps(base: string, within = 20_000): BrowserDeps {
   return {
     base,
     fetch: (url, init) => fetch(url, init),
     dial: dialWebSocket,
     sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
-    signal: AbortSignal.timeout(20_000),
+    signal: AbortSignal.timeout(within),
   };
 }
 

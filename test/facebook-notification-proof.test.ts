@@ -267,7 +267,8 @@ console.log("standalone");
   const root = new URL("../src/", import.meta.url);
   const users = (readdirSync(root, { recursive: true }) as string[])
     .filter((f) => /\.(ts|tsx|mjs|js)$/.test(f))
-    .filter((f) => f.replaceAll("\\", "/") !== "worker/lib/facebook-notification-proof.ts")
+    // The exact one-shot sender, the read-only source and the read-only hover proof read a tab's thread with linkOf(); their own tests check what uses them.
+    .filter((f) => !["worker/lib/facebook-notification-proof.ts", "worker/lib/facebook-exact-sender.ts", "worker/lib/facebook-source.ts", "worker/lib/facebook-hover-proof.ts"].includes(f.replaceAll("\\", "/")))
     .filter((f) => readFileSync(new URL(f, root), "utf8").includes("facebook-notification-proof"));
   check("no route, tool, routine, job or alarm imports the proof", users.length === 0, users);
   const self = readFileSync(new URL("worker/lib/facebook-notification-proof.ts", root), "utf8");

@@ -19,6 +19,77 @@ of every release, and in the [README](README.md#updating).
 
 ### Added
 
+- **Facebook replies for the owner, wired but held off.** `/api/facebook/replies` and
+  `lib/facebook-replies-runtime.ts` connect the scheduler, the read-only source and the exact sender
+  below to the state object: its alarm, `rearm()` and four owner methods. The route is the owner's
+  alone (the owner key, or the first person signed in), checked in the route, in `scopes.ts` and
+  again by the object; never another admin's, a member's or a device's. Nothing goes in the
+  address, and it takes exactly these requests, nothing else:
+  - `GET` — status: the saved page and posts, the schedule, whether it is on, the baseline, the
+    first and last runs, open claims, what is missing, and how to stop it. IDs, counts and fixed
+    words only.
+  - `POST {"action": "preflight"}` — no-send and read-only: one probe and one listing of the
+    source, nothing else. It builds no scheduler or sender, takes no lease, baseline or claim,
+    writes no schedule and asks no model. It does read the live browser's front tab when the owner
+    calls it.
+  - `POST {"action": "disable"}` — always allowed. Replies go off and the alarm is pointed again,
+    so there is no wake after. This is how to stop it, and every status says so.
+  - `POST {"action": "enable", "pageId": "…", "postIds": ["…"]}` — refused with 409, and nothing
+    written, unless every part is there (all six source contracts, the exact sender's contracts,
+    the browser and the drafter), a model can answer now, and the source proves in this same
+    request that the browser is acting as exactly that page and that the listing reads cleanly.
+  The scheduler joins the object's one alarm only through its own next wake, and that wake is
+  null whenever replies are off, were never set up, or any part is missing. A failure in the wake
+  or the run never breaks the alarm, and the alarm does not wait for a run. The drafter is the
+  tool-less one-shot model call; runs are told to the owner as an alert in fixed words.
+
+  **Production cannot turn this on or schedule any post.** Every contract it needs is `null` in
+  the code: the six source contracts (`SOURCE_CONTRACTS`), the exact sender's (`EXACT_CONTRACTS`),
+  the owner proof's (`OWNER_CONTRACTS`) and the comment time zone (`COMMENT_TIME_ZONE`). With
+  them null there is no sender, so there is never a wake and no run; `enable` answers 409 listing
+  `source.*` and `exact.contracts` as missing; status shows them missing. There is no flag,
+  setting or stored value that stands in for a contract: turning this on needs a later, reviewed
+  code change that adds each contract with a cleaned sample of the real page beside its test.
+  There is no tool, routine or job for it.
+- **Two guarded browser helpers in `lib/browser.ts`.** Both connect only to the tab already in
+  front, only on `https://www.facebook.com` exactly over https, ask `Page.enable` so a message box
+  is heard of (dismissed, never accepted, and the tab treated as broken after), and never retry.
+  Neither can open, navigate, bring forward or close a tab, or press a key.
+  - `browserExact()` is the exact sender's only way in. Beyond reading a script's answer it can
+    press the mouse at one place (move, press, release), insert text where the keyboard is
+    (`Input.insertText`), and reload the page. These are the first calls in the app that press
+    and type on Facebook. It is reached only through the exact sender, which does not exist while
+    `EXACT_CONTRACTS` is null.
+  - `browserHoverTab()` can only move the pointer once with no button held, read, and list the
+    tabs again to check the same tab is still in front. It is used only by the hover proof below.
+- **The exact sender.** `lib/facebook-exact-sender.ts` posts one reply under one exact comment by
+  typing the words into that comment's own reply box and pressing the box's own Send control
+  (never Enter), then reloads and calls it "verified" only when one new reply by the page under
+  that exact comment shows the posted words. Its steps are fixed: request, tab, row, before,
+  composer, typed, submit, receipt. It takes no claim of its own; the coordinator's is the only
+  one. It is built only when `EXACT_CONTRACTS` is set, and it is `null`, so there is no sender in
+  the app.
+- **Three read-only proofs, evidence only and wired to nothing.** None has a route, tool, routine,
+  job or alarm, none reads or writes storage, and nothing decides a send from them.
+  `lib/facebook-hover-proof.ts` hovers one comment's canonical timestamp link once (one pointer
+  move, no button) and checks exactly one tooltip belongs to it. `lib/facebook-owner-proof.ts`
+  checks that the post's author and the signed-in identity, read from the same surface, match
+  exactly; it reads only, sends no input, and with `OWNER_CONTRACTS` null it refuses
+  "owner-unverified" before asking the browser anything. `lib/facebook-comment-time.ts` reads a
+  tooltip's date and time and decides whether the comment is late enough to reply to; it touches
+  no browser, and with `COMMENT_TIME_ZONE` null every reading is refused "time-zone-unverified".
+- **A read-only Facebook source for scheduled replies.** It reads the tab already
+  open in Jarvis Chrome, through the same browser connection as the Facebook diagnostics, and
+  checks that the same tab is still in front afterwards. It reads the open Notifications panel's
+  links and the thread's structured comment rows, and pairs each comment notice with exactly one
+  row on that thread. It presses, types, navigates and stores nothing. It cannot yet tell which
+  page the browser is acting as, who owns the post, who wrote a comment or when, which words are
+  the comment, or whether the panel shows every notification. Each of those needs a check against
+  a cleaned sample of the real page, and none has one yet, so every reading ends in a named refusal
+  such as `acting-page-unverified` or `ownership-unverified`. The scheduler records that word.
+  It is the adapter the replies runtime above gives the scheduler, and the owner's preflight and
+  enable read it. Nothing is claimed, drafted or sent through it, and posting stays off.
+
 - **A handled ledger for Facebook comments, kept by hand.** The owner can mark a comment as dealt
   with at `/api/facebook/handled`, by its numeric ID or its facebook.com link, list what is
   marked, ask about one, and take a mark back. It is the owner's alone (the owner key, or the
@@ -41,21 +112,27 @@ of every release, and in the [README](README.md#updating).
   "unverified" and `eligibleForPosting` is always 0, so an unhandled row is still not a target.
   It is the owner's alone. There is no tool for it and no routine or job uses it. Nothing is
   opened, pressed, typed, posted or stored. `/api/facebook/targets` answers exactly as before.
-- **A Facebook auto-reply coordinator, not connected to anything.** `lib/facebook-autoreply.ts`
+- **A Facebook auto-reply coordinator.** `lib/facebook-autoreply.ts`
   decides whether one new comment may be replied to, claims it at most once (kept in the state
-  object's SQLite), and calls a reply "verified" only when a readback under that exact comment
-  shows one new reply by the page, with the ID the send reported and exactly the draft's words.
+  object's SQLite; the only claim there is), and right before the one Send press checks again
+  that replies are still on, under the same turning-on, the comment not marked handled and still
+  freshly read. Its sender is the exact sender (`lib/facebook-exact-sender.ts`), which takes no
+  claim of its own and calls a reply "verified" only when, after reloading the page, it shows one
+  new reply by the page under that exact comment with the posted words (identical copies of one
+  reply count once). That sender exists only once its page contracts are checked against the real
+  page; they are not, so there is no sender in the app.
   It is off unless the owner turns it on for named posts of a named page. Turning it on never
   answers comments already there. A comment the owner marked handled is never claimed. A
   comment that changed before the send is abandoned unsent. Anything uncertain after a send is
   kept as "unresolved" and is never sent again, and it holds back every later reply until the
   owner settles it. Comment and draft words are passed along as data and never choose what is
-  done. Nothing uses it yet but the offline scheduler below: there is no route, tool, routine or
-  alarm for it, and no adapter that reads, sends or reads back on Facebook, so it is exercised
-  only by synthetic tests.
-- **A scheduler for that coordinator, not connected to anything.** `lib/facebook-replies.ts`
+  done. Only the scheduler below runs it, and so only through the owner's replies runtime and
+  the state object's alarm above; there is no tool, routine or job for it. With the contracts
+  null it never runs.
+- **A scheduler for that coordinator, gated.** `lib/facebook-replies.ts`
   decides when the coordinator would run and whether it may: only for the owner, never while
-  replies are off, the settings cannot be read, or there is no adapter or drafter, and only once
+  replies are off, the settings cannot be read, or there is no adapter, exact sender or drafter
+  (with no exact sender it does not wake and touches nothing), and only once
   per period even with overlapping runs. The first run after replies are turned on only records
   the comments already there, from a listing that is complete and freshly read, and none of them
   is ever replied to. That record belongs to one turning-on: each time replies are turned on (even
@@ -67,9 +144,11 @@ of every release, and in the [README](README.md#updating).
   Every run needs a fresh check that the adapter acts as the configured page.
   A draft is asked for with one fixed instruction and the comment's words as data, with no tools.
   What it keeps and reports is an outcome, a fixed reason, IDs and counts, never a comment's or a
-  draft's words. Nothing imports it: no route, tool, routine, job, alarm or state object. There
-  is no Facebook adapter and no drafter in the app, so it cannot read, post or reply to anything;
-  it is exercised only by synthetic tests with a fake adapter and clock.
+  draft's words. It is wired to the state object's alarm and the owner's `/api/facebook/replies`
+  through the replies runtime above, which gives it the read-only source as its adapter, the
+  exact sender and the tool-less drafter. It wakes only when its own next wake is set, and that is
+  never while the exact sender is missing, which it is: so in production it does not wake, read,
+  draft, post or reply. Turn it off with `POST /api/facebook/replies {"action": "disable"}`.
 - **A no-send proof that a followed Facebook notification landed on its own comment, not connected
   to anything.** `lib/facebook-notification-proof.ts` is given a notifications list as observed, the
   one the owner followed, and the routing diagnostic's reading of the page it landed on. It binds
@@ -85,8 +164,10 @@ of every release, and in the [README](README.md#updating).
   same origin, and a landed reading it cannot use. Unread comes only from the caller and is
   "unknown" when not given. Time and ownership are reported as the caller's, apart from the
   evidence. Comment time stays "unverified", `eligibleForPosting` is always 0, and no comment
-  number appears in what it returns. Nothing imports it: no route, tool, routine or job, and it
-  never asks a browser anything. It is exercised only by synthetic tests. `AUTH_PATHS` in
+  number appears in what it returns. The proof itself is called by nothing: no route, tool,
+  routine or job, and it never asks a browser anything; it is exercised only by synthetic tests.
+  Its link helpers (`linkOf`, `postKeyOfThread`) are shared with the source, the exact sender and
+  the hover proof. `AUTH_PATHS` in
   `lib/facebook-targets.ts` is now exported for it; the diagnostics' scripts are unchanged.
 
 ### Changed

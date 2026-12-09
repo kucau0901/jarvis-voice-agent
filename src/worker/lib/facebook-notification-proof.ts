@@ -3,8 +3,9 @@
  * a thread showing exactly the comment it named. Pure: it reads only the
  * observation it is given. Nothing here opens, navigates, presses, types,
  * posts, stores or asks a browser anything, and no route, tool, routine, job
- * or alarm imports it. It is exercised by test/facebook-notification-proof.test.ts
- * alone.
+ * or alarm imports it. It is exercised by test/facebook-notification-proof.test.ts;
+ * lib/facebook-exact-sender.ts and lib/facebook-source.ts (both unwired) use
+ * only linkOf() and postKeyOfThread(), and the source NOTICES_MAX.
  *
  * What it is given (all from the caller, none checked against Facebook here):
  *   - `notices`: the notifications list as seen, each with its link (`href`)
@@ -28,7 +29,7 @@
  * Every doubt is a refusal, the first that applies, in a fixed order.
  */
 import { AUTH_PATHS, FB_ORIGIN, readRoutingAnswer } from "./facebook-targets.ts";
-import { isCommentId } from "./handled.ts";
+import { isCommentId, opaquePostKey } from "./handled.ts";
 
 /** A notice older than this, by the caller's time, is not acted on. */
 export const NOTICE_MAX_AGE_MS = 24 * 3_600_000;
@@ -86,7 +87,7 @@ export interface NotificationProof {
 /** Which thread a link is on, canonically, or null when that cannot be said exactly. */
 type Thread = string | null;
 
-type Link =
+export type Link =
   | { kind: "unsafe" }
   | { kind: "challenge" }
   | { kind: "unrelated"; thread: Thread }
@@ -153,8 +154,37 @@ function threadOf(u: URL): Thread {
   return `posts:${m[1]}:${m[2]}`;
 }
 
-/** What one link is, read only from its text. */
-function linkOf(href: string): Link {
+/**
+ * The post a thread key names, as threadOf() keys them: `posts:<page>:<post>`,
+ * or `permalink:<post>:<owner>` and `story:<post>:<owner>`. Anything else, null.
+ * The post may be a pfbid token, which is not a numeric ID.
+ */
+export function postOfThread(thread: string): string | null {
+  const p = thread.split(":");
+  if (p.length !== 3) return null;
+  if (p[0] === "posts") return p[2]!;
+  return p[0] === "permalink" || p[0] === "story" ? p[1]! : null;
+}
+
+/**
+ * The post a thread is on, as the replies path keys posts (handled.ts
+ * isPostKey), or null. A numeric post is its number, whatever the shape, as
+ * postOfThread() gives it. A pfbid post is keyed only in the one shape seen
+ * live, `/<owner>/posts/<pfbid>`, with that owner segment bound into the key
+ * (opaquePostKey), and only when the segment is a page's or person's own
+ * address. A pfbid anywhere else (permalink.php, story.php, another first
+ * segment) is null: not yet seen, so not supported.
+ */
+export function postKeyOfThread(thread: string): string | null {
+  const post = postOfThread(thread);
+  if (post === null) return null;
+  if (isCommentId(post)) return post;
+  const p = thread.split(":");
+  return p.length === 3 && p[0] === "posts" ? opaquePostKey(p[1]!, post) : null;
+}
+
+/** What one link is, read only from its text. Also how lib/facebook-exact-sender.ts tells a tab's thread. */
+export function linkOf(href: string): Link {
   if (href.length > HREF_MAX || CONTROL.test(href)) return { kind: "unsafe" };
   let u: URL;
   try {

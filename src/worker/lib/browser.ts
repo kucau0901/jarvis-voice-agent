@@ -624,6 +624,38 @@ function documentOn(listed: string, origin: string): boolean {
  * is for its own text to keep.
  */
 export async function browserPeek(deps: BrowserDeps, origin: string, expression: string, within = CALL_MS): Promise<{ value: string } | { refused: PeekRefusal }> {
+  const r = await peekFront(deps, origin, expression, within);
+  return "refused" in r ? r : { value: r.value };
+}
+
+/** Why browserPeekTab() gave nothing: browserPeek's reasons, or that the tab in front was not the same one after. */
+export type PeekTabRefusal = PeekRefusal | "tab-changed";
+
+/**
+ * browserPeek(), and then the browser's tabs listed once more: the answer is
+ * taken only if the tab in front is still the very tab read (the same id) at
+ * the very address it was listed at. Gives back that tab's id and address, so
+ * the caller can hold the page's own `location` to it. All it asks beyond
+ * browserPeek: that second GET /json/list. Nothing else is opened, sent,
+ * navigated or brought forward; a tab that moved is only refused.
+ */
+export async function browserPeekTab(deps: BrowserDeps, origin: string, expression: string, within = CALL_MS): Promise<{ value: string; tab: { id: string; url: string } } | { refused: PeekTabRefusal }> {
+  const r = await peekFront(deps, origin, expression, within);
+  if ("refused" in r) return r;
+  if (deps.signal?.aborted) return { refused: "no-answer" };
+  let again: Listed[];
+  try {
+    again = await tabs(deps);
+  } catch {
+    return { refused: "browser-unreachable" };
+  }
+  const now = again[0];
+  if (!now || now.id !== r.front.id || now.url !== r.front.url) return { refused: "tab-changed" };
+  return { value: r.value, tab: { id: r.front.id, url: r.front.url } };
+}
+
+/** browserPeek's one reading, and which listed tab it was of. */
+async function peekFront(deps: BrowserDeps, origin: string, expression: string, within: number): Promise<{ value: string; front: Listed } | { refused: PeekRefusal }> {
   const signal = deps.signal;
   if (signal?.aborted) return { refused: "no-answer" };
   let all: Listed[];
@@ -680,7 +712,7 @@ export async function browserPeek(deps: BrowserDeps, origin: string, expression:
         }
       }, () => end("the browser would not take a connection"));
     });
-    return { value };
+    return { value, front };
   } catch {
     return { refused: "no-answer" };
   } finally {
@@ -693,6 +725,248 @@ export async function browserPeek(deps: BrowserDeps, origin: string, expression:
       /* hanging up failed: there is nothing more to do with it */
     }
   }
+}
+
+/**
+ * What browserExact() gives: the tab in front, for one exact one-shot
+ * (lib/facebook-exact-sender.ts), and these few things only. There is no way
+ * here to open, navigate to, bring forward or close a tab, to set a box's
+ * words by script, or to press any key at all: a reply is posted by pressing
+ * the composer's own Send control, never by Enter.
+ */
+export interface ExactTab {
+  /** One script's answer, which must be a string. A page that throws or answers anything else is an error; the tab is still usable. */
+  evaluate(expression: string): Promise<string>;
+  /** One press where a hand would press: moved there, pressed, let go. */
+  press(x: number, y: number): Promise<void>;
+  /** Words typed where the keyboard is, as one input. Nothing checks or corrects what the page did with them. */
+  insertText(text: string): Promise<void>;
+  /** The same address loaded again, as the browser's own reload does. */
+  reload(): Promise<void>;
+  /** Why nothing more can be done with it ("" while it can): a message box came up, a call was not answered in time, the connection went, or it was stopped. */
+  broken(): string;
+  /** Hung up. Nothing is asked after. */
+  close(): void;
+}
+
+/**
+ * One connection, kept for one exact one-shot, to the tab already in front,
+ * only if it is a document on `origin` exactly, loaded over https, at the
+ * debugging port asked (browserPeek's rules for which tab, and why).
+ *
+ * All it asks of the browser on its own: GET /json/list once, then
+ * Page.enable, so that a message box is heard of. A message box is never
+ * accepted: it is dismissed ("leave this page?" answered stay) and the tab is
+ * broken from then on. So is it on a call not answered within `within` (an
+ * input whose answer was lost may or may not have landed: nothing more is
+ * sent after it), on the connection going, and on `deps.signal`. Nothing is
+ * ever retried here.
+ */
+export async function browserExact(deps: BrowserDeps, origin: string, within = CALL_MS): Promise<{ tab: ExactTab } | { refused: PeekRefusal }> {
+  const l = await frontLink(deps, origin, within);
+  if ("refused" in l) return l;
+  const { call, lose } = l;
+  const at = (v: number): boolean => Number.isFinite(v) && v >= 0 && v <= 10_000;
+  const tab: ExactTab = {
+    evaluate: (expression) => evaluateOn(call, expression),
+    press: async (x, y) => {
+      if (!at(x) || !at(y)) throw new Error("not a place on the page");
+      const point = { x, y, button: "left", clickCount: 1 };
+      await call("Input.dispatchMouseEvent", { ...point, type: "mouseMoved", button: "none" });
+      await call("Input.dispatchMouseEvent", { ...point, type: "mousePressed" });
+      await call("Input.dispatchMouseEvent", { ...point, type: "mouseReleased" });
+    },
+    insertText: async (text) => {
+      if (typeof text !== "string" || !text) throw new Error("nothing to type");
+      await call("Input.insertText", { text });
+    },
+    reload: async () => {
+      await call("Page.reload", { ignoreCache: false });
+    },
+    broken: l.broken,
+    close: () => lose("closed"),
+  };
+  return { tab };
+}
+
+/** One script's answer over a kept connection, which must be a string given by value. */
+async function evaluateOn(call: (method: string, params?: Record<string, unknown>) => Promise<Record<string, unknown>>, expression: string): Promise<string> {
+  const r = await call("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: false, userGesture: false, silent: true });
+  const got = r.result as { type?: unknown; value?: unknown } | undefined;
+  if (r.exceptionDetails || !got || got.type !== "string" || typeof got.value !== "string") throw new Error("the page would not run it");
+  return got.value;
+}
+
+/**
+ * What browserHoverTab() gives: the tab in front, for one read-only hover
+ * proof (lib/facebook-hover-proof.ts), and these few things only. There is
+ * no way here to press a mouse button, click, type, press a key, scroll,
+ * reload, navigate, or open, close or bring forward a tab.
+ */
+export interface HoverTab {
+  /** The tab as listed when it was connected to: its id and address. */
+  readonly front: { id: string; url: string };
+  /** One script's answer, which must be a string. A page that throws or answers anything else is an error; the tab is still usable. */
+  evaluate(expression: string): Promise<string>;
+  /** The pointer moved to one place, no button down: one mouseMoved, and nothing else. */
+  hover(x: number, y: number): Promise<void>;
+  /** The browser's tabs listed once more: true only when the tab in front is still this one, at the address it was listed at. */
+  same(): Promise<boolean>;
+  /** Why nothing more can be done with it ("" while it can). */
+  broken(): string;
+  /** Hung up. Nothing is asked after. */
+  close(): void;
+}
+
+/**
+ * One connection to the tab already in front, for one read-only hover: the
+ * same rules for which tab, and the same Page.enable so that a message box is
+ * heard of (dismissed, never accepted, and the tab broken from then on), as
+ * the exact one-shot's. What it can send beyond reading: one kind of input
+ * only, Input.dispatchMouseEvent of type mouseMoved with no button held.
+ * Nothing is ever retried here.
+ */
+export async function browserHoverTab(deps: BrowserDeps, origin: string, within = CALL_MS): Promise<{ tab: HoverTab } | { refused: PeekRefusal }> {
+  const l = await frontLink(deps, origin, within);
+  if ("refused" in l) return l;
+  const { call, lose, front } = l;
+  const at = (v: number): boolean => Number.isFinite(v) && v >= 0 && v <= 10_000;
+  const tab: HoverTab = {
+    front: Object.freeze({ id: front.id, url: front.url }),
+    evaluate: (expression) => evaluateOn(call, expression),
+    hover: async (x, y) => {
+      if (!at(x) || !at(y)) throw new Error("not a place on the page");
+      await call("Input.dispatchMouseEvent", { type: "mouseMoved", x, y, button: "none", buttons: 0 });
+    },
+    same: async () => {
+      if (deps.signal?.aborted) return false;
+      try {
+        const now = (await tabs(deps))[0];
+        return !!now && now.id === front.id && now.url === front.url;
+      } catch {
+        return false;
+      }
+    },
+    broken: l.broken,
+    close: () => lose("closed"),
+  };
+  return { tab };
+}
+
+/** A kept connection to the tab in front, with Page.enable asked: the common part of browserExact() and browserHoverTab(). */
+async function frontLink(
+  deps: BrowserDeps,
+  origin: string,
+  within: number,
+): Promise<
+  | { front: Listed; call: (method: string, params?: Record<string, unknown>) => Promise<Record<string, unknown>>; lose: (why: string) => void; broken: () => string }
+  | { refused: PeekRefusal }
+> {
+  const signal = deps.signal;
+  if (signal?.aborted) return { refused: "no-answer" };
+  let all: Listed[];
+  try {
+    all = await tabs(deps);
+  } catch {
+    return { refused: "browser-unreachable" };
+  }
+  if (signal?.aborted) return { refused: "no-answer" };
+  const front = all[0];
+  if (!front) return { refused: "no-tab" };
+  if (!documentOn(front.url, origin)) return { refused: "off-origin" };
+  const socket = pinned(deps, front);
+  if (!socket) return { refused: "browser-unreachable" };
+
+  const link: { wire: Wire | null } = { wire: null };
+  let gone = "";
+  let next = 1;
+  const waiting = new Map<number, { resolve: (v: Record<string, unknown>) => void; reject: (e: Error) => void }>();
+  const stopped = (): void => lose("stopped");
+  function lose(why: string): void {
+    gone ||= why;
+    for (const w of waiting.values()) w.reject(new Error(gone));
+    waiting.clear();
+    signal?.removeEventListener("abort", stopped);
+    try {
+      link.wire?.close();
+    } catch {
+      /* hanging up failed: there is nothing more to do with it */
+    }
+  }
+  const heard = (text: string): void => {
+    let m: { id?: unknown; method?: unknown; error?: unknown; result?: unknown };
+    try {
+      m = JSON.parse(text);
+    } catch {
+      return;
+    }
+    if (!m || typeof m !== "object") return;
+    if (m.method === "Page.javascriptDialogOpening") {
+      // Never accepted, whatever it says: dismissed (a "leave this page?" stays), and nothing more is done.
+      if (!gone) {
+        try {
+          link.wire?.send(JSON.stringify({ id: next++, method: "Page.handleJavaScriptDialog", params: { accept: false } }));
+        } catch {
+          /* the box stays up; the tab is broken all the same */
+        }
+      }
+      return lose("a message box came up");
+    }
+    if (typeof m.id !== "number") return;
+    const w = waiting.get(m.id);
+    if (!w) return;
+    waiting.delete(m.id);
+    if (m.error) w.reject(new Error("the browser refused it"));
+    else w.resolve(m.result && typeof m.result === "object" ? (m.result as Record<string, unknown>) : {});
+  };
+  const call = (method: string, params: Record<string, unknown> = {}): Promise<Record<string, unknown>> =>
+    new Promise((resolve, reject) => {
+      const wire = link.wire;
+      if (gone || !wire) return reject(new Error(gone || "not connected"));
+      const id = next++;
+      const late = setTimeout(() => {
+        waiting.delete(id);
+        reject(new Error(LATE));
+        lose(LATE);
+      }, within);
+      waiting.set(id, { resolve: (v) => (clearTimeout(late), resolve(v)), reject: (e) => (clearTimeout(late), reject(e)) });
+      try {
+        wire.send(JSON.stringify({ id, method, params }));
+      } catch {
+        lose("the browser would not take it");
+      }
+    });
+
+  // Connected within the time, or not at all: a connection made after is hung up at once.
+  const dialled = deps.dial(socket, heard, () => lose("the browser hung up"));
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const wire = await new Promise<Wire | null>((resolve) => {
+    timer = setTimeout(() => resolve(null), within);
+    dialled.then(resolve, () => resolve(null));
+  });
+  if (timer !== undefined) clearTimeout(timer);
+  if (!wire || gone || signal?.aborted) {
+    dialled.then(
+      (w) => {
+        try {
+          w.close();
+        } catch {
+          /* nothing more to do with it */
+        }
+      },
+      () => {},
+    );
+    return { refused: "no-answer" };
+  }
+  link.wire = wire;
+  signal?.addEventListener("abort", stopped, { once: true });
+  try {
+    await call("Page.enable");
+  } catch {
+    lose("stopped");
+    return { refused: "no-answer" };
+  }
+  return { front, call, lose, broken: () => gone };
 }
 
 /** One tab, for the length of one call. */
