@@ -267,14 +267,22 @@ console.log("standalone");
 {
   const root = new URL("../src/", import.meta.url);
   const CARD = "worker/lib/facebook-profile-card.ts";
+  const OBSERVE = "worker/lib/facebook-observe.ts";
   const users =(readdirSync(root, { recursive: true }) as string[])
     .filter((f) => /\.(ts|tsx|mjs|js)$/.test(f))
     // The exact one-shot sender, the read-only source and the read-only hover proof read a tab's thread with linkOf(); their own tests check what uses them.
     .filter((f) => !["worker/lib/facebook-notification-proof.ts", "worker/lib/facebook-exact-sender.ts", "worker/lib/facebook-source.ts", "worker/lib/facebook-hover-proof.ts"].includes(f.replaceAll("\\", "/")))
     // The read-only profile card reads links with linkOf() and postKeyOfThread() too: checked by its actual imports just below, not by a word.
     .filter((f) => f.replaceAll("\\", "/") !== CARD)
+    // So does the one-shot no-send observation the alarm runs: checked by its actual imports just below.
+    .filter((f) => f.replaceAll("\\", "/") !== OBSERVE)
     .filter((f) => readFileSync(new URL(f, root), "utf8").includes("facebook-notification-proof"));
   check("no route, tool, routine, job or alarm imports the proof", users.length === 0, users);
+  const observe = readFileSync(new URL(OBSERVE, root), "utf8");
+  const fromObserve = importsOf(observe)
+    .filter((m) => landsAt(OBSERVE, m.spec) === "worker/lib/facebook-notification-proof")
+    .map((m) => `${m.form}: ${m.names.join(" ")}`);
+  check("the observation takes only the pure link readers from it, in one plain import, and never names the landing proof", fromObserve.length === 1 && fromObserve[0] === "import: linkOf postKeyOfThread" && !/\bproveNotificationLanding\b|\bNotificationProof\b/.test(observe), fromObserve);
   const card = readFileSync(new URL(CARD, root), "utf8");
   const fromCard = importsOf(card)
     .filter((m) => landsAt(CARD, m.spec) === "worker/lib/facebook-notification-proof")

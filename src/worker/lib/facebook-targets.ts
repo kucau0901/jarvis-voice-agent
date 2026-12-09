@@ -21,7 +21,20 @@
  *   - an element with role="article" and a non-empty aria-label, with no such
  *     element inside it or around it, of at most ROW_NODES elements;
  *   - holding exactly one link that names a comment, on this exact origin,
- *     with one numeric comment_id and no reply_comment_id;
+ *     with one numeric comment_id and no reply_comment_id. Set aside first,
+ *     and only on a page that is one exact thread (threadOf's shapes): a
+ *     row's own link to a profile, as seen live on an author's name, that
+ *     names no comment number at all. That is: this exact origin, no name,
+ *     password or fragment; a path of one segment that could be a page's or
+ *     person's own address (handled.ts isOwnerSegment's rule: not a .php,
+ *     not a reserved first segment); no query key but comment_id, once,
+ *     __tn__, at most once, and __cft__[0] (that exact key, as decoded; no
+ *     other index), at most once; and that comment_id opaque, which is all that is
+ *     looked at in it: holding a letter, no control character, and not a
+ *     comment number in any spelling (so it is never counted as one, here or
+ *     in the duplicate check). It is never decoded or matched against the
+ *     row's number. Any other such link still counts, and is refused as it
+ *     always was;
  *   - holding exactly one thing called "Reply" (by its words or its
  *     aria-label, in any case, among its buttons and links), which is a
  *     button, called exactly "Reply", and not plainly disabled or hidden;
@@ -45,7 +58,7 @@
  * and `eligibleForPosting` is always 0. A structured row is not a target.
  */
 import { browserPeek, type BrowserDeps, type PeekRefusal } from "./browser.ts";
-import { isCommentId } from "./handled.ts";
+import { isCommentId, NOT_OWNERS } from "./handled.ts";
 
 /** The one origin read. Not facebook.com, not m. or web. or a look-alike: this, exactly. */
 export const FB_ORIGIN = "https://www.facebook.com";
@@ -55,6 +68,15 @@ export const MAX_ROWS = 200;
 export const ROW_NODES = 400;
 /** More links inside candidate rows than this and none is judged: whether a row's number is named elsewhere could not be settled. */
 export const MAX_LINKS = 4000;
+/**
+ * Query names that pick a thread: the one list the notification proof's
+ * threadOf() reads (it imports this; nothing here imports it), and the one the in-page script reads to know the page is
+ * on one exact thread before a profile link is set aside (below). A test
+ * holds the two readings of a page's address the same.
+ */
+export const THREAD_PARAMS = ["story_fbid", "id", "fbid", "v", "set", "post_id", "story_id", "multi_permalinks", "permalink_id", "ft_ent_identifier", "album_id", "photo_id", "video_id", "pfbid", "owner_id", "group_id", "substory_index"] as const;
+/** The longest opaque comment_id a profile link may carry and still be set aside. */
+const OPAQUE_MAX = 512;
 /** The longest answer a page's script can honestly give: every reason once, with its count. */
 const ANSWER_MAX = 2048;
 
@@ -148,6 +170,22 @@ function targetsScript(withIds: boolean): string {
     if (linked.length > ${MAX_LINKS}) return stop("too-many-links");
     const ID = /^[1-9][0-9]{4,24}$/;
     const LOOSE = /^0*([1-9][0-9]{4,24})$/;
+    const PFBID = /^pfbid0[0-9A-Za-z]{20,110}$/;
+    const POSTS = new RegExp("^/([A-Za-z0-9.]{1,80})/posts/([0-9A-Za-z]{1,120})/?$");
+    const THREAD_PARAMS = ${JSON.stringify(THREAD_PARAMS)};
+    const NOT_OWNERS = ${JSON.stringify([...NOT_OWNERS])};
+    const post = (s) => typeof s === "string" && (ID.test(s) || PFBID.test(s));
+    const thread = (() => {
+      if (here.hash) return false;
+      const sel = [...here.searchParams.keys()].filter((k) => THREAD_PARAMS.includes(k.toLowerCase()));
+      if (here.pathname === "/permalink.php" || here.pathname === "/story.php") {
+        const s = here.searchParams.getAll("story_fbid");
+        const o = here.searchParams.getAll("id");
+        return sel.length === 2 && s.length === 1 && o.length === 1 && post(s[0]) && ID.test(o[0]);
+      }
+      const m = POSTS.exec(here.pathname);
+      return !!m && post(m[2]) && !sel.length;
+    })();
     const named = new Map();
     for (const a of linked) {
       let u;
@@ -162,6 +200,22 @@ function targetsScript(withIds: boolean): string {
       }
     }
     const control = (s) => { for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); if (c < 32 || (c > 126 && c < 160)) return true; } return false; };
+    const profileOnly = (u) => {
+      if (u.origin !== ORIGIN || u.username || u.password || u.hash) return false;
+      const seg = u.pathname.split("/");
+      if (seg.length !== 2 || seg[0] !== "") return false;
+      const name = seg[1];
+      if (!/^[A-Za-z0-9.]{1,80}$/.test(name) || name.startsWith(".") || name.endsWith(".") || name.includes("..")) return false;
+      if (NOT_OWNERS.includes(name.toLowerCase()) || name.toLowerCase().endsWith(".php")) return false;
+      const keys = [...u.searchParams.keys()];
+      if (!keys.every((k) => k === "comment_id" || k === "__tn__" || k === "__cft__[0]")) return false;
+      if (keys.filter((k) => k === "__tn__").length > 1) return false;
+      if (keys.filter((k) => k === "__cft__[0]").length > 1) return false;
+      const v = u.searchParams.getAll("comment_id");
+      if (v.length !== 1) return false;
+      const t = String(v[0]);
+      return t.length >= 1 && t.length <= ${OPAQUE_MAX} && !control(t) && !LOOSE.test(t.trim()) && /[A-Za-z]/.test(t);
+    };
     const rejected = {};
     const no = (r) => { rejected[r] = (rejected[r] || 0) + 1; };
     const kept = [];
@@ -181,6 +235,7 @@ function targetsScript(withIds: boolean): string {
         const ids = u.searchParams.getAll("comment_id");
         const reply = u.searchParams.has("reply_comment_id");
         if (!ids.length && !reply) continue;
+        if (thread && !reply && own(a) && profileOnly(u)) continue;
         links++;
         if (!own(a)) { bad = "unowned-comment-link"; break; }
         if (u.origin !== ORIGIN || u.username || u.password) { bad = "off-origin-link"; break; }

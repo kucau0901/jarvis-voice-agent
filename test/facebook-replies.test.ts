@@ -640,8 +640,9 @@ console.log("\nwired narrowly: one importer, one caller of that, read from actua
   const state = text.get("worker/state.ts")!;
   const stateFb = importsOf(state).filter((m) => /facebook/.test(m.spec)).map((m) => `${landsAt("worker/state.ts", m.spec)}: ${m.names.join(" ")}`).sort();
   check(
-    "the object takes nothing else Facebook but the browser deps builder: no source, sender, coordinator or contracts of its own",
-    JSON.stringify(stateFb) === JSON.stringify(["worker/lib/facebook-replies-runtime: productionReplies repliesSaid READ_MS SEND_MS RepliesRuntime", "worker/routes/facebook-targets: browserDeps"]),
+    "the object takes nothing else Facebook but the browser deps builder and the no-send observation: no source, sender, coordinator or contracts of its own",
+    JSON.stringify(stateFb) ===
+      JSON.stringify(["worker/lib/facebook-observe: facebookObserve FacebookObserve", "worker/lib/facebook-replies-runtime: productionReplies repliesSaid READ_MS SEND_MS RepliesRuntime", "worker/routes/facebook-targets: browserDeps"]),
     stateFb,
   );
   check("…builds the runtime in one place, with the tool-less respondOnce as its drafter", (state.match(/productionReplies\(/g) ?? []).length === 1 && /ask: async \(instructions, input\) => \(await respondOnce\(env, \{ model: DEFAULT_ROUTER_MODEL, instructions, input \}/.test(state));

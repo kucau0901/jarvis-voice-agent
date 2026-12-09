@@ -322,8 +322,8 @@ export function readSourceAnswer(raw: unknown, kind: Kind): { ok: true; a: Answe
 
 // ——— the source ———
 
-/** Where the front tab is: one exact thread, or why not. */
-function landing(href: string): { thread: string; link: Link } | { off: SourceReason } {
+/** Where the front tab is: one exact thread, or why not. Also the one-shot observation's (lib/facebook-observe.ts). */
+export function landing(href: string): { thread: string; link: Link } | { off: SourceReason } {
   const l = linkOf(href);
   if (l.kind === "challenge") return { off: "auth-or-checkpoint" };
   if (l.kind === "unsafe") return { off: "off-origin" };
@@ -332,8 +332,8 @@ function landing(href: string): { thread: string; link: Link } | { off: SourceRe
   return { thread: l.thread, link: l };
 }
 
-/** The comment numbers a link names, one spelling each. */
-function namedBy(l: Link): string[] {
+/** The comment numbers a link names, one spelling each. Also the one-shot observation's. */
+export function namedBy(l: Link): string[] {
   if (l.kind === "comment") return [l.id];
   if (l.kind === "reply" || l.kind === "malformed") return l.named.map((s) => s.replace(/^0+/, ""));
   return [];

@@ -75,6 +75,7 @@ import { Vault, type SavedLogin } from "./lib/vault.ts";
 import { Spots } from "./lib/spots.ts";
 import { productionReplies, repliesSaid, READ_MS, SEND_MS, type RepliesRuntime } from "./lib/facebook-replies-runtime.ts";
 import { browserDeps } from "./routes/facebook-targets.ts";
+import { facebookObserve, type FacebookObserve } from "./lib/facebook-observe.ts";
 
 /** Chore points, per person (lib/relays.ts award). */
 const POINTS = "chore:points";
@@ -764,6 +765,9 @@ export class JarvisState extends DurableObject<Env> {
     // Facebook replies' own durable wake: null unless on and every part verified. Its failure is never the other wakes'.
     const fb = this.repliesWake(houseEnv);
     if (fb !== null) wakes.push(fb);
+    // The owner's one armed Facebook observation, if any: null unless armed. Its failure is never the other wakes'.
+    const seen = this.observeWake();
+    if (seen !== null) wakes.push(seen);
     if (this.going) wakes.push(Date.now() + BEAT_MS);
     const at = wakes.length ? Math.min(...wakes) : null;
     if (at === null) await this.ctx.storage.deleteAlarm();
@@ -826,10 +830,53 @@ export class JarvisState extends DurableObject<Env> {
     this.goesOn(r.tick().then(() => undefined));
   }
 
-  /** The owner's Facebook replies status (routes/facebook-replies.ts): null for anyone else. */
+  /**
+   * The owner's one-shot, no-send Facebook observation (lib/facebook-observe.ts): reading and, for its one candidate,
+   * following that notice's link in the same tab. No model, sender, ledger or replies config.
+   */
+  private observer(env: Env): FacebookObserve {
+    const base = env.BROWSER_URL || null;
+    return facebookObserve({ sql: this.ctx.storage.sql, clock: Date.now, browser: base ? () => browserDeps(base, READ_MS) : null });
+  }
+
+  /** Its wake, or null: never armed, done or cancelled. Asks no browser; a failure here is null, never the alarm's. */
+  private observeWake(): number | null {
+    try {
+      return facebookObserve({ sql: this.ctx.storage.sql, clock: Date.now, browser: null }).wake();
+    } catch (e) {
+      console.warn("facebook observe wake:", e instanceof Error ? e.name : "error");
+      return null;
+    }
+  }
+
+  /** The one run, started only when due; the alarm does not wait for it (goesOn). Its row is taken before it is started. */
+  private async observeTick(): Promise<void> {
+    const at = this.observeWake();
+    if (at === null || at > Date.now()) return;
+    this.goesOn(this.observer(await this.localEnv()).tick().then(() => undefined));
+  }
+
+  /** The owner's Facebook replies status (routes/facebook-replies.ts), with the observation's: null for anyone else. */
   async facebookRepliesStatus(person: string): Promise<Record<string, unknown> | null> {
     if (person !== OWNER) return null;
-    return this.facebookReplies(await this.localEnv()).status();
+    const env = await this.localEnv();
+    return { ...this.facebookReplies(env).status(), observe: this.observer(env).status() };
+  }
+
+  /** Arm the one observation of one post the front tab is on; then the alarm is pointed again. */
+  async facebookObserveArm(person: string, input: { postId: unknown }): Promise<Record<string, unknown> | null> {
+    if (person !== OWNER) return null;
+    const r = await this.observer(await this.localEnv()).arm({ postId: input.postId });
+    if (r.ok) await this.rearm();
+    return r;
+  }
+
+  /** Cancelled, always; the alarm pointed again. */
+  async facebookObserveCancel(person: string): Promise<Record<string, unknown> | null> {
+    if (person !== OWNER) return null;
+    const r = this.observer(await this.localEnv()).cancel();
+    await this.rearm();
+    return r;
   }
 
   /** The no-send preflight: one read-only probe and listing, nothing drafted, claimed, typed, pressed or scheduled. */
@@ -882,6 +929,8 @@ export class JarvisState extends DurableObject<Env> {
         // Facebook replies (lib/facebook-replies-runtime.ts): only when its own wake is due, not waited for (a send and
         // its reload take a minute), and its failure is its own, logged, never the alarm's.
         await this.repliesTick().catch((e) => console.warn("facebook replies:", e instanceof Error ? e.name : "error"));
+        // The owner's one armed Facebook observation (lib/facebook-observe.ts): the same, once.
+        await this.observeTick().catch((e) => console.warn("facebook observe:", e instanceof Error ? e.name : "error"));
         // The house (lib/house.ts): its failure is its own, logged, never the alarm's.
         await this.houseDeps().then((d) => this.house.tick(d, Date.now())).then((what) => {
           if (what !== "not due" && what !== "off" && what !== "quiet") console.log(`house: ${what}`);

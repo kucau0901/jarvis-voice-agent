@@ -19,6 +19,15 @@ of every release, and in the [README](README.md#updating).
 
 ### Added
 
+- **A one-shot, no-send Facebook observation for the owner.** `POST /api/facebook/replies`
+  `{"action": "observe", "postId": "…"}` reads the front tab (which must be on that post's exact thread, with the
+  notifications panel open) and records what is visible as a baseline. Ten minutes later the object's alarm reads
+  the tab once more. If exactly one new comment notice on that thread shows up, it finds that comment's
+  structured row, following the notice's own link in the same tab if needed (one `Page.navigate`, nothing pressed
+  or typed). The result appears under `observe` in the status, with counts and fixed words only: the facts it
+  checked are listed apart from what it never reads (the post's owner, the comment's author, time and words).
+  `{"action": "observe-cancel"}` stops it. It drafts, claims, enables and sends nothing, and never armed it does
+  nothing at all (`lib/facebook-observe.ts`).
 - **Facebook replies for the owner, wired but held off.** `/api/facebook/replies` and
   `lib/facebook-replies-runtime.ts` connect the scheduler, the read-only source and the exact sender
   below to the state object: its alarm, `rearm()` and five owner methods. The route is the owner's
