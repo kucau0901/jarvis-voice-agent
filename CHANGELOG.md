@@ -19,6 +19,17 @@ of every release, and in the [README](README.md#updating).
 
 ### Added
 
+- **A read-only Facebook source for scheduled replies, not connected.** It reads the tab already
+  open in Jarvis Chrome, through the same browser connection as the Facebook diagnostics, and
+  checks that the same tab is still in front afterwards. It reads the open Notifications panel's
+  links and the thread's structured comment rows, and pairs each comment notice with exactly one
+  row on that thread. It presses, types, navigates and stores nothing. It cannot yet tell which
+  page the browser is acting as, who owns the post, who wrote a comment or when, which words are
+  the comment, or whether the panel shows every notification. Each of those needs a check against
+  a cleaned sample of the real page, and none has one yet, so every reading ends in a named refusal
+  such as `acting-page-unverified` or `ownership-unverified`. The scheduler records that word.
+  Nothing is claimed, drafted or sent, and posting stays off.
+
 - **A handled ledger for Facebook comments, kept by hand.** The owner can mark a comment as dealt
   with at `/api/facebook/handled`, by its numeric ID or its facebook.com link, list what is
   marked, ask about one, and take a mark back. It is the owner's alone (the owner key, or the
@@ -43,19 +54,24 @@ of every release, and in the [README](README.md#updating).
   opened, pressed, typed, posted or stored. `/api/facebook/targets` answers exactly as before.
 - **A Facebook auto-reply coordinator, not connected to anything.** `lib/facebook-autoreply.ts`
   decides whether one new comment may be replied to, claims it at most once (kept in the state
-  object's SQLite), and calls a reply "verified" only when a readback under that exact comment
-  shows one new reply by the page, with the ID the send reported and exactly the draft's words.
+  object's SQLite; the only claim there is), and right before the one Send press checks again
+  that replies are still on, under the same turning-on, the comment not marked handled and still
+  freshly read. Its sender is the exact sender (`lib/facebook-exact-sender.ts`), which takes no
+  claim of its own and calls a reply "verified" only when, after reloading the page, it shows one
+  new reply by the page under that exact comment with the posted words (identical copies of one
+  reply count once). That sender exists only once its page contracts are checked against the real
+  page; they are not, so there is no sender in the app.
   It is off unless the owner turns it on for named posts of a named page. Turning it on never
   answers comments already there. A comment the owner marked handled is never claimed. A
   comment that changed before the send is abandoned unsent. Anything uncertain after a send is
   kept as "unresolved" and is never sent again, and it holds back every later reply until the
   owner settles it. Comment and draft words are passed along as data and never choose what is
   done. Nothing uses it yet but the offline scheduler below: there is no route, tool, routine or
-  alarm for it, and no adapter that reads, sends or reads back on Facebook, so it is exercised
-  only by synthetic tests.
+  alarm for it, and no adapter that reads Facebook, so it is exercised only by synthetic tests.
 - **A scheduler for that coordinator, not connected to anything.** `lib/facebook-replies.ts`
   decides when the coordinator would run and whether it may: only for the owner, never while
-  replies are off, the settings cannot be read, or there is no adapter or drafter, and only once
+  replies are off, the settings cannot be read, or there is no adapter, exact sender or drafter
+  (with no exact sender it does not wake and touches nothing), and only once
   per period even with overlapping runs. The first run after replies are turned on only records
   the comments already there, from a listing that is complete and freshly read, and none of them
   is ever replied to. That record belongs to one turning-on: each time replies are turned on (even

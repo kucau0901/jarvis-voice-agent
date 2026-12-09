@@ -2,12 +2,14 @@
  * A coordinator for replying to new comments on the owner's own Facebook
  * posts, one at a time, at most once each, ever.
  *
- * What it is not, yet: wired to anything. No route, tool, routine, job or
- * alarm imports this file, and there is no production source, send or
- * readback adapter for it: the diagnostics in lib/facebook-targets.ts give
- * neither post ownership, nor comment time, nor any way to send or read a
- * reply back (see their "unverified" literals). Every port here is injected,
- * and only tests inject them.
+ * Wired only through the scheduler (lib/facebook-replies.ts) and the runtime
+ * wiring (lib/facebook-replies-runtime.ts), which takes enable, disable and
+ * the config and claims readings for the owner's route; no tool, routine or
+ * job imports this file. Its production source (lib/facebook-source.ts) has
+ * every contract null, so it gives no candidate. Its one sender is the exact
+ * sender (lib/facebook-exact-sender.ts), which takes no claim of its own and
+ * exists only once its page contracts are verified: in production they are
+ * not. Every port here is injected, and only tests inject them.
  *
  * The rules it keeps:
  *
@@ -21,7 +23,9 @@
  * - Only exact targets: a top-level comment (its parent is the post), on a
  *   post the owner listed when enabling, written by the page the owner named
  *   and not by that page itself, made after the cutoff, seen recently, read
- *   with a time that makes sense. All IDs are numeric text, one spelling.
+ *   with a time that makes sense. All IDs are numeric text, one spelling,
+ *   but a post's, which may instead be its opaque pfbid key (handled.ts
+ *   isPostKey); a top-level comment's parent is then that same key.
  * - The owner's handled ledger wins: a comment marked there by hand is never
  *   claimed, and a mark made after the claim stops the send.
  * - One claim per comment, forever. Claiming is one SQL statement
@@ -34,21 +38,28 @@
  * - The target is fixed at claim time, by ID. It is read again before
  *   sending and must match exactly (post, author, parent, time, words);
  *   anything changed and the claim is abandoned unsent.
- * - "verified" only from a readback under the exact parent showing exactly
- *   one reply by the page that was not there before sending, whose ID is the
- *   one the send reported, and whose words are exactly the draft's. Anything
- *   else after a send (no ID, a throw, a mismatch, a readback that failed or
- *   could not tell) is "unresolved", kept, and never sent again.
+ * - This claim is the only one. The sender takes none: it is handed a last
+ *   gate (`ready`), which reads the handled ledger, then with no await checks
+ *   on, same enable generation, not handled and still eligible by the clock,
+ *   and moves the claim to "sending". The sender submits only on its yes,
+ *   with no await between, and never twice. A sender stopping before that
+ *   gate abandons the claim; anything after it short of "verified" is
+ *   "unresolved".
+ * - "verified" only when the sender, past the gate, says so after its own
+ *   independent reload (one new reply, the page's, under this comment, the
+ *   posted words), with a reply ID that is new. Anything else after the gate
+ *   (no ID, a throw, any other answer) is "unresolved", kept, and never sent
+ *   again.
  * - Words are data. A comment's words go to the drafter and are hashed to
- *   notice a change; a draft's words go to the sender and are compared on
- *   readback. Neither is parsed, and neither chooses a target, a state, or
+ *   notice a change; a draft's words go to the sender, which compares them
+ *   on its readback. Neither is parsed, and neither chooses a target, a state, or
  *   whether to send. There is no option that skips a check.
  *
  * Pure but for `crypto.subtle` (in Workers and Node alike): no storage of its
  * own beyond the `Sql` it is given, no browser, no clock but the one passed.
  */
 import type { Sql } from "./transcript.ts";
-import { isCommentId } from "./handled.ts";
+import { isCommentId, isOpaquePostKey, isPostKey } from "./handled.ts";
 import { OWNER } from "./context.ts";
 
 /** A reading of a comment older than this is too old to act on. */
@@ -65,7 +76,7 @@ export const DRAFT_MAX = 2000;
 const isId = isCommentId;
 const isTime = (n: unknown): n is number => typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
 
-// ——— ports (none has a production implementation) ———
+// ——— ports (only the sender has a production implementation, and it is gated off) ———
 
 /** One comment as a source read it. Its `text` is untrusted: it is drafted from and hashed, nothing else. */
 export interface Candidate {
@@ -90,19 +101,25 @@ export interface DraftPort {
   /** The comment is given as data. What comes back is only ever sent as text. */
   draft(comment: Readonly<Candidate>): Promise<{ ok: true; text: unknown } | { ok: false }>;
 }
+/**
+ * What became of a send, as the sender says. "refused" and "abandoned": nothing
+ * was submitted. "unresolved": submitted, or perhaps. "verified": the sender
+ * read its one new reply back. `reason` is a fixed word of the sender's.
+ */
+export interface SendResult {
+  outcome: "refused" | "abandoned" | "unresolved" | "verified";
+  reason: string;
+  replyId: string | null;
+}
+/** The coordinator's last gate, given every reply ID the sender saw under the comment. True: submit now, once. */
+export type Ready = (beforeIds: readonly string[]) => Promise<boolean>;
 export interface SendPort {
-  /** `key` is the claim's own key: an adapter may use it to refuse a repeat. */
-  send(target: { postId: string; commentId: string }, text: string, key: string): Promise<{ kind: "sent"; replyId?: unknown } | { kind: "not-sent" } | { kind: "uncertain" }>;
-}
-export interface Reply {
-  replyId: string;
-  parentId: string;
-  authorId: string;
-  text: string;
-}
-export interface ReadbackPort {
-  /** Every reply under this comment, read now. */
-  replies(postId: string, commentId: string): Promise<{ ok: true; items: unknown[] } | { ok: false }>;
+  /**
+   * All the sender does before its one submit posts nothing. It calls `ready`
+   * at most once, and submits only if it answers true, with no await between
+   * that answer and the submit; never again after.
+   */
+  send(target: { postId: string; commentId: string }, text: string, ready: Ready): Promise<SendResult>;
 }
 export interface AutoreplyDeps {
   sql: Sql;
@@ -114,7 +131,6 @@ export interface AutoreplyDeps {
   source: SourcePort;
   drafter: DraftPort;
   sender: SendPort;
-  readback: ReadbackPort;
 }
 
 // ——— storage ———
@@ -174,7 +190,7 @@ export function readConfig(sql: Sql, person: string): Config | null {
   }
   if (row.enabled !== 0 && row.enabled !== 1) return null;
   if (!isTime(row.since) || !isId(row.page_id)) return null;
-  if (!Array.isArray(posts) || posts.length === 0 || posts.length > POSTS_MAX || !posts.every(isId) || new Set(posts).size !== posts.length) return null;
+  if (!Array.isArray(posts) || posts.length === 0 || posts.length > POSTS_MAX || !posts.every(isPostKey) || new Set(posts).size !== posts.length) return null;
   return { enabled: row.enabled === 1, since: row.since, pageId: row.page_id, postIds: posts, gen: g.gen };
 }
 
@@ -192,7 +208,7 @@ export function enable(sql: Sql, person: string, opts: { pageId: unknown; postId
   const posts = opts.postIds;
   if (!Array.isArray(posts) || posts.length === 0) return { ok: false, error: "list the posts to reply under: none is assumed" };
   if (posts.length > POSTS_MAX) return { ok: false, error: `at most ${POSTS_MAX} posts` };
-  if (!posts.every(isId) || new Set(posts).size !== posts.length) return { ok: false, error: "each post is a numeric ID, once" };
+  if (!posts.every(isPostKey) || new Set(posts).size !== posts.length) return { ok: false, error: "each post is a numeric ID or a pfbid:<owner>:<pfbid> key, once" };
   autoreplySchema(sql);
   const g = sql.exec("SELECT gen FROM fb_autoreply_enables WHERE person = ?", person).toArray()[0];
   if (g && !isGen(g.gen)) return { ok: false, error: "the enable count cannot be read; not turned on" };
@@ -287,30 +303,11 @@ function move(sql: Sql, person: string, id: string, from: ClaimState, to: ClaimS
 export function readCandidate(v: unknown): Candidate | null {
   if (!v || typeof v !== "object" || Array.isArray(v)) return null;
   const c = v as Record<string, unknown>;
-  if (!isId(c.postId) || !isId(c.postAuthorId) || !isId(c.commentId) || !isId(c.parentId) || !isId(c.commentAuthorId)) return null;
+  // Only the post may have an opaque key; a parent may be one only by being exactly that post. Everyone, and every comment, is numeric.
+  if (!isPostKey(c.postId) || !isId(c.postAuthorId) || !isId(c.commentId) || !isId(c.commentAuthorId)) return null;
+  if (!isId(c.parentId) && !(isOpaquePostKey(c.parentId) && c.parentId === c.postId)) return null;
   if (!isTime(c.createdAt) || !isTime(c.observedAt) || typeof c.text !== "string") return null;
   return { postId: c.postId, postAuthorId: c.postAuthorId, commentId: c.commentId, parentId: c.parentId, commentAuthorId: c.commentAuthorId, createdAt: c.createdAt, observedAt: c.observedAt, text: c.text };
-}
-
-function readReply(v: unknown): Reply | null {
-  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
-  const r = v as Record<string, unknown>;
-  if (!isId(r.replyId) || !isId(r.parentId) || !isId(r.authorId) || typeof r.text !== "string") return null;
-  return { replyId: r.replyId, parentId: r.parentId, authorId: r.authorId, text: r.text };
-}
-
-/** Every reply, read strictly, all under `parent`, none twice; or null. */
-function readReplies(items: unknown, parent: string): Reply[] | null {
-  if (!Array.isArray(items) || items.length > CANDIDATES_MAX) return null;
-  const out: Reply[] = [];
-  const seen = new Set<string>();
-  for (const v of items) {
-    const r = readReply(v);
-    if (!r || r.parentId !== parent || seen.has(r.replyId)) return null;
-    seen.add(r.replyId);
-    out.push(r);
-  }
-  return out;
 }
 
 /** Why this candidate is not one to reply to now, or null if it is. */
@@ -337,7 +334,7 @@ async function hash(s: string): Promise<string> {
 }
 
 /** A draft that may be sent, or null. Only its shape is checked: it is never read for meaning. */
-function readDraft(v: unknown): string | null {
+export function readDraft(v: unknown): string | null {
   if (typeof v !== "string") return null;
   if (!v.trim() || v.length > DRAFT_MAX) return null;
   for (const ch of v) {
@@ -346,6 +343,19 @@ function readDraft(v: unknown): string | null {
     if ((n < 0x20 && n !== 0x0a) || (n >= 0x7f && n <= 0x9f) || n === 0x2028 || n === 0x2029) return null;
   }
   return v;
+}
+
+const SENT: readonly SendResult["outcome"][] = ["refused", "abandoned", "unresolved", "verified"];
+/** A sender's reason is kept only as one short fixed word; anything else is not kept. */
+const isReasonWord = (v: unknown): v is string => typeof v === "string" && /^[a-z][a-z-]{0,39}$/.test(v);
+
+/** What a sender answered, read strictly, or null. */
+function readSent(v: unknown): SendResult | null {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const r = v as Record<string, unknown>;
+  const outcome = SENT.find((o) => o === r.outcome);
+  if (!outcome) return null;
+  return { outcome, reason: isReasonWord(r.reason) ? r.reason : "the sender gave no reason that may be kept", replyId: isId(r.replyId) ? r.replyId : null };
 }
 
 // ——— the run ———
@@ -452,67 +462,65 @@ export async function runOnce(d: AutoreplyDeps): Promise<RunResult> {
   }
   if (!again) return abandon("the comment could not be read again");
   if (!sameTarget(target, again) || (await hash(again.text)) !== commentHash) return abandon("the comment changed");
-
-  let before: Reply[] | null = null;
-  try {
-    const r = await d.readback.replies(target.postId, id);
-    before = r.ok ? readReplies(r.items, id) : null;
-  } catch {
-    before = null;
-  }
-  if (!before) return abandon("the replies under it could not be read before sending");
-
-  let handled1: ReadonlySet<string>;
-  try {
-    handled1 = await d.handled();
-  } catch {
-    return abandon("the handled ledger could not be read before sending");
-  }
+  const seen: Candidate = again;
   const draftHash = await hash(text);
 
-  // The last gate, with no await between it and the move to "sending".
-  const cfg2 = readConfig(sql, person);
-  if (!cfg2?.enabled) return abandon("turned off before sending");
-  if (cfg2.gen !== cfg0.gen) return abandon("turned off and on, or changed, before sending");
-  if (handled1.has(id)) return abandon("marked handled by the owner");
-  if (before.some((r) => r.authorId === cfg2.pageId)) return abandon("the page has already replied");
-  const why = ineligible(again, cfg2, d.clock());
-  if (why) return abandon(why);
-  move(sql, person, id, "claimed", "sending", d.clock(), { draftHash, beforeIds: JSON.stringify(before.map((r) => r.replyId)) });
-
-  // Sent, or perhaps sent: from here nothing is retried, and anything short of an exact readback is unresolved.
-  const unresolved = (reason: string, replyId?: string): RunResult => {
-    move(sql, person, id, "sending", "unresolved", d.clock(), { reason, ...(replyId ? { replyId } : {}) });
-    return { outcome: "unresolved", commentId: id, reason };
+  // The last gate, handed to the sender: called right before its one submit, never again.
+  const gate: { passed: boolean; asked: boolean; held: string | null; before: string[] } = { passed: false, asked: false, held: null, before: [] };
+  const ready: Ready = async (beforeIds) => {
+    if (gate.asked) return false;
+    gate.asked = true;
+    const hold = (why: string): false => {
+      gate.held = why;
+      return false;
+    };
+    let handled1: ReadonlySet<string>;
+    try {
+      handled1 = await d.handled();
+    } catch {
+      return hold("the handled ledger could not be read before sending");
+    }
+    // No await from here to the move to "sending", nor (by the port's contract) from its yes to the submit.
+    const cfg2 = readConfig(sql, person);
+    if (!cfg2?.enabled) return hold("turned off before sending");
+    if (cfg2.gen !== cfg0.gen) return hold("turned off and on, or changed, before sending");
+    if (handled1.has(id)) return hold("marked handled by the owner");
+    const ids: unknown = beforeIds;
+    if (!Array.isArray(ids) || ids.length > CANDIDATES_MAX || !ids.every(isId) || ids.includes(id) || new Set(ids).size !== ids.length) return hold("the replies the sender saw could not be read");
+    const why = ineligible(seen, cfg2, d.clock());
+    if (why) return hold(why);
+    move(sql, person, id, "claimed", "sending", d.clock(), { draftHash, beforeIds: JSON.stringify(ids) });
+    gate.before = [...ids];
+    gate.passed = true;
+    return true;
   };
-  let sent: Awaited<ReturnType<SendPort["send"]>> | null;
+
+  let sent: SendResult | null;
   try {
-    sent = await d.sender.send({ postId: target.postId, commentId: id }, text, `fb-autoreply:${person}:${id}`);
+    sent = readSent(await d.sender.send({ postId: target.postId, commentId: id }, text, ready));
   } catch {
     sent = null;
   }
-  if (!sent || sent.kind !== "sent") return unresolved(sent?.kind === "not-sent" ? "the sender said not sent; not checked" : "the send's outcome is not known");
-  const claimedId = sent.replyId;
-  if (!isId(claimedId) || claimedId === id || before.some((r) => r.replyId === claimedId)) return unresolved("the send gave no new reply ID");
-  const replyId = claimedId;
 
-  let read: Reply[] | null = null;
-  try {
-    const r = await d.readback.replies(target.postId, id);
-    read = r.ok ? readReplies(r.items, id) : null;
-  } catch {
-    read = null;
+  if (!gate.passed) {
+    // Never let through, so never submitted, by the port's contract; a sender saying otherwise is not taken at its word.
+    if (sent && (sent.outcome === "unresolved" || sent.outcome === "verified")) {
+      const reason = "the sender went on without the last check";
+      move(sql, person, id, "claimed", "unresolved", d.clock(), { reason });
+      return { outcome: "unresolved", commentId: id, reason };
+    }
+    return abandon(gate.held ?? sent?.reason ?? "the sender stopped before sending");
   }
-  if (!read) return unresolved("the readback failed", replyId);
-  const after = read;
-  const was = new Set(before.map((r) => r.replyId));
-  const fresh = after.filter((r) => !was.has(r.replyId) && r.authorId === cfg2.pageId);
-  if (fresh.length !== 1) return unresolved(fresh.length ? "more than one new reply by the page" : "no new reply by the page", replyId);
-  const r = fresh[0]!;
-  if (r.replyId !== replyId) return unresolved("the new reply is not the one the send reported", replyId);
-  if (r.parentId !== id) return unresolved("the new reply is not under the comment", replyId);
-  if (r.text !== text) return unresolved("the new reply's words are not the draft's", replyId);
-  if (!before.every((b) => after.some((a) => a.replyId === b.replyId))) return unresolved("replies seen before sending are gone", replyId);
+
+  // Submitted, or perhaps: from here nothing is retried, and anything short of the sender's verified receipt is unresolved.
+  const unresolved = (reason: string): RunResult => {
+    move(sql, person, id, "sending", "unresolved", d.clock(), { reason });
+    return { outcome: "unresolved", commentId: id, reason };
+  };
+  if (!sent) return unresolved("the send's outcome is not known");
+  if (sent.outcome !== "verified") return unresolved(sent.reason);
+  const replyId = sent.replyId;
+  if (!replyId || replyId === id || gate.before.includes(replyId)) return unresolved("the send gave no new reply ID");
   move(sql, person, id, "sending", "verified", d.clock(), { reason: "read back under the comment", replyId });
   return { outcome: "verified", commentId: id, replyId };
 }

@@ -24,6 +24,37 @@ const TARGET_MAX_CHARS = 2048;
 const ID = /^[1-9]\d{4,24}$/;
 export const isCommentId = (s: unknown): s is string => typeof s === "string" && ID.test(s);
 
+/**
+ * A post known only by an opaque `pfbid0…` token, in the one address shape
+ * seen live: `/<owner>/posts/<pfbid>`. Its key is `pfbid:<owner>:<pfbid>`,
+ * binding that exact owner path segment and that exact token, compared as
+ * text: never lowered, trimmed or cleaned. Only a post may have such a key;
+ * a comment, reply, parent comment, page or author is only ever numeric
+ * (isCommentId), and no opaque key is ever one (it holds letters and ":").
+ *
+ * The owner segment is part of the key only. It is never evidence of who
+ * owns the post: that is still a numeric ID from its own verified source.
+ */
+const PFBID = /^pfbid0[0-9A-Za-z]{20,110}$/;
+/** First path segments that are not a page's or person's own address, in any letter case. */
+const NOT_OWNERS: ReadonlySet<string> = new Set([
+  "home.php", "groups", "pages", "pg", "watch", "events", "marketplace", "gaming", "notifications", "messages", "friends", "bookmarks",
+  "photo", "photos", "permalink", "story", "posts", "profile", "settings", "search", "hashtag", "reel", "reels", "stories", "people",
+  "login", "checkpoint", "recover", "help", "policies", "privacy", "share", "sharer", "dialog", "plugins", "ads", "business", "media",
+  "video", "videos", "live", "me",
+]);
+const isOwnerSegment = (s: string): boolean =>
+  /^[A-Za-z0-9.]{1,80}$/.test(s) && !s.startsWith(".") && !s.endsWith(".") && !s.includes("..") && !NOT_OWNERS.has(s.toLowerCase()) && !/\.php$/i.test(s);
+/** The opaque key for this owner segment and token, or null when either is not one. */
+export const opaquePostKey = (owner: string, token: string): string | null => (isOwnerSegment(owner) && PFBID.test(token) ? `pfbid:${owner}:${token}` : null);
+export const isOpaquePostKey = (s: unknown): s is string => {
+  if (typeof s !== "string") return false;
+  const p = s.split(":");
+  return p.length === 3 && p[0] === "pfbid" && opaquePostKey(p[1]!, p[2]!) === s;
+};
+/** A post's key: its numeric ID, or its opaque key. */
+export const isPostKey = (s: unknown): s is string => isCommentId(s) || isOpaquePostKey(s);
+
 export interface HandledEntry {
   id: string;
   /** Marked by the owner's own hand. The only status this code writes. */

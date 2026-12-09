@@ -1,12 +1,15 @@
 // The Facebook replies scheduler (lib/facebook-replies.ts) over the real coordinator (lib/facebook-autoreply.ts):
 // a real SQLite in memory, the real StateHost over a Map for the owner's handled ledger, a fake adapter for a
-// synthetic page and its notifications, a fake ask, and a hand-moved clock. Nothing reaches Facebook, a browser,
-// a model, the object's alarm or any route.
+// synthetic page and its notifications, a fake sender that asks the coordinator's gate before it "submits", a fake
+// ask, and a hand-moved clock. The real exact sender under this scheduler is exercised in
+// test/facebook-exact-sender.test.ts; its production wiring in test/facebook-replies-runtime.test.ts and
+// test/facebook-replies-state.test.ts. Nothing here reaches Facebook, a browser, a model, the object's alarm or any route.
 import { readdirSync, readFileSync } from "node:fs";
 import { memorySql } from "./sql.ts";
+import { importsOf, landsAt } from "./imports.ts";
 import { StateHost, type Storage } from "../src/worker/lib/state-host.ts";
 import { OWNER } from "../src/worker/lib/context.ts";
-import { FRESH_MS, MAX_AGE_MS, CANDIDATES_MAX, claims, disable, enable, readConfig } from "../src/worker/lib/facebook-autoreply.ts";
+import { FRESH_MS, MAX_AGE_MS, CANDIDATES_MAX, claims, disable, enable, readConfig, type SendPort } from "../src/worker/lib/facebook-autoreply.ts";
 import * as replies from "../src/worker/lib/facebook-replies.ts";
 import { COORDINATOR_REASONS, EVERY_MS, LEASE_MS, REPLY_INSTRUCTIONS, FacebookReplies, type FacebookAdapter, type FacebookRepliesDeps, type RunRecord } from "../src/worker/lib/facebook-replies.ts";
 
@@ -47,8 +50,8 @@ type Hooks = Partial<{
   probe: () => unknown;
   list: () => unknown;
   recheck: (postId: string, commentId: string) => unknown;
-  send: (t: { postId: string; commentId: string }, text: string, key: string) => unknown;
-  replies: (postId: string, commentId: string) => unknown;
+  /** After the gate said yes: what the submit and the receipt answer. */
+  send: (t: { postId: string; commentId: string }, text: string) => unknown;
   ask: (instructions: string, input: string) => unknown;
   handled: () => unknown;
 }>;
@@ -62,8 +65,9 @@ function world() {
     comments: [] as Record<string, unknown>[],
     replies: new Map<string, Record<string, unknown>[]>(),
     coverage: { complete: true, from: 0 } as Record<string, unknown>,
-    calls: { probe: 0, list: 0, recheck: 0, send: 0, replies: 0, ask: 0 },
-    sends: [] as { target: { postId: string; commentId: string }; text: string; key: string }[],
+    /** arm: the sender was called; send: it was let through the gate and submitted. */
+    calls: { probe: 0, list: 0, recheck: 0, arm: 0, send: 0, ask: 0 },
+    sends: [] as { target: { postId: string; commentId: string }; text: string }[],
     asks: [] as unknown[][],
     reports: [] as RunRecord[],
     hooks: {} as Hooks,
@@ -97,16 +101,20 @@ function adapter(w: World): FacebookAdapter {
       const c = w.comments.find((x) => x.commentId === commentId && x.postId === postId);
       return c ? { ok: true, item: seen(w, c) } : { ok: false };
     },
-    send: async (target, text, key) => {
+  };
+}
+
+/** A sender that does exactly what it is asked: the gate, then one reply, read back as verified. */
+function sender(w: World): SendPort {
+  return {
+    send: async (target, text, ready) => {
+      w.calls.arm++;
+      const before = (w.replies.get(target.commentId) ?? []).map((r) => String(r.replyId));
+      if (!(await ready(before))) return { outcome: "abandoned", reason: "held-back", replyId: null };
       w.calls.send++;
-      w.sends.push({ target, text, key });
-      if (w.hooks.send) return await w.hooks.send(target, text, key);
-      return { kind: "sent", replyId: postReply(w, target.commentId, text) };
-    },
-    replies: async (postId, commentId) => {
-      w.calls.replies++;
-      if (w.hooks.replies) return await w.hooks.replies(postId, commentId);
-      return { ok: true, items: structuredClone(w.replies.get(commentId) ?? []) };
+      w.sends.push({ target, text });
+      if (w.hooks.send) return (await w.hooks.send(target, text)) as never;
+      return { outcome: "verified", reason: "verified", replyId: postReply(w, target.commentId, text) };
     },
   };
 }
@@ -119,6 +127,7 @@ function sched(w: World, over: Partial<FacebookRepliesDeps> & Record<string, unk
     clock: () => w.t,
     handled: async () => (w.hooks.handled ? (w.hooks.handled() as never) : new Set((await w.host.handledList(OWNER)).map((e) => e.id))),
     adapter: adapter(w),
+    sender: sender(w),
     ask: async (...args: unknown[]) => {
       w.calls.ask++;
       w.asks.push(args);
@@ -149,7 +158,7 @@ async function based(w: World): Promise<FacebookReplies> {
   w.t += EVERY_MS;
   return s;
 }
-const adapterCalls = (w: World) => w.calls.probe + w.calls.list + w.calls.recheck + w.calls.send + w.calls.replies;
+const adapterCalls = (w: World) => w.calls.probe + w.calls.list + w.calls.recheck + w.calls.arm + w.calls.send;
 const noWork = (w: World) => adapterCalls(w) === 0 && w.calls.ask === 0 && claims(w.sql, OWNER).length === 0;
 const baselines = (w: World) => w.sql.exec("SELECT gen, since, count FROM fb_replies_gen_baseline_done").toArray();
 const stateOf = (w: World, id: string) => claims(w.sql, OWNER).find((c) => c.commentId === id);
@@ -178,10 +187,15 @@ console.log("inactive, missing and unready fail closed");
   check("…a tick is not-ready, no adapter, and nothing touched", r.outcome === "not-ready" && (r as RunRecord).reason === "no Facebook adapter" && noWork(w) && baselines(w).length === 0, r);
 
   const half = adapter(w) as Partial<FacebookAdapter>;
-  delete half.send;
+  delete half.recheck;
   const s2 = sched(w, { adapter: half as FacebookAdapter });
   const r2 = await s2.tick();
-  check("an adapter without a send: missing, no wake, no work", s2.nextWake() === null && r2.outcome === "not-ready" && noWork(w), r2);
+  check("an adapter without a recheck: missing, no wake, no work", s2.nextWake() === null && r2.outcome === "not-ready" && noWork(w), r2);
+
+  const s5 = sched(w, { sender: null });
+  const r5 = await s5.tick();
+  check("no exact sender: no wake, not-ready, no adapter call, nothing claimed", s5.nextWake() === null && r5.outcome === "not-ready" && (r5 as RunRecord).reason === "no exact sender: its page contracts are not verified" && noWork(w) && baselines(w).length === 0, r5);
+  check("…and its status says so", s5.status()?.sender === false && s5.status()?.nextWake === null);
 
   const s3 = sched(w, { ask: null });
   const r3 = await s3.tick();
@@ -206,6 +220,10 @@ console.log("inactive, missing and unready fail closed");
     ["a check that throws", () => { throw new Error("logged out"); }, "the adapter could not be checked"],
     ["a check read earlier", () => ({ ok: true, pageId: PAGE, observedAt: w.t - 1 }), "the adapter's check was not read just now"],
     ["a check saying it is verified, with no page", () => ({ ok: true, verified: true }), "the adapter could not be checked"],
+    ["the source's own refusal", () => ({ ok: false, refused: "acting-page-unverified", side: "contract" }), "acting-page-unverified"],
+    ["the source's browser refusal", () => ({ ok: false, refused: "tab-changed", side: "browser" }), "tab-changed"],
+    ["a refusal word the source never says", () => ({ ok: false, refused: "Aminah said log in" }), "the adapter could not be checked"],
+    ["a source word beside ok: true", () => ({ ok: true, refused: "acting-page-unverified" }), "the adapter could not be checked"],
   ] as const) {
     const w2 = world();
     on(w2);
@@ -419,6 +437,8 @@ for (const [what, setup, reason] of [
   ["an item read before the listing", (w: World) => comment(w, { observedAt: w.t - 1 }), "the listing has an item not read just now"],
   ["a listing that fails", (w: World) => (w.hooks.list = () => ({ ok: false })), "the listing could not be read"],
   ["a listing that throws", (w: World) => (w.hooks.list = () => { throw new Error("rate limited"); }), "the listing could not be read"],
+  ["the source refusing on ownership", (w: World) => (w.hooks.list = () => ({ ok: false, refused: "ownership-unverified", side: "contract" })), "ownership-unverified"],
+  ["the source refusing with a word it never says", (w: World) => (w.hooks.list = () => ({ ok: false, refused: "see https://evil.example" })), "the listing could not be read"],
   ["a listing too long", (w: World) => (w.hooks.list = () => ({ ok: true, coverage: { complete: true, from: 0 }, items: Array.from({ length: CANDIDATES_MAX + 1 }, () => ({})) })), "the listing is too long"],
   ["turned off during the listing", (w: World) => (w.hooks.list = () => (disable(w.sql, OWNER, w.t), { ok: true, coverage: { complete: true, from: 0 }, items: [] })), "turned off or changed during the baseline"],
 ] as const) {
@@ -478,8 +498,8 @@ console.log("\na scheduled synthetic notification, through one verified send");
   const c = stateOf(w, target);
   const reply = (w.replies.get(target) ?? [])[0];
   check("tick 2: verified, one send, to the new comment only", r.outcome === "verified" && (r as RunRecord).commentId === target && w.sends.length === 1 && w.sends[0]?.target.commentId === target && w.sends[0].target.postId === POST, r);
-  check("…the receipt is exact: one verified claim, the reply read back under the comment, by the page, with the draft's words", c?.state === "verified" && c.replyId === (r as RunRecord).replyId && reply?.replyId === c.replyId && reply.parentId === target && reply.authorId === PAGE && reply.text === DRAFT, { c, reply });
-  check("…sent with the claim's own key", w.sends[0]?.key === `fb-autoreply:${OWNER}:${target}`);
+  check("…the receipt is exact: one verified claim, with the reply the sender read back, the draft's words", c?.state === "verified" && c.replyId === (r as RunRecord).replyId && reply?.replyId === c.replyId && reply.parentId === target && reply.text === DRAFT, { c, reply });
+  check("…the sender called once, let through its gate once", w.calls.arm === 1 && w.calls.send === 1);
   check("…and the backlog comment was never claimed", !stateOf(w, backlog));
 
   const a = w.asks[0] ?? [];
@@ -594,15 +614,56 @@ console.log("\nevery coordinator reason is listed, and nothing else passes");
   check("…and the list holds none it does not give", stale.length === 0, stale);
 }
 
-console.log("\noffline: nothing uses it, and it uses no router, tool or routine");
+console.log("\nwired narrowly: one importer, one caller of that, read from actual imports; it uses no router, tool or routine");
 {
   const root = new URL("../src/", import.meta.url);
-  const files = (readdirSync(root, { recursive: true }) as string[]).filter((f) => /\.(ts|tsx|mjs|js)$/.test(f)).map((f) => f.replaceAll("\\", "/"));
-  const users = files.filter((f) => f !== "worker/lib/facebook-replies.ts" && /facebook-replies|fb_replies_/.test(readFileSync(new URL(f, root), "utf8")));
-  check("no route, tool, routine, job, state or alarm imports the scheduler", users.length === 0, users);
+  const files = (readdirSync(root, { recursive: true }) as string[]).filter((f) => /\.(ts|tsx|mts|cts|mjs|cjs|js|jsx)$/.test(f)).map((f) => f.replaceAll("\\", "/"));
+  const text = new Map(files.map((f) => [f, readFileSync(new URL(f, root), "utf8")]));
+  const importers = (target: string): string[] => {
+    const out: string[] = [];
+    for (const [f, src] of text) for (const m of importsOf(src)) if (landsAt(f, m.spec) === target) out.push(`${f}: ${m.form} ${m.names.join(" ")}`);
+    return out.sort();
+  };
+  const RUNTIME = "worker/lib/facebook-replies-runtime.ts";
+  check(
+    "the scheduler's one importer is the runtime wiring, taking the scheduler, its period and types: no tool, routine, job or route",
+    JSON.stringify(importers("worker/lib/facebook-replies")) === JSON.stringify([`${RUNTIME}: import EVERY_MS FacebookReplies Ask FacebookAdapter RunRecord TickResult`]),
+    importers("worker/lib/facebook-replies"),
+  );
+  check(
+    "the runtime's one importer is the object (state.ts), taking only the production builder, the report words, the two budgets and the type",
+    JSON.stringify(importers("worker/lib/facebook-replies-runtime")) === JSON.stringify(["worker/state.ts: import productionReplies repliesSaid READ_MS SEND_MS RepliesRuntime"]),
+    importers("worker/lib/facebook-replies-runtime"),
+  );
+  const runtime = text.get(RUNTIME)!;
+  check("…whose production builder passes exactly SOURCE_CONTRACTS and EXACT_CONTRACTS, and no other", /const PRODUCTION: RepliesContracts = Object\.freeze\(\{ source: SOURCE_CONTRACTS, exact: EXACT_CONTRACTS \}\);/.test(runtime) && /return repliesRuntime\(d, PRODUCTION\);/.test(runtime));
+  const state = text.get("worker/state.ts")!;
+  const stateFb = importsOf(state).filter((m) => /facebook/.test(m.spec)).map((m) => `${landsAt("worker/state.ts", m.spec)}: ${m.names.join(" ")}`).sort();
+  check(
+    "the object takes nothing else Facebook but the browser deps builder: no source, sender, coordinator or contracts of its own",
+    JSON.stringify(stateFb) === JSON.stringify(["worker/lib/facebook-replies-runtime: productionReplies repliesSaid READ_MS SEND_MS RepliesRuntime", "worker/routes/facebook-targets: browserDeps"]),
+    stateFb,
+  );
+  check("…builds the runtime in one place, with the tool-less respondOnce as its drafter", (state.match(/productionReplies\(/g) ?? []).length === 1 && /ask: async \(instructions, input\) => \(await respondOnce\(env, \{ model: DEFAULT_ROUTER_MODEL, instructions, input \}/.test(state));
+  const route = text.get("worker/routes/facebook-replies.ts")!;
+  const routeImports = importsOf(route).map((m) => landsAt("worker/routes/facebook-replies.ts", m.spec)).sort();
+  check(
+    "the route reaches it only through the object: it imports no Facebook module, no browser, no model",
+    JSON.stringify(routeImports) === JSON.stringify(["worker/lib/auth", "worker/lib/context", "worker/lib/http", "worker/lib/state-client", "worker/types"]),
+    routeImports,
+  );
+  check("the route's one importer is the Worker's entry", JSON.stringify(importers("worker/routes/facebook-replies")) === JSON.stringify(["worker/index.ts: import handleFacebookReplies"]), importers("worker/routes/facebook-replies"));
+  const writers = files.filter((f) => /(INSERT INTO|UPDATE|DELETE FROM)\s+fb_replies_/.test(text.get(f)!));
+  check("only the scheduler writes its own tables", JSON.stringify(writers) === JSON.stringify(["worker/lib/facebook-replies.ts"]), writers);
   const own = readFileSync(new URL("worker/lib/facebook-replies.ts", root), "utf8");
   const imports = [...own.matchAll(/from "([^"]+)"/g)].map((m) => m[1]).sort();
-  check("it imports only the coordinator, the ledger's ID check, the owner and the Sql type", JSON.stringify(imports) === JSON.stringify(["./context.ts", "./facebook-autoreply.ts", "./handled.ts", "./transcript.ts"]), imports);
+  check(
+    "it imports only the coordinator, the exact sender's reasons, the source's reasons, the ledger's ID check, the owner and the Sql type",
+    JSON.stringify(imports) === JSON.stringify(["./context.ts", "./facebook-autoreply.ts", "./facebook-exact-sender.ts", "./facebook-source.ts", "./handled.ts", "./transcript.ts"]),
+    imports,
+  );
+  check("…and from the exact sender only its fixed reasons", /^import \{ EXACT_REASONS \} from "\.\/facebook-exact-sender\.ts";$/m.test(own) && [...own.matchAll(/facebook-exact-sender\.ts"/g)].length === 1);
+  check("…and from the source only its fixed reasons: it builds no source", /^import \{ SOURCE_REASONS \} from "\.\/facebook-source\.ts";$/m.test(own) && [...own.matchAll(/facebook-source\.ts"/g)].length === 1 && !/facebookSource\(/.test(own));
   check("…and names no tool, router, routine, browser or alarm", !/\b(tools?|router|askForRoutine|routine|browser|setAlarm|fetch)\s*[(:.]/.test(own.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "")));
 }
 

@@ -3,18 +3,24 @@
  * (lib/facebook-autoreply.ts): when to run it, whether it may run at all,
  * what it may see on its first run, how it drafts, and what it reports.
  *
- * Offline only, for now. Nothing in src/ imports this file: no route, tool,
- * routine, job or alarm. There is no production adapter. Only tests construct
- * it, with a fake adapter and clock. Wiring it into the object's alarm and
- * rearm() is a later step.
+ * One importer: the runtime wiring (lib/facebook-replies-runtime.ts), which
+ * the object's alarm and rearm() use (state.ts); no tool, routine or job. The
+ * adapter is the read-only source (facebookSource, lib/facebook-source.ts),
+ * whose production contracts are all null, so it refuses with a fixed word
+ * that is recorded here as the not-ready reason; and the production sender is
+ * none: the exact sender (exactSender, lib/facebook-exact-sender.ts) is null
+ * with its production contracts, so nextWake() is null and the alarm never
+ * runs this. Tests construct it with a fake or the real source over a
+ * synthetic page, and the exact sender over a synthetic page.
  *
  * The rules it adds to the coordinator's (which it does not change: one claim
- * per comment, forever; open claims halt; verified only by exact readback):
+ * per comment, forever; open claims halt; the last gate right before the one
+ * submit; verified only by the sender's readback after a reload):
  *
  * - Owner only. Another person's scheduler never wakes, never runs.
  * - Inactive fails closed. With replies off, or the config unreadable, there
  *   is no wake and no adapter call.
- * - A missing adapter or drafter fails closed, the same way.
+ * - A missing adapter, sender or drafter fails closed, the same way.
  * - Ready is decided here, every run, by a read-only probe of the adapter
  *   whose page must be the configured page, read during the probe itself.
  *   Nothing can declare the adapter verified: there is no such method, flag
@@ -45,7 +51,9 @@
 import type { Sql } from "./transcript.ts";
 import { OWNER } from "./context.ts";
 import { isCommentId } from "./handled.ts";
-import { CANDIDATES_MAX, MAX_AGE_MS, readCandidate, readConfig, runOnce, type AutoreplyDeps, type Config, type DraftPort, type ReadbackPort, type RunResult, type SendPort, type SourcePort } from "./facebook-autoreply.ts";
+import { CANDIDATES_MAX, MAX_AGE_MS, readCandidate, readConfig, runOnce, type AutoreplyDeps, type Config, type DraftPort, type RunResult, type SendPort, type SourcePort } from "./facebook-autoreply.ts";
+import { EXACT_REASONS } from "./facebook-exact-sender.ts";
+import { SOURCE_REASONS } from "./facebook-source.ts";
 
 /** How often it runs while active. */
 export const EVERY_MS = 5 * 60_000;
@@ -81,9 +89,6 @@ export interface FacebookAdapter {
   list(): Promise<unknown>;
   /** One comment, read now. `{ ok: true, item }`. */
   recheck(postId: string, commentId: string): Promise<unknown>;
-  send(target: { postId: string; commentId: string }, text: string, key: string): Promise<unknown>;
-  /** Every reply under one comment, read now. `{ ok: true, items }`. */
-  replies(postId: string, commentId: string): Promise<unknown>;
 }
 
 /** A model call with no tools: an instruction and an input, words back. */
@@ -96,6 +101,8 @@ export interface FacebookRepliesDeps {
   /** The owner's handled ledger IDs, read now. */
   handled: () => Promise<ReadonlySet<string>>;
   adapter: FacebookAdapter | null;
+  /** The exact sender, exactSender(browser, EXACT_CONTRACTS): null until its contracts are verified. */
+  sender: SendPort | null;
   ask: Ask | null;
   /** To the owner. A throw is swallowed and changes nothing. */
   report?: (r: RunRecord) => Promise<void>;
@@ -121,6 +128,7 @@ export type TickResult = { outcome: "inactive" | "not-due" | "busy" } | RunRecor
 const R = {
   owner: "only the owner's scheduler runs",
   noAdapter: "no Facebook adapter",
+  noSender: "no exact sender: its page contracts are not verified",
   noDrafter: "no drafter",
   probeFailed: "the adapter could not be checked",
   wrongPage: "the adapter is not acting as the configured page",
@@ -149,23 +157,17 @@ export const COORDINATOR_REASONS: ReadonlySet<string> = new Set([
   "no draft that may be sent",
   "the comment could not be read again",
   "the comment changed",
-  "the replies under it could not be read before sending",
   "the handled ledger could not be read before sending",
   "turned off and on, or changed, during the run",
   "turned off before sending",
   "turned off and on, or changed, before sending",
   "marked handled by the owner",
-  "the page has already replied",
-  "the sender said not sent; not checked",
+  "the replies the sender saw could not be read",
+  "the sender gave no reason that may be kept",
+  "the sender went on without the last check",
+  "the sender stopped before sending",
   "the send's outcome is not known",
   "the send gave no new reply ID",
-  "the readback failed",
-  "more than one new reply by the page",
-  "no new reply by the page",
-  "the new reply is not the one the send reported",
-  "the new reply is not under the comment",
-  "the new reply's words are not the draft's",
-  "replies seen before sending are gone",
   "read back under the comment",
   "not a listed post",
   "not the page's post",
@@ -179,7 +181,14 @@ export const COORDINATOR_REASONS: ReadonlySet<string> = new Set([
   "too old",
 ]);
 const OWN_REASONS: ReadonlySet<string> = new Set(Object.values(R));
-const safeReason = (r: string | undefined | null): string | null => (r == null ? null : COORDINATOR_REASONS.has(r) || OWN_REASONS.has(r) ? r : "unlisted reason");
+/** The exact sender's fixed words, which the coordinator passes on as its reason when the sender stopped. */
+const SENDER_REASONS: ReadonlySet<string> = new Set(EXACT_REASONS);
+/** The read-only source's fixed words (lib/facebook-source.ts), kept when the adapter refuses with one. */
+const ADAPTER_REASONS: ReadonlySet<string> = new Set(SOURCE_REASONS);
+const safeReason = (r: string | undefined | null): string | null =>
+  r == null ? null : COORDINATOR_REASONS.has(r) || OWN_REASONS.has(r) || SENDER_REASONS.has(r) || ADAPTER_REASONS.has(r) ? r : "unlisted reason";
+/** The adapter's own refusal word, when it gave one of the source's; else null and this file's words are used. */
+const adapterRefusal = (v: unknown): string | null => (isObj(v) && v.ok === false && typeof v.refused === "string" && ADAPTER_REASONS.has(v.refused) ? v.refused : null);
 const safeId = (v: unknown): string | null => (isCommentId(v) ? v : null);
 
 export function repliesSchema(sql: Sql): void {
@@ -207,6 +216,7 @@ export class FacebookReplies {
   readonly #clock: () => number;
   readonly #handled: () => Promise<ReadonlySet<string>>;
   readonly #adapter: FacebookAdapter | null;
+  readonly #sender: SendPort | null;
   readonly #ask: Ask | null;
   readonly #report: ((r: RunRecord) => Promise<void>) | null;
   #inFlight = false;
@@ -217,8 +227,8 @@ export class FacebookReplies {
     this.#clock = d.clock;
     this.#handled = d.handled;
     const a = d.adapter;
-    this.#adapter =
-      a && typeof a.probe === "function" && typeof a.list === "function" && typeof a.recheck === "function" && typeof a.send === "function" && typeof a.replies === "function" ? a : null;
+    this.#adapter = a && typeof a.probe === "function" && typeof a.list === "function" && typeof a.recheck === "function" ? a : null;
+    this.#sender = d.sender && typeof d.sender.send === "function" ? d.sender : null;
     this.#ask = typeof d.ask === "function" ? d.ask : null;
     this.#report = typeof d.report === "function" ? d.report : null;
     repliesSchema(this.#sql);
@@ -232,11 +242,11 @@ export class FacebookReplies {
 
   /**
    * When the object should next wake for this, or null for never: not the
-   * owner's, turned off, or no adapter or drafter. Not-ready by the probe
-   * still wakes on schedule, since the probe is read-only.
+   * owner's, turned off, or no adapter, sender or drafter. Not-ready by the
+   * probe still wakes on schedule, since the probe is read-only.
    */
   nextWake(): number | null {
-    if (!this.#active() || !this.#adapter || !this.#ask) return null;
+    if (!this.#active() || !this.#adapter || !this.#sender || !this.#ask) return null;
     const row = this.#sql.exec("SELECT next_at, lease_until FROM fb_replies_sched WHERE person = ?", this.#person).toArray()[0];
     if (!row) return this.#clock();
     return Math.max(Number(row.next_at), Number(row.lease_until));
@@ -248,6 +258,7 @@ export class FacebookReplies {
     if (this.#person !== OWNER) return this.#record({ at: now0, outcome: "refused", reason: R.owner, commentId: null, replyId: null, count: null }, false);
     if (!this.#active()) return { outcome: "inactive" };
     if (!this.#adapter) return this.#finish(this.#notReady(now0, R.noAdapter));
+    if (!this.#sender) return this.#finish(this.#notReady(now0, R.noSender));
     if (!this.#ask) return this.#finish(this.#notReady(now0, R.noDrafter));
     if (this.#inFlight) return { outcome: "busy" };
 
@@ -257,7 +268,7 @@ export class FacebookReplies {
     const leaseId = this.#leaseId!;
     let rec: RunRecord;
     try {
-      rec = await this.#run(this.#adapter, this.#ask);
+      rec = await this.#run(this.#adapter, this.#sender, this.#ask);
     } catch {
       rec = { at: this.#clock(), outcome: "error", reason: R.error, commentId: null, replyId: null, count: null };
     } finally {
@@ -295,7 +306,7 @@ export class FacebookReplies {
     return { at, outcome: "not-ready", reason, commentId: null, replyId: null, count: null };
   }
 
-  async #run(adapter: FacebookAdapter, ask: Ask): Promise<RunRecord> {
+  async #run(adapter: FacebookAdapter, sender: SendPort, ask: Ask): Promise<RunRecord> {
     const cfg = this.#active();
     if (!cfg) return { at: this.#clock(), outcome: "disabled", reason: null, commentId: null, replyId: null, count: null };
 
@@ -308,7 +319,7 @@ export class FacebookReplies {
       probed = null;
     }
     const p1 = this.#clock();
-    if (!isObj(probed) || probed.ok !== true || !isCommentId(probed.pageId)) return this.#notReady(p1, R.probeFailed);
+    if (!isObj(probed) || probed.ok !== true || !isCommentId(probed.pageId)) return this.#notReady(p1, adapterRefusal(probed) ?? R.probeFailed);
     if (probed.pageId !== cfg.pageId) return this.#notReady(p1, R.wrongPage);
     if (!isTime(probed.observedAt) || probed.observedAt < p0 || probed.observedAt > p1) return this.#notReady(p1, R.probeStale);
 
@@ -321,8 +332,7 @@ export class FacebookReplies {
       handled: this.#handled,
       source: this.#source(adapter, cfg),
       drafter: draftPort(ask),
-      sender: sendPort(adapter),
-      readback: readbackPort(adapter),
+      sender,
     };
     return this.#fromRun(await runOnce(deps));
   }
@@ -356,7 +366,7 @@ export class FacebookReplies {
       listed = null;
     }
     const t1 = this.#clock();
-    if (!isObj(listed) || listed.ok !== true || !Array.isArray(listed.items)) return incomplete(R.listFailed);
+    if (!isObj(listed) || listed.ok !== true || !Array.isArray(listed.items)) return incomplete(adapterRefusal(listed) ?? R.listFailed);
     const cov = listed.coverage;
     if (!isObj(cov) || cov.complete !== true) return incomplete(R.partial);
     if (!isTime(cov.from) || cov.from > cfg.since - BASELINE_REACH_MS) return incomplete(R.shortReach);
@@ -486,7 +496,7 @@ export class FacebookReplies {
   }
 
   /** What the owner may see: IDs, counts and fixed words only. */
-  status(): { active: boolean; adapter: boolean; drafter: boolean; nextWake: number | null; baseline: { since: number; at: number; count: number } | null; runs: RunRecord[] } | null {
+  status(): { active: boolean; adapter: boolean; sender: boolean; drafter: boolean; nextWake: number | null; baseline: { since: number; at: number; count: number } | null; runs: RunRecord[] } | null {
     if (this.#person !== OWNER) return null;
     const cfg = this.#active();
     const b = cfg ? this.#doneRow(cfg) : null;
@@ -504,6 +514,7 @@ export class FacebookReplies {
     return {
       active: !!cfg,
       adapter: !!this.#adapter,
+      sender: !!this.#sender,
       drafter: !!this.#ask,
       nextWake: this.nextWake(),
       baseline: b ? { since: Number(b.since), at: Number(b.at), count: Number(b.count) } : null,
@@ -526,26 +537,6 @@ export function draftPort(ask: Ask): DraftPort {
       const input = JSON.stringify({ comment: c.text });
       const text = await ask(REPLY_INSTRUCTIONS, input);
       return { ok: true, text };
-    },
-  };
-}
-
-function sendPort(adapter: FacebookAdapter): SendPort {
-  return {
-    send: async (target, text, key) => {
-      const r = await adapter.send({ postId: target.postId, commentId: target.commentId }, text, key);
-      if (isObj(r) && r.kind === "sent") return { kind: "sent", replyId: r.replyId };
-      if (isObj(r) && r.kind === "not-sent") return { kind: "not-sent" };
-      return { kind: "uncertain" };
-    },
-  };
-}
-
-function readbackPort(adapter: FacebookAdapter): ReadbackPort {
-  return {
-    replies: async (postId, commentId) => {
-      const r = await adapter.replies(postId, commentId);
-      return isObj(r) && r.ok === true && Array.isArray(r.items) ? { ok: true, items: r.items } : { ok: false };
     },
   };
 }

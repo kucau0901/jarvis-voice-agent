@@ -915,6 +915,17 @@ interface LiveApi {
   forgetMember(person: string): Promise<void>;
 }
 
+/**
+ * The owner's Facebook replies (lib/facebook-replies-runtime.ts; state.ts), for routes/facebook-replies.ts only.
+ * Each answers null for anyone but the owner.
+ */
+interface FacebookRepliesApi {
+  facebookRepliesStatus(person: string): Promise<Record<string, unknown> | null>;
+  facebookRepliesPreflight(person: string): Promise<Record<string, unknown> | null>;
+  facebookRepliesEnable(person: string, input: { pageId: unknown; postIds: unknown }): Promise<Record<string, unknown> | null>;
+  facebookRepliesDisable(person: string): Promise<Record<string, unknown> | null>;
+}
+
 /** What a Worker can call on the object. */
 export type StateApi = Pick<
   StateHost,
@@ -962,4 +973,5 @@ export type StateApi = Pick<
   PlanApi &
   MoveApi &
   VaultApi &
-  SpotsApi;
+  SpotsApi &
+  FacebookRepliesApi;
