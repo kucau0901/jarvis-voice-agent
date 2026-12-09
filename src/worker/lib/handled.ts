@@ -37,7 +37,7 @@ export const isCommentId = (s: unknown): s is string => typeof s === "string" &&
  */
 const PFBID = /^pfbid0[0-9A-Za-z]{20,110}$/;
 /** First path segments that are not a page's or person's own address, in any letter case. */
-const NOT_OWNERS: ReadonlySet<string> = new Set([
+export const NOT_OWNERS: ReadonlySet<string> = new Set([
   "home.php", "groups", "pages", "pg", "watch", "events", "marketplace", "gaming", "notifications", "messages", "friends", "bookmarks",
   "photo", "photos", "permalink", "story", "posts", "profile", "settings", "search", "hashtag", "reel", "reels", "stories", "people",
   "login", "checkpoint", "recover", "help", "policies", "privacy", "share", "sharer", "dialog", "plugins", "ads", "business", "media",

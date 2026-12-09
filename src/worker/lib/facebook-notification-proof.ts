@@ -5,7 +5,9 @@
  * posts, stores or asks a browser anything, and no route, tool, routine, job
  * or alarm imports it. It is exercised by test/facebook-notification-proof.test.ts;
  * lib/facebook-exact-sender.ts and lib/facebook-source.ts (both unwired) use
- * only linkOf() and postKeyOfThread(), and the source NOTICES_MAX.
+ * only linkOf() and postKeyOfThread(), and the source NOTICES_MAX. The
+ * one-shot no-send observation the alarm runs (lib/facebook-observe.ts) uses
+ * only linkOf() and postKeyOfThread() too, never the landing proof.
  *
  * What it is given (all from the caller, none checked against Facebook here):
  *   - `notices`: the notifications list as seen, each with its link (`href`)
@@ -28,7 +30,7 @@
  *
  * Every doubt is a refusal, the first that applies, in a fixed order.
  */
-import { AUTH_PATHS, FB_ORIGIN, readRoutingAnswer } from "./facebook-targets.ts";
+import { AUTH_PATHS, FB_ORIGIN, readRoutingAnswer, THREAD_PARAMS as THREAD_PARAM_NAMES } from "./facebook-targets.ts";
 import { isCommentId, opaquePostKey } from "./handled.ts";
 
 /** A notice older than this, by the caller's time, is not acted on. */
@@ -102,25 +104,7 @@ const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
  * in for one), matched in any letter case. Whatever the shape, any of these
  * beyond exactly the ones the shape names is a competing selector.
  */
-const THREAD_PARAMS: ReadonlySet<string> = new Set([
-  "story_fbid",
-  "id",
-  "fbid",
-  "v",
-  "set",
-  "post_id",
-  "story_id",
-  "multi_permalinks",
-  "permalink_id",
-  "ft_ent_identifier",
-  "album_id",
-  "photo_id",
-  "video_id",
-  "pfbid",
-  "owner_id",
-  "group_id",
-  "substory_index",
-]);
+const THREAD_PARAMS: ReadonlySet<string> = new Set<string>(THREAD_PARAM_NAMES);
 /** The two shapes whose thread is in the query: exactly `story_fbid` and `id`, once each. */
 const QUERY_THREAD_PATHS: Readonly<Record<string, string>> = { "/permalink.php": "permalink", "/story.php": "story" };
 /** `/<page>/posts/<post>`, with at most one trailing slash. */

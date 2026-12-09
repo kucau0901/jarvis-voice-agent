@@ -15,6 +15,12 @@ import { stateStub } from "../lib/state-client.ts";
  *        (lib/facebook-profile-card.ts profileCardDiagnostic). The page ID and post key are lookups only, never
  *        who anyone is and never a permission. 200 with the diagnostic, read or refused; 400 with it when the
  *        page ID or post key is malformed. It enables, writes, claims and drafts nothing.
+ *   POST /api/facebook/replies  {"action": "observe", "postId": "…"}
+ *        no-send, needing no saved config: arms one observation of the post the front tab is on, run once by the
+ *        alarm (lib/facebook-observe.ts); its result is in the status under `observe`. 200 armed; 400 a malformed post
+ *        key; 409 with a fixed word when the front tab could not be read as that post's thread. It enables, claims,
+ *        drafts and sends nothing.
+ *   POST /api/facebook/replies  {"action": "observe-cancel"}           the observation off, always; no wake after
  *   POST /api/facebook/replies  {"action": "disable"}                  off, always; no wake after
  *   POST /api/facebook/replies  {"action": "enable", "pageId": "…", "postIds": ["…"]}
  *        409 and nothing written unless every real contract is there and proves itself in this request
@@ -59,11 +65,24 @@ export async function handleFacebookReplies(req: Request, env: Env, principal: P
     const r = await state.facebookRepliesDisable(OWNER);
     return r ? json(r, NO_STORE) : refuse(403, "Facebook replies are the owner's alone");
   }
+  if (b && keys === "action,postId" && b.action === "observe") {
+    const r = await state.facebookObserveArm(OWNER, { postId: b.postId });
+    if (!r) return refuse(403, "Facebook replies are the owner's alone");
+    const status = r.ok === true ? 200 : r.status === 400 ? 400 : 409;
+    return json(r, { status, ...NO_STORE });
+  }
+  if (b && keys === "action" && b.action === "observe-cancel") {
+    const r = await state.facebookObserveCancel(OWNER);
+    return r ? json(r, NO_STORE) : refuse(403, "Facebook replies are the owner's alone");
+  }
   if (b && keys === "action,pageId,postIds" && b.action === "enable") {
     const r = await state.facebookRepliesEnable(OWNER, { pageId: b.pageId, postIds: b.postIds });
     if (!r) return refuse(403, "Facebook replies are the owner's alone");
     const status = r.ok === true ? 200 : r.status === 400 ? 400 : 409;
     return json(r, { status, ...NO_STORE });
   }
-  return refuse(400, 'send exactly {"action": "preflight"}, {"action": "profile-card", "pageId": "…", "postId": "…"}, {"action": "disable"} or {"action": "enable", "pageId": "…", "postIds": ["…"]}');
+  return refuse(
+    400,
+    'send exactly {"action": "preflight"}, {"action": "profile-card", "pageId": "…", "postId": "…"}, {"action": "observe", "postId": "…"}, {"action": "observe-cancel"}, {"action": "disable"} or {"action": "enable", "pageId": "…", "postIds": ["…"]}',
+  );
 }

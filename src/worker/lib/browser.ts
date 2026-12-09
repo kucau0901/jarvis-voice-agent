@@ -1328,6 +1328,44 @@ export async function browserCloseTab(deps: BrowserDeps): Promise<string> {
   return browserRead(deps);
 }
 
+/**
+ * The tab already in front sent to one address on `origin`, for the
+ * one-shot Facebook observation (lib/facebook-observe.ts), and only if it is
+ * still the very tab that was read (`expected`: the same id, at the same
+ * address). frontLink()'s rules for which tab and how (the pinned debugger
+ * address, Page.enable so that a message box is heard of, dismissed and never
+ * accepted). All it sends beyond that is one Page.navigate, then it hangs up:
+ * no tab opened, closed or brought forward, no input, no reload, no answer
+ * read from the page. Nothing is retried.
+ *
+ * `go` is the caller's own say, asked synchronously: before anything is
+ * asked of the browser, and again as the very last thing before Page.navigate
+ * is sent, with no await between that answer and the send (frontLink's call()
+ * writes to the socket inside its promise's executor). False either time and
+ * nothing is navigated: "cancelled". The connection and Page.enable in
+ * between are the caller's to stop by `deps.signal` (frontLink sends nothing
+ * on a connection made after it is aborted). Once Page.navigate is sent it is
+ * not taken back: an abort then only hangs up, without waiting for its answer.
+ */
+export async function browserNavigateFront(deps: BrowserDeps, origin: string, expected: { id: string; url: string }, href: string, go: () => boolean, within = CALL_MS): Promise<{ ok: true } | { refused: PeekTabRefusal | "cancelled" }> {
+  if (!documentOn(href, origin)) return { refused: "off-origin" };
+  if (!go()) return { refused: "cancelled" };
+  const l = await frontLink(deps, origin, within);
+  if ("refused" in l) return l;
+  try {
+    if (l.front.id !== expected.id || l.front.url !== expected.url) return { refused: "tab-changed" };
+    // The last say, synchronously before the send: nothing can come between them.
+    if (!go()) return { refused: "cancelled" };
+    const r = await l.call("Page.navigate", { url: href });
+    if ((typeof r.errorText === "string" && r.errorText) || l.broken()) return { refused: "no-answer" };
+    return { ok: true };
+  } catch {
+    return { refused: "no-answer" };
+  } finally {
+    l.lose("closed");
+  }
+}
+
 const GONE = "Nothing on the page has that number now: the page has changed. Read it again and use the numbers it gives.";
 const SHUT =
   "Not pressed: that is not showing now. If it is an entry of a menu that opens under the mouse, the menu has closed: point at the menu again (hover), then press the entry from the reading that gives.";

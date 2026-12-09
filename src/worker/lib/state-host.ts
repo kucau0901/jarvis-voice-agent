@@ -925,6 +925,9 @@ interface FacebookRepliesApi {
   facebookRepliesProfileCard(person: string, input: { pageId: unknown; postId: unknown }): Promise<Record<string, unknown> | null>;
   facebookRepliesEnable(person: string, input: { pageId: unknown; postIds: unknown }): Promise<Record<string, unknown> | null>;
   facebookRepliesDisable(person: string): Promise<Record<string, unknown> | null>;
+  /** The one-shot, no-send observation (lib/facebook-observe.ts). */
+  facebookObserveArm(person: string, input: { postId: unknown }): Promise<Record<string, unknown> | null>;
+  facebookObserveCancel(person: string): Promise<Record<string, unknown> | null>;
 }
 
 /** What a Worker can call on the object. */

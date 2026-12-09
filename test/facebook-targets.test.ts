@@ -6,6 +6,7 @@
 import { Script } from "node:vm";
 import { browserPeek, type BrowserDeps, type Wire } from "../src/worker/lib/browser.ts";
 import { facebookRouting, facebookTargets, FB_ORIGIN, readAnswer, readRoutingAnswer, ROUTING_SCRIPT, TARGETS_SCRIPT } from "../src/worker/lib/facebook-targets.ts";
+import { linkOf } from "../src/worker/lib/facebook-notification-proof.ts";
 
 let pass = 0;
 let fail = 0;
@@ -99,10 +100,14 @@ const AUTHOR = "Comment by Aminah Zul";
 const link = (href: string): El => h("a", { href }, "2h");
 const reply = (): El => h("div", { role: "button" }, "Reply");
 const row = (label: string, ...kids: Kid[]): El => h("div", { role: "article", "aria-label": label }, ...kids);
-const comment = (id: string): string => `/kedai/posts/77?comment_id=${id}`;
+// The post as seen live: `/<owner>/posts/<pfbid>`. The token is made up (pfbid0 then 50 letters and digits, as
+// threadOf and the in-page script both read one) and decodes to nothing meant. A short number such as /posts/77 is
+// no post to either reading (a numeric post is 5 to 25 digits), so a page there is not one exact thread.
+const POST_PATH = `/kedai/posts/pfbid0SyntheticFixturePostToken${"0".repeat(25)}`;
+const comment = (id: string): string => `${POST_PATH}?comment_id=${id}`;
 const good = (id: string): El => row(AUTHOR, h("span", {}, WORDS), link(comment(id)), reply());
 
-const POST = `${FB_ORIGIN}/kedai/posts/77`;
+const POST = `${FB_ORIGIN}${POST_PATH}`;
 const BLOB = `blob:${FB_ORIGIN}/3f1c2a9e-7b64-4d0a-9c1e-5a2b8d7e6f01`;
 
 /** TARGETS_SCRIPT, as it is, run once at `url` over `kids`. `touched`: how many times the document was asked anything. */
@@ -194,6 +199,162 @@ console.log("\nthe script in the page: rows turned away");
     controls.said,
   );
   check("too many candidate rows: none judged", page(POST, Array.from({ length: 201 }, (_, i) => good(String(100001 + i)))).said === stop("too-many-candidates"));
+}
+
+console.log("\nthe script in the page: a comment row with its author's profile links (the shape seen live)");
+{
+  // Made-up stand-ins for the shape seen: two links to the author's profile, each with a comment_id that is not a
+  // number (a 56-character opaque token) and a __tn__ tracking key, beside the one numeric timestamp link. The tokens
+  // are never decoded; they are made up and decode to nothing meant.
+  const OPAQUE = "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789aBcDeFgHiJkLmNoPqRsT";
+  const OPAQUE2 = [...OPAQUE].reverse().join("");
+  const prof = (q: string, who = "aminah.zul"): string => `/${who}?${q}`;
+  const LIVE = (t = OPAQUE): string => prof(`comment_id=${t}&__tn__=R]-R`);
+  const named = (href: string): El => h("a", { href }, "Aminah Zul");
+  /** The row as seen: avatar link, name link, words, timestamp link, Reply. */
+  const seen = (id: string, a = LIVE(), b = LIVE(OPAQUE2), ...more: Kid[]): El => row(AUTHOR, named(a), named(b), h("span", {}, WORDS), link(comment(id)), reply(), ...more);
+  const one = (said: unknown, reason: string): boolean => said === `{"v":1,"ok":true,"candidates":1,"structured":0,"rejected":{"${reason}":1}}`;
+  const ONE_OK = '{"v":1,"ok":true,"candidates":1,"structured":1,"rejected":{}}';
+
+  check("before: the canonical link alone is structured (control)", page(POST, [good("100001")]).said === ONE_OK);
+  const live = page(POST, [seen("100001")]);
+  check("the observed row: two opaque profile links set aside, the one numeric timestamp link counted: structured", live.said === ONE_OK, live.said);
+  check("…in any order of its links", page(POST, [row(AUTHOR, link(comment("100001")), named(LIVE()), reply(), named(LIVE(OPAQUE2)))]).said === ONE_OK);
+  check("…the same token on both (avatar and name)", page(POST, [seen("100001", LIVE(), LIVE())]).said === ONE_OK);
+  check("…without __tn__", page(POST, [seen("100001", prof(`comment_id=${OPAQUE}`), prof(`comment_id=${OPAQUE2}`))]).said === ONE_OK);
+  check("…as an absolute address on the origin", page(POST, [seen("100001", `${FB_ORIGIN}${LIVE()}`)]).said === ONE_OK);
+  check("…and no token, name or number of the page in the answer", typeof live.said === "string" && !/AbCd|aminah|10000\d|comment_id|__tn__/.test(live.said), live.said);
+  // The exact live shape: comment_id (opaque), __tn__ once, __cft__[0] once. The __cft__ value is a made-up stand-in,
+  // never read. CFT(extra) appends to that exact shape, for the near misses below.
+  const CFT_V = "AZXyZ-made_up-0123456789abcdefABCDEF";
+  const CFT = (extra = "", t = OPAQUE): string => prof(`comment_id=${t}&__tn__=R]-R&__cft__[0]=${CFT_V}${extra}`);
+  check("the exact live shape (comment_id, __tn__, __cft__[0]) on both profile links: structured", page(POST, [seen("100001", CFT(), CFT("", OPAQUE2))]).said === ONE_OK);
+  check("…with __cft__[0] first", page(POST, [seen("100001", prof(`__cft__[0]=${CFT_V}&comment_id=${OPAQUE}&__tn__=R]-R`))]).said === ONE_OK);
+  check("…with __cft__[0] percent-encoded (the same key, decoded)", page(POST, [seen("100001", prof(`comment_id=${OPAQUE}&__tn__=R]-R&__cft__%5B0%5D=${CFT_V}`))]).said === ONE_OK);
+  check("…with __cft__[0] and no __tn__", page(POST, [seen("100001", prof(`comment_id=${OPAQUE}&__cft__[0]=${CFT_V}`))]).said === ONE_OK);
+  check("…as an absolute address on the origin", page(POST, [seen("100001", `${FB_ORIGIN}${CFT()}`)]).said === ONE_OK);
+  const cftSaid = page(POST, [seen("100001", CFT(), CFT("", OPAQUE2))]).said;
+  check("…and no token, tracking value or name in the answer", typeof cftSaid === "string" && !/AbCd|AZX|aminah|10000\d|comment_id|__tn__|__cft__/.test(cftSaid), cftSaid);
+  check("…but not on a page that is not one exact thread", one(page(`${FB_ORIGIN}/kedai`, [seen("100001", CFT(), CFT("", OPAQUE2))]).said, "malformed-comment-id"));
+  const r = new Script(ROUTING_SCRIPT).runInNewContext(sandbox([seen("100001")]));
+  const rc = new Script(ROUTING_SCRIPT).runInNewContext(sandbox([seen("100001", CFT(), CFT("", OPAQUE2))]));
+  check("ROUTING_SCRIPT, exact live shape: the timestamp link's number only", rc === '{"v":1,"ok":true,"candidates":1,"structured":1,"rejected":{},"ids":["100001"]}', rc);
+  check("ROUTING_SCRIPT gives the timestamp link's number only, never a token", r === '{"v":1,"ok":true,"candidates":1,"structured":1,"rejected":{},"ids":["100001"]}' && same(readRoutingAnswer(r), { candidates: 1, structured: 1, unsupported: {}, ids: ["100001"] }), r);
+
+  // Every thread shape threadOf() takes, and every near miss: set aside on exactly the same addresses.
+  const THREADS = [
+    POST,
+    `${POST}/`,
+    `${POST}?comment_id=100002`,
+    `${POST}?__tn__=R`,
+    `${FB_ORIGIN}/kedai/posts/pfbid0${"a".repeat(30)}`,
+    `${FB_ORIGIN}/kedai/posts/77777`,
+    `${FB_ORIGIN}/permalink.php?story_fbid=77777&id=12345`,
+    `${FB_ORIGIN}/story.php?story_fbid=77777&id=12345&comment_id=100002`,
+  ];
+  const NOT_THREADS = [
+    `${FB_ORIGIN}/`,
+    `${FB_ORIGIN}/kedai`,
+    `${FB_ORIGIN}/aminah.zul`,
+    `${FB_ORIGIN}/notifications`,
+    `${FB_ORIGIN}/watch?v=12345`,
+    `${FB_ORIGIN}/photo.php?fbid=12345`,
+    `${POST}#comments`,
+    `${POST}?story_fbid=77777`,
+    `${POST}?ID=12345`,
+    `${FB_ORIGIN}/kedai/posts/abc`,
+    `${FB_ORIGIN}/kedai/posts/77`,
+    `${FB_ORIGIN}/kedai/posts/7777`,
+    `${FB_ORIGIN}/kedai/posts/077777`,
+    `${FB_ORIGIN}/kedai/posts/pfbid0${"a".repeat(19)}`,
+    `${FB_ORIGIN}/kedai/posts/77/x`,
+    `${FB_ORIGIN}/permalink.php?story_fbid=77777`,
+    `${FB_ORIGIN}/permalink.php?story_fbid=77777&id=12345&id=12345`,
+    `${FB_ORIGIN}/permalink.php?story_fbid=77777&id=12345&fbid=1`,
+    `${FB_ORIGIN}/permalink.php?story_fbid=077777&id=12345`,
+    `${FB_ORIGIN}/permalink.php?story_fbid=77777&id=cafe`,
+    `${FB_ORIGIN}/groups/kedai/posts/77`,
+  ];
+  for (const at of THREADS) {
+    const l = linkOf(at);
+    check(`on a thread (${at.slice(FB_ORIGIN.length)}): threadOf agrees, and the observed row is structured`, (l.kind === "comment" || l.kind === "unrelated") && l.thread !== null && page(at, [seen("100001")]).said === ONE_OK, [l, page(at, [seen("100001")]).said]);
+  }
+  for (const at of NOT_THREADS) {
+    const l = linkOf(at);
+    const said = page(at, [seen("100001")]).said;
+    check(`not one exact thread (${at.slice(FB_ORIGIN.length)}): threadOf agrees, and the row is refused as before`, !((l.kind === "comment" || l.kind === "unrelated") && l.thread !== null) && one(said, "malformed-comment-id"), [l, said]);
+  }
+
+  // Near misses on the profile link: each still counts as a comment link, and the row is refused as it was.
+  const near: [string, El, string][] = [
+    ["a numeric comment_id on a profile link (a competing number)", seen("100001", prof("comment_id=100009&__tn__=R")), "ambiguous-comment-id"],
+    ["the row's own number on a profile link", seen("100001", prof("comment_id=100001&__tn__=R")), "multiple-comment-links"],
+    ["a number with zeros before it", seen("100001", prof("comment_id=000100009")), "malformed-comment-id"],
+    ["a number with spaces around it", seen("100001", prof("comment_id=%20100009%20")), "malformed-comment-id"],
+    ["numbers joined, no letter", seen("100001", prof("comment_id=77777_100009")), "malformed-comment-id"],
+    ["nothing but punctuation", seen("100001", prof("comment_id=-_-")), "malformed-comment-id"],
+    ["an empty comment_id", seen("100001", prof("comment_id=")), "malformed-comment-id"],
+    ["a control character, encoded", seen("100001", prof(`comment_id=${OPAQUE}%01`)), "malformed-comment-id"],
+    ["a token longer than is read", seen("100001", prof(`comment_id=${"a".repeat(513)}`)), "malformed-comment-id"],
+    ["comment_id twice", seen("100001", prof(`comment_id=${OPAQUE}&comment_id=${OPAQUE2}`)), "malformed-comment-id"],
+    ["__tn__ twice", seen("100001", prof(`comment_id=${OPAQUE}&__tn__=R&__tn__=R`)), "malformed-comment-id"],
+    ["a thread selector beside it", seen("100001", prof(`comment_id=${OPAQUE}&story_fbid=77777`)), "malformed-comment-id"],
+    ["__cft__[0] twice", seen("100001", CFT(`&__cft__[0]=${CFT_V}`)), "malformed-comment-id"],
+    ["__cft__[0] twice, encoded once", seen("100001", CFT(`&__cft__%5B0%5D=${CFT_V}`)), "malformed-comment-id"],
+    ["__cft__[0] and __cft__[1]", seen("100001", CFT(`&__cft__[1]=${CFT_V}`)), "malformed-comment-id"],
+    ["__cft__[1] alone", seen("100001", prof(`comment_id=${OPAQUE}&__tn__=R]-R&__cft__[1]=${CFT_V}`)), "malformed-comment-id"],
+    ["__cft__[] (no index)", seen("100001", prof(`comment_id=${OPAQUE}&__tn__=R]-R&__cft__[]=${CFT_V}`)), "malformed-comment-id"],
+    ["__cft__ (no brackets)", seen("100001", prof(`comment_id=${OPAQUE}&__tn__=R]-R&__cft__=${CFT_V}`)), "malformed-comment-id"],
+    ["__cft__[00] (another spelling of the index)", seen("100001", prof(`comment_id=${OPAQUE}&__tn__=R]-R&__cft__[00]=${CFT_V}`)), "malformed-comment-id"],
+    ["__CFT__[0] (another case)", seen("100001", prof(`comment_id=${OPAQUE}&__tn__=R]-R&__CFT__[0]=${CFT_V}`)), "malformed-comment-id"],
+    ["another indexed key beside __cft__[0] (__xts__[0])", seen("100001", CFT(`&__xts__[0]=${CFT_V}`)), "malformed-comment-id"],
+    ["__cft__[0] with __tn__ twice", seen("100001", CFT("&__tn__=R")), "malformed-comment-id"],
+    ["__cft__[0] with comment_id twice", seen("100001", CFT(`&comment_id=${OPAQUE2}`)), "malformed-comment-id"],
+    ["__cft__[0] with a thread selector", seen("100001", CFT("&story_fbid=77777")), "malformed-comment-id"],
+    ["__cft__[0] with a numeric comment_id (a competing number)", seen("100001", prof(`comment_id=100009&__tn__=R]-R&__cft__[0]=${CFT_V}`)), "ambiguous-comment-id"],
+    ["__cft__[0] with the row's own number", seen("100001", prof(`comment_id=100001&__tn__=R]-R&__cft__[0]=${CFT_V}`)), "multiple-comment-links"],
+    ["__cft__[0] with a reply_comment_id", seen("100001", CFT("&reply_comment_id=100009")), "reply-row"],
+    ["__cft__[0] with a fragment", seen("100001", `${CFT()}#x`), "malformed-comment-id"],
+    ["a reply_comment_id beside it", seen("100001", prof(`comment_id=${OPAQUE}&reply_comment_id=100009`)), "reply-row"],
+    ["a reply_comment_id alone", seen("100001", prof("reply_comment_id=100009")), "reply-row"],
+    ["a fragment", seen("100001", `${LIVE()}#x`), "malformed-comment-id"],
+    ["a trailing slash (two segments)", seen("100001", `/aminah.zul/?comment_id=${OPAQUE}`), "malformed-comment-id"],
+    ["a deeper path", seen("100001", `/aminah.zul/about?comment_id=${OPAQUE}`), "malformed-comment-id"],
+    ["the post's own path (a malformed post link)", seen("100001", `${POST_PATH}?comment_id=${OPAQUE}`), "malformed-comment-id"],
+    ["permalink.php", seen("100001", `/permalink.php?comment_id=${OPAQUE}`), "malformed-comment-id"],
+    ["profile.php", seen("100001", `/profile.php?comment_id=${OPAQUE}`), "malformed-comment-id"],
+    ["any .php, in any case", seen("100001", `/Story.PHP?comment_id=${OPAQUE}`), "malformed-comment-id"],
+    ["a reserved first segment (groups)", seen("100001", prof(`comment_id=${OPAQUE}`, "groups")), "malformed-comment-id"],
+    ["a reserved first segment in another case (Watch)", seen("100001", prof(`comment_id=${OPAQUE}`, "Watch")), "malformed-comment-id"],
+    ["a segment that is not an address (dots)", seen("100001", prof(`comment_id=${OPAQUE}`, "a..b")), "malformed-comment-id"],
+    ["a segment with other characters", seen("100001", `/aminah_zul?comment_id=${OPAQUE}`), "malformed-comment-id"],
+    ["another Facebook host", seen("100001", `https://m.facebook.com${LIVE()}`), "off-origin-link"],
+    ["a look-alike host", seen("100001", `https://www.facebook.com.evil.example${LIVE()}`), "off-origin-link"],
+    ["a name and password", seen("100001", `https://x:y@www.facebook.com${LIVE()}`), "off-origin-link"],
+    ["a control character in the address itself", seen("100001", `${LIVE()}\n`), "malformed-link"],
+    ["inside an inner unlabelled article (not the row's own)", row(AUTHOR, h("div", { role: "article" }, named(LIVE())), link(comment("100001")), reply()), "unowned-comment-link"],
+  ];
+  for (const [what, el, reason] of near) {
+    const said = page(POST, [el]).said;
+    check(`${what}: ${reason}`, one(said, reason), said);
+  }
+
+  // The rest of the row is judged as it always was.
+  check("profile links and no timestamp link: no-comment-link", one(page(POST, [row(AUTHOR, named(LIVE()), named(LIVE(OPAQUE2)), reply())]).said, "no-comment-link"));
+  check("…a second numeric link: ambiguous-comment-id", one(page(POST, [seen("100001", LIVE(), LIVE(OPAQUE2), link(comment("100002")))]).said, "ambiguous-comment-id"));
+  check("…its own number twice: multiple-comment-links", one(page(POST, [seen("100001", LIVE(), LIVE(OPAQUE2), link(comment("100001")))]).said, "multiple-comment-links"));
+  check("…no Reply: no-reply-control", one(page(POST, [row(AUTHOR, named(LIVE()), named(LIVE(OPAQUE2)), link(comment("100001")))]).said, "no-reply-control"));
+  check("…two Replies: multiple-reply-controls", one(page(POST, [seen("100001", LIVE(), LIVE(OPAQUE2), reply())]).said, "multiple-reply-controls"));
+  const nest = page(POST, [row(AUTHOR, named(LIVE()), link(comment("100001")), reply(), seen("100002"))]);
+  check("…nested rows: both refused", nest.said === '{"v":1,"ok":true,"candidates":2,"structured":0,"rejected":{"contains-nested":1,"nested":1}}', nest.said);
+  const parent = page(POST, [seen("100001"), row("Reply by Badrul", named(LIVE()), link(`${comment("100001")}&reply_comment_id=100009`), reply())]);
+  check("…named as parent by an open reply: duplicate-comment-id", parent.said === '{"v":1,"ok":true,"candidates":2,"structured":0,"rejected":{"reply-row":1,"duplicate-comment-id":1}}', parent.said);
+  const twice = page(POST, [seen("100001"), seen("100001")]);
+  check("…its number on two rows: both duplicate-comment-id", twice.said === '{"v":1,"ok":true,"candidates":2,"structured":0,"rejected":{"duplicate-comment-id":2}}', twice.said);
+  // No alias is guessed: a token is never taken to name, or to be the same as, any comment.
+  const shared = page(POST, [seen("100001"), seen("100002")]);
+  check("…two rows sharing the same tokens: judged each by its own number alone", shared.said === '{"v":1,"ok":true,"candidates":2,"structured":2,"rejected":{}}', shared.said);
+  check("…a token shaped like the row's number with a letter is not that number", page(POST, [seen("100001", prof("comment_id=100001a"))]).said === ONE_OK);
 }
 
 console.log("\nwhat is taken from a page's answer");

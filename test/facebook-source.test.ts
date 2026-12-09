@@ -409,6 +409,59 @@ console.log("\nevery doubt is a refusal, in its own word");
   check("recheck needs no notifications panel", (await facebookSource(chrome(pg({}, [...metas(), row(A)])).deps, TEST_CONTRACTS, clock).recheck(POST, A)).ok === true);
 }
 
+console.log("\nthe comment row as seen live: two opaque profile links beside the numeric timestamp link");
+{
+  // Made-up tokens, never decoded: the author's avatar and name link to the profile with a comment_id that is not a number.
+  const OPAQUE = "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789aBcDeFgHiJkLmNoPqRsT";
+  const OPAQUE2 = [...OPAQUE].reverse().join("");
+  const profile = (t: string, extra = ""): string => `/aminah.zul?comment_id=${t}&__tn__=R]-R${extra}`;
+  const liveRow = (id: string, a = profile(OPAQUE), b = profile(OPAQUE2)): El =>
+    h(
+      "div",
+      { role: "article", "aria-label": "Comment by Aminah Zul", "data-test-author": FAN, "data-test-time": String(T0 - 1000) },
+      h("a", { href: a }, "Aminah Zul"),
+      h("a", { href: b }, "Aminah Zul"),
+      h("span", { "data-test-words": "" }, WORDS),
+      h("a", { href: commentHref(id) }, "2m"),
+      h("div", { role: "button" }, "Reply"),
+    );
+  const livePage = (o: Partial<Pg> = {}, r = liveRow(A)) => pg(o, [...metas(), r, panel({}, notice(noticeHref(A)))]);
+
+  const prod = await facebookSource(chrome(livePage()).deps, SOURCE_CONTRACTS, clock).list();
+  check(
+    "production contracts: the row is structured and binds, then ownership-unverified as ever",
+    said(prod) === "ownership-unverified" && same((prod as { evidence: unknown }).evidence, { notices: 1, bound: 1, offThread: 0, replies: 0, unsafe: 0, structured: 1 }),
+    prod,
+  );
+  check("…no token, name or number in the refusal", !/AbCd|aminah|50000|20000|comment_id/.test(JSON.stringify(prod)), prod);
+  check("production recheck: ownership-unverified", said(await facebookSource(chrome(livePage()).deps, SOURCE_CONTRACTS, clock).recheck(POST, A)) === "ownership-unverified");
+
+  const src = facebookSource(chrome(livePage()).deps, TEST_CONTRACTS, clock);
+  const want = { postId: POST, postAuthorId: PAGE, commentId: A, parentId: POST, commentAuthorId: FAN, createdAt: T0 - 1000, observedAt: T0, text: WORDS };
+  const l = await src.list();
+  check("stand-in contracts: the one item, by the timestamp link's number", l.ok === true && same(l.items, [want]), l);
+  const r = await src.recheck(POST, A);
+  check("…and recheck finds the same row", r.ok === true && same(r.item, want), r);
+
+  // Every refusal around it is as it was.
+  check("recheck on another post's thread: wrong-thread", said(await src.recheck(OTHER_POST, A)) === "wrong-thread");
+  check("recheck of another comment: not-structured", said(await src.recheck(POST, B)) === "not-structured");
+  check("on an address naming another comment: wrong-comment", said(await facebookSource(chrome(livePage({ url: `${THREAD}?comment_id=${B}` })).deps, TEST_CONTRACTS, clock).recheck(POST, A)) === "wrong-comment");
+  check("the front tab not on a thread: landing-unsupported-thread", said(await facebookSource(chrome(livePage({ url: `${FB_ORIGIN}/examplepage` })).deps, TEST_CONTRACTS, clock).list()) === "landing-unsupported-thread");
+  const refusedAs = async (what: string, rowEl: El): Promise<void> => {
+    const got = await facebookSource(chrome(livePage({}, rowEl)).deps, TEST_CONTRACTS, clock).list();
+    check(`${what}: not-structured`, said(got) === "not-structured", got);
+  };
+  await refusedAs("a profile link with a competing number", liveRow(A, `/aminah.zul?comment_id=${B}`));
+  await refusedAs("a profile link with a reply_comment_id", liveRow(A, profile(OPAQUE, `&reply_comment_id=${B}`)));
+  await refusedAs("a profile link with a thread selector", liveRow(A, profile(OPAQUE, `&story_fbid=${POST}`)));
+  await refusedAs("a malformed post link with an opaque comment_id", liveRow(A, `/examplepage/posts/${POST}?comment_id=${OPAQUE}`));
+  await refusedAs("a profile link on another host", liveRow(A, `https://m.facebook.com${profile(OPAQUE)}`));
+  await refusedAs("a profile link with a fragment", liveRow(A, `${profile(OPAQUE)}#x`));
+  const nested = h("div", { role: "article", "aria-label": "Comment by X" }, liveRow(A));
+  await refusedAs("the row nested in another", nested);
+}
+
 console.log("\na post known only by a pfbid, in the one shape seen: keyed exactly, ownership and time still from their contracts");
 {
   // Synthetic tokens and owner segments only.
