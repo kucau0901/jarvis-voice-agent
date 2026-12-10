@@ -310,6 +310,33 @@ console.log("\npressing");
   const over = chrome({ spot: { x: 30, y: 400, shown: true, popup: true, tag: "input", type: "button", editable: false } });
   const refused = await browserPress(over.deps, 8);
   check("a button still under one: not pressed, and said", /^Not pressed: something a box on the page put up/.test(refused) && !over.methods().includes("Input.dispatchMouseEvent"), refused);
+
+  // Where a thing is, as the page's own script tells it: run against a list with a bar along its foot, from 380 down, that stays put as the list moves.
+  const asked = chrome();
+  await browserPress(asked.deps, 1);
+  const script = String(asked.sent.find((x) => String(x.params.expression).includes("scrollIntoView"))!.params.expression);
+  const placed = (at: number, o: { cards?: boolean; typing?: boolean } = {}): { y: number; popup: boolean; moved: number } => {
+    type N = Record<string, any>;
+    let moved = 0;
+    const box = (top: number, height: number) => ({ top, bottom: top + height, left: 100, right: 200, width: 100, height });
+    const doc: N = { documentElement: { clientWidth: 1280, clientHeight: 500 }, scrollingElement: {}, activeElement: { tagName: o.typing ? "INPUT" : "BODY" } };
+    const list: N = { ownerDocument: doc, parentElement: null, scrollHeight: 2000, clientHeight: 500, getBoundingClientRect: () => box(0, 500), scrollBy: (by: { top: number }) => void (moved += by.top) };
+    const button: N = { tagName: "BUTTON", ownerDocument: doc, parentElement: list, getBoundingClientRect: () => box(at - moved, 20), closest: () => null, contains: () => false, scrollIntoView: () => { throw new Error("moved, page and all"); } };
+    const bar: N = { closest: () => null, contains: () => false };
+    doc.defaultView = { getComputedStyle: (x: N) => ({ visibility: "visible", display: "block", overflowY: x === list ? "auto" : "visible", scrollSnapType: o.cards ? "y mandatory" : "none" }) };
+    doc.elementFromPoint = (_x: number, y: number) => (y >= 380 ? bar : button);
+    doc.querySelector = () => button;
+    doc.querySelectorAll = (sel: string) => (sel === "*" ? [list] : []);
+    return { ...JSON.parse(String(new Script(script).runInNewContext({ document: doc }))), moved };
+  };
+  const bar = placed(440);
+  check("a button under a bar that stays put: its list is moved, to bring it to the middle and out from under", bar.moved === 200 && bar.y === 250, bar);
+  const bare = placed(300);
+  check("one with nothing over it: nothing is moved", bare.moved === 0 && bare.y === 310, bare);
+  const card = placed(440, { cards: true });
+  check("nor a feed of cards, which would go to another card", card.moved === 0 && card.y === 450, card);
+  const dates = placed(440, { typing: true });
+  check("nor what lies under a calendar a box put up, which is closed first instead", dates.moved === 0 && dates.popup, dates);
   const clear = chrome();
   await browserFill(clear.deps, 2, "x", false);
   check("nothing over it: the page is left alone", !clear.sent.some((x) => String(x.params.expression).includes('"mousedown", "mouseup", "click"')));

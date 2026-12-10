@@ -323,23 +323,37 @@ const where = (n: number): string => `(() => {${FRAMES}
       y += f.top + w.frameElement.clientTop;
     }
   };
-  place();
   // Only when it is out of sight: moving the page under the mouse closes a menu the mouse was holding open.
-  if (r.top < 0 || r.left < 0 || r.bottom > own.documentElement.clientHeight || r.right > own.documentElement.clientWidth || x < 0 || y < 0 || x > document.documentElement.clientWidth || y > document.documentElement.clientHeight) {
-    e.scrollIntoView({ block: "center", inline: "center" });
+  const bring = () => {
     place();
-  }
+    if (r.top < 0 || r.left < 0 || r.bottom > own.documentElement.clientHeight || r.right > own.documentElement.clientWidth || x < 0 || y < 0 || x > document.documentElement.clientWidth || y > document.documentElement.clientHeight) {
+      e.scrollIntoView({ block: "center", inline: "center" });
+      place();
+    }
+  };
+  bring();
   const s = view.getComputedStyle(e);
-  const shown = r.width >= 2 && r.height >= 2 && s.visibility !== "hidden" && s.display !== "none";
+  const seen = () => r.width >= 2 && r.height >= 2 && s.visibility !== "hidden" && s.display !== "none";
   // What a press there would land on: the thing itself, part of it, what it is part of, or its label. Anything else is in the way.
-  const top = shown ? own.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) : null;
+  const top = seen() ? own.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) : null;
   const label = top ? top.closest("label") : null;
   const covered = !!top && top !== e && !e.contains(top) && !top.contains(e) && !(label && label.control === e);
   // In the way because a box has the keyboard: its calendar, or its list of suggestions.
   const busy = own.activeElement;
   const popup = covered && !!busy && busy !== e && /^(INPUT|TEXTAREA)$/.test(busy.tagName);
+  // In the way because it stays put while what is under it moves (a comment bar along the foot of a post): the list the thing is in
+  // is moved, to bring it to the middle. That list alone, and never a feed of cards, which would go to another card.
+  if (covered && !popup) {
+    let list = e.parentElement;
+    while (list && list !== own.scrollingElement && !(list.scrollHeight > list.clientHeight + 1 && /^(auto|scroll)$/.test(view.getComputedStyle(list).overflowY))) list = list.parentElement;
+    if (list && !feeds(own).includes(list)) {
+      const from = list === own.scrollingElement ? 0 : list.getBoundingClientRect().top;
+      list.scrollBy({ top: r.top + r.height / 2 - from - list.clientHeight / 2, behavior: "instant" });
+      bring();
+    }
+  }
   const t = e.tagName.toLowerCase();
-  return JSON.stringify({ x, y, shown, popup, tag: t, type: e.type || "", editable: t === "textarea" || e.isContentEditable || (t === "input" && !["checkbox", "radio", "submit", "button", "file", "image", "reset"].includes(e.type)) });
+  return JSON.stringify({ x, y, shown: seen(), popup, tag: t, type: e.type || "", editable: t === "textarea" || e.isContentEditable || (t === "input" && !["checkbox", "radio", "submit", "button", "file", "image", "reset"].includes(e.type)) });
 })()`;
 
 /** Run in the page: number `n`, a choice, set to the option that reads `text`. */

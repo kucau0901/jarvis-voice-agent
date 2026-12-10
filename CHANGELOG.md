@@ -61,6 +61,13 @@ of every release, and in the [README](README.md#updating).
   the job said about it; it does not check against the original receipts or
   work out formulas.
 
+### Fixed
+
+- **Jarvis's browser no longer presses a bar that covers the button it wants.** On a page with a
+  bar that stays in place (a "Write a comment" box along the foot of a post), a button behind it
+  could not be pressed: the bar was pressed instead, so a reply to that comment was never
+  written. Jarvis now scrolls the button out from under it first.
+
 ## [2.14.0] - 2026-12-02
 
 ### Added
