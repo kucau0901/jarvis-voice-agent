@@ -190,7 +190,8 @@ await call("Sara's G2", str(g2.body.token), "GET", "/api/hub/panels");
 
 /* ---------- hours: a new sign-in is not cached, so the change is felt at once ---------- */
 const hhmm = (t: number) => new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kuala_Lumpur", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(t));
-await call("Adam", adam.token, "PATCH", "/api/hub/members", { user: idOf("Siti").user, access: { hours: { from: hhmm(Date.now() + 3 * 3600_000), to: hhmm(Date.now() + 4 * 3600_000) } } });
+const sitiHours = { from: hhmm(Date.now() + 3 * 3600_000), to: hhmm(Date.now() + 4 * 3600_000) };
+await call("Adam", adam.token, "PATCH", "/api/hub/members", { user: idOf("Siti").user, access: { hours: sitiHours } });
 const sitiAgain = await login("Siti", siti.fake);
 await call("Siti (outside hours)", sitiAgain, "GET", "/api/memory");
 await call("Siti (outside hours)", sitiAgain, "GET", "/api/hub/me");
@@ -217,6 +218,14 @@ await call("no component", `jcp1_${"a".repeat(32)}`, "POST", "/api/v1/component/
 await call("Adam", adam.token, "PATCH", "/api/components", { id: schoolId, address: false });
 await call("School (stopped)", str(reporting.body.token), "POST", "/api/v1/component/events", { events: [{ type: "leave_filed" }] });
 await call("Adam", adam.token, "GET", "/api/components");
+
+/* ---------- the wall panels' firmware: an admin's to see, and anyone's to fetch (added last too) ---------- */
+await call("Sara", sara.token, "GET", "/api/firmware");
+await call("Adam", adam.token, "GET", "/api/firmware");
+// A guest, in hours for a moment: their hours are put back, as the screens (ui.mjs) had them.
+await call("Adam", adam.token, "PATCH", "/api/hub/members", { user: idOf("Siti").user, access: null });
+await call("Siti", await login("Siti", siti.fake), "GET", "/api/v1/firmware");
+await call("Adam", adam.token, "PATCH", "/api/hub/members", { user: idOf("Siti").user, access: { hours: sitiHours } });
 
 /* ---------- what the stand-ins saw ---------- */
 const model = await (await fetch(`${OPENAI}/__log`)).json();

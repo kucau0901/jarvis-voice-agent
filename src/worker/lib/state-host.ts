@@ -53,6 +53,7 @@ import type { ChatMessage } from "./chat.ts";
 import type { Panel, PanelItem, Reading } from "./panels.ts";
 import type { LoginView, SavedLogin } from "./vault.ts";
 import type { Spot } from "./spots.ts";
+import type { Firmware } from "./firmware.ts";
 import type { Days, Said } from "./conversation.ts";
 import type { PlanFailure, PlanStatus } from "./chatgpt-plan.ts";
 import type { Grant } from "./scopes.ts";
@@ -668,6 +669,15 @@ interface SpotsApi {
   spotRemove(person: string, slug: string): Promise<boolean>;
 }
 
+/** The wall panels' firmware (lib/firmware.ts; state.ts). */
+interface FirmwareApi {
+  firmwareList(): Promise<Firmware[]>;
+  firmwareAdd(bytes: Uint8Array, now: number): Promise<Firmware | string>;
+  firmwareUse(id: string): Promise<Firmware | null>;
+  firmwareRemove(id: string): Promise<boolean>;
+  firmwareBytes(id: string, from: number): Promise<Uint8Array | null>;
+}
+
 /** What each person put on their Home tab (lib/panels.ts; state.ts). */
 interface PanelApi {
   panelsOf(person: string): Promise<Panel[]>;
@@ -906,4 +916,5 @@ export type StateApi = Pick<
   PlanApi &
   MoveApi &
   VaultApi &
-  SpotsApi;
+  SpotsApi &
+  FirmwareApi;

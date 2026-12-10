@@ -178,7 +178,8 @@ available — not an error. `tools` will be empty.
 > named scopes to anything you would not want to widen silently.
 
 Everything to do with administration — `/api/v1/devices`, `/api/alerts`, `/api/mcp/*`,
-`/api/spotify/*`, `/api/google/*`, `/api/chatgpt/*`, `/api/diag`, `/api/probe`, `/api/export`, and adding, editing
+`/api/spotify/*`, `/api/google/*`, `/api/chatgpt/*`, `/api/firmware` (uploading [a wall panel's firmware](#wall-panel-firmware)),
+`/api/diag`, `/api/probe`, `/api/export`, and adding, editing
 or forgetting through `/api/memory` (`POST`, `PUT`, `DELETE`) —
 is reachable **only with the owner's key**, whatever scopes a device holds. A
 device can never mint its own successor. The one exception is
@@ -314,6 +315,53 @@ void loop() {
   delay(60000);   // never hammer it: 20 requests a minute is the ceiling
 }
 ```
+
+## Wall panel firmware
+
+A wall panel, an ESP32-P4 screen with firmware of its own, fetches new
+versions of it from Jarvis. An admin uploads a build in Settings → Wall panel
+firmware, and it is the latest at once. Any credential may read it, whatever
+its scopes: nothing in it is anyone's, and a panel with few of them still gets
+its fixes.
+
+```http
+GET /api/v1/firmware
+```
+
+```json
+{ "firmware": { "id": "9f2c…e1", "version": "v1.2.0", "size": 4200000 } }
+```
+
+`firmware` is `null` while there is none. `id` is the app's ELF SHA-256, 64
+lower-case hex digits, as `esp_app_get_description()->app_elf_sha256` has it: a
+panel running that one has nothing to do. `size` is in bytes.
+
+```http
+GET /api/v1/firmware/image?id=<id>&from=<byte>
+```
+
+The image's bytes from that one on, as `application/octet-stream` with a
+`Content-Length`: 1 MiB at most, never the rest of it in one go, and never a
+redirect. Fetch it a piece at a time:
+
+1. ask for `from=0`, and write what comes;
+2. ask again with `from` the number of bytes written, until that is `size`;
+3. a connection lost on the way loses only what had not arrived: ask again
+   from where it stopped.
+
+A version uploaded meanwhile changes nothing: the three newest are kept, and
+the pieces of each go together by its `id`. Check the whole image before
+starting it (`esp_ota_end()` does).
+
+What else comes back, as JSON with an `error`:
+
+| Status | What it means to a panel |
+|---|---|
+| `401` | The token is unknown, revoked or expired. |
+| `403` | Its person's hours are over ([families](#families-and-signing-in)), with `"outside": true`. Ask again later. |
+| `404` | That version is no longer kept, or `from` is not a byte of it. Start over from `GET /api/v1/firmware`. |
+| `423` | The sign-in used is locked on a shared screen: a panel's own token never is. |
+| `429` | Over the device's [limits](#limits), which these requests count towards. Wait `Retry-After`. |
 
 ## Photos
 
