@@ -2734,24 +2734,13 @@ Chrome (`lib/browser.ts`, `tools/browser.ts`), run beside it
   request, so the list is theirs to keep short. Looking only (no pressing
   or typing) and pressing only were weighed and left out at the owner's
   choice: neither could reply to a comment. A human check or a one-time
-  code still stops the run, which says what is needed. So does a sign-in
-  with a saved password, and that one in code: the note a sign-in gives back
-  sends the model to a person, to look and to say, and a routine has nobody.
-  Its calls to the browser go one at a time, and from the moment the
-  password may have been typed (`BrowserAlone`, `lib/browser.ts`) no other
-  is carried out in that run, the run is cut off, and what its person is
-  sent is one fixed sentence asking them to look (`SIGN_IN_UNVERIFIED`,
-  with `stopped: "sign-in-unverified"` from `askForRoutine`), whatever the
-  model said. Nothing checks the sign-in for it: anything that could is the
-  page's to say, and the page may show the password back. The next run
-  starts afresh and finds the browser signed in or not. Not offering a
-  routine the sign-in at all was weighed: smaller, but a site that signs
-  out by the clock would then stop every run until a person came. Known
-  limits: the run's record says it was told, not that it failed, since a
-  routine's answer is either sent or a failure and this one has to be sent;
-  a wrong saved password is tried again each run; and a
-  routine works in the browser's front tab, so one that runs while a person
-  is using the browser shares it with them.
+  code still stops the run, which says what is needed; a sign-in with a
+  saved password does not. A run with the browser has six minutes and forty
+  steps, where another routine has two and fifteen: a reply to one comment
+  is five or so looks and presses. Known limits: a wrong saved password is
+  tried again each run; and a routine works in the browser's front tab, so
+  one that runs while a person is using the browser, or beside another
+  routine, shares it with them.
 - **A password is the person's, and the model never has one.** A password
   box is refused to the model in code, whatever it was asked. A person signs
   in themselves, in the Browser panel. Some sites sign you out by the clock
@@ -2764,15 +2753,15 @@ Chrome (`lib/browser.ts`, `tools/browser.ts`), run beside it
   owner key, bound to the person and the site, never sent to the app, and
   not in an export; a move carries it sealed, and it opens at the new place
   only under the same owner key. What a tool gives back never holds it, even
-  from a site that shows it back: the sign-in gives back one fixed note
-  (`SIGN_IN_TRIED`), and every run has its own state with the browser
-  (`BrowserAlone`, made in `lib/router.ts` for a person's run), so its
-  browser calls go one at a time and, once a saved password may have been
-  typed, no other is carried out for the rest of that run, whether the model
-  asked for it beside the sign-in or in a later step (`SIGN_IN_WAITS`). The
-  run itself goes on, to tell the person to look; the reading they ask for
-  afterwards is another run and an ordinary reading. A call with no such
-  state types no saved password at all.
+  from a site that shows it back: the page is read after a sign-in, as after
+  any press, with the password taken out of it and out of any error, as typed
+  and as an address or code spells it. Known limits: a piece of one, cut
+  short by the page, is not seen, and a site that goes on showing it is read
+  as it is in a later reading. For a while nothing at all was read after a
+  sign-in, for that, and the run stopped there; but every routine that signs
+  in then stopped at its sign-in, so that went. A run's calls to the browser
+  go one at a time (`browserTurn`), and the password is typed only with the
+  keyboard seen to be in the saved site's own password box.
 - **One thing it never does.** It answers no "are you human" check:
   the reading says the page has one and tells the model to stop and hand
   over. Passing one for the person is exactly what the check exists to stop.

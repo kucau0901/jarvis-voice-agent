@@ -15,7 +15,6 @@ import { SCOPES, WILDCARD, allows, type Grant } from "../lib/scopes.ts";
 import { run } from "../lib/router.ts";
 import type { Tool } from "../tools/registry.ts";
 import { canAsk } from "../lib/openai-auth.ts";
-import { SIGN_IN_UNVERIFIED, browserAlone } from "../lib/browser.ts";
 
 /**
  * Routines over HTTP (lib/routines.ts). All need the `routines` scope.
@@ -197,15 +196,13 @@ export const WRITES_HOUSE_CONFIG = /__ha_config_(set|remove)_/;
 
 /**
  * A routine's question, answered by the router with the creator's grants and
- * no screen. Two minutes at most: nobody is waiting, but nothing should run
- * away with an alarm either. Never Hermes: it runs with nobody present, often
- * over text strangers wrote ("check my email every morning"), and Hermes can
- * run commands on its machine. The browser only on the sites its maker chose
- * for routines (lib/vault.ts), checked in code on every call (tools/browser.ts):
- * none chosen, and it has no browser at all. A sign-in it tries there with a
- * saved password cannot be checked by anyone: the run stops at it, and its
- * answer is then SIGN_IN_UNVERIFIED and `stopped` says why, never a model's
- * words (lib/browser.ts BrowserAlone).
+ * no screen. Two minutes at most, or six with the browser, where one reply to
+ * a comment is a handful of looks and presses: nobody is waiting, but nothing
+ * should run away with an alarm either. Never Hermes: it runs with nobody
+ * present, often over text strangers wrote ("check my email every morning"),
+ * and Hermes can run commands on its machine. The browser only on the sites
+ * its maker chose for routines (lib/vault.ts), checked in code on every call
+ * (tools/browser.ts): none chosen, and it has no browser at all.
  */
 export async function askForRoutine(
   env: Env,
@@ -214,29 +211,23 @@ export async function askForRoutine(
   routine: Pick<Routine, "name" | "action">,
   /** Only these tools: watching the house only looks (lib/house.ts), what it proposes doing is decided by code. */
   only?: (t: Tool) => boolean,
-): Promise<{ ok: boolean; text: string; stopped?: "sign-in-unverified" }> {
+): Promise<{ ok: boolean; text: string }> {
   if (!(await canAsk(env))) return { ok: false, text: "no ChatGPT plan or OpenAI key is set" };
   const sink = new Collector();
   const sites = env.BROWSER_URL && allows(grants, "browser") ? ((await stateStub(env)?.vaultAloneSites(env.JARVIS_PERSON || OWNER).catch(() => [])) ?? []) : [];
-  // With the browser, the run can be stopped from inside: at a sign-in nobody is there to check (lib/browser.ts BrowserAlone).
-  const stop = new AbortController();
-  const alone = sites.length ? browserAlone(() => stop.abort()) : null;
   // Nothing to show a map on: screen tools are left out rather than offered and lost; Hermes too (above), and the browser without sites chosen.
   const unattended = (grants.includes(WILDCARD) ? SCOPES : grants).filter((g) => g !== "screen" && g !== "hermes" && g !== "workshop" && g !== "computer" && (g !== "browser" || sites.length > 0));
-  await run(env, [{ role: "user", text: prompt }], sink, alone ? AbortSignal.any([AbortSignal.timeout(120_000), stop.signal]) : AbortSignal.timeout(120_000), unattended, {
+  await run(env, [{ role: "user", text: prompt }], sink, AbortSignal.timeout(sites.length ? 360_000 : 120_000), unattended, {
     surface: "routine",
     // Nor Home Assistant's own configuration: an automation is written when someone asks, in the conversation.
     // Nor a tool classed as acting (a component's, lib/components.ts), unless the owner lets it run by itself.
     toolFilter: (t) => !WRITES_HOUSE_CONFIG.test(t.name) && t.name !== "browser_show" && (t.reads !== false || t.alone === true) && (!only || only(t)),
     routineName: routine.name,
-    ...(alone ? { browserSites: sites, browserAlone: alone } : {}),
+    ...(sites.length ? { browserSites: sites } : {}),
     ...(routine.action.kind === "ask" ? { standing: routine.action.prompt } : {}),
     ...(routine.action.kind === "ask" && routine.action.notify === "if-important" ? { routineIfImportant: true } : {}),
   });
   const c = sink.finish();
-  // A saved password may have been typed, and nobody was there to see what came of it: the person is told so in fixed
-  // words, whatever the model said or did not (NOTHING, a guess that it worked, a run cut off), so they look themselves.
-  if (alone?.signInTried) return { ok: true, text: SIGN_IN_UNVERIFIED, stopped: "sign-in-unverified" };
   return { ok: c.ok, text: c.text };
 }
 

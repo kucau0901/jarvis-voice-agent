@@ -17,220 +17,6 @@ of every release, and in the [README](README.md#updating).
 
 ## [Unreleased]
 
-### Added
-
-- **A one-shot, no-send Facebook observation for the owner.** `POST /api/facebook/replies`
-  `{"action": "observe", "postId": "…"}` reads the front tab (which must be on that post's exact thread, with the
-  notifications panel open) and records what is visible as a baseline. Ten minutes later the object's alarm reads
-  the tab once more. If exactly one new comment notice on that thread shows up, it finds that comment's
-  structured row, following the notice's own link in the same tab if needed (one `Page.navigate`, nothing pressed
-  or typed). The result appears under `observe` in the status, with counts and fixed words only: the facts it
-  checked are listed apart from what it never reads (the post's owner, the comment's author, time and words).
-  `{"action": "observe-cancel"}` stops it. It drafts, claims, enables and sends nothing, and never armed it does
-  nothing at all (`lib/facebook-observe.ts`).
-- **Facebook replies for the owner, wired but held off.** `/api/facebook/replies` and
-  `lib/facebook-replies-runtime.ts` connect the scheduler, the read-only source and the exact sender
-  below to the state object: its alarm, `rearm()` and five owner methods. The route is the owner's
-  alone (the owner key, or the first person signed in), checked in the route, in `scopes.ts` and
-  again by the object; never another admin's, a member's or a device's. Nothing goes in the
-  address, and it takes exactly these requests, nothing else:
-  - `GET` — status: the saved page and posts, the schedule, whether it is on, the baseline, the
-    first and last runs, open claims, what is missing, and how to stop it. IDs, counts and fixed
-    words only.
-  - `POST {"action": "preflight"}` — no-send and read-only: one probe and one listing of the
-    source, nothing else. It builds no scheduler or sender, takes no lease, baseline or claim,
-    writes no schedule and asks no model. It does read the live browser's front tab when the owner
-    calls it.
-  - `POST {"action": "profile-card", "pageId": "<numeric>", "postId": "<one post key>"}` — the
-    owner's one-post profile-card diagnostic (`profileCardDiagnostic` in
-    `lib/facebook-profile-card.ts`). It needs no saved config, so it works before `enable` (which
-    still answers 409). It makes one read-only reading of the front tab (one `Runtime.evaluate`,
-    the tab listed before and after) and nothing else: no enable, no config read or written, no
-    schedule, claim, draft, sender or browser input. `pageId` and `postId` are lookups only. They
-    are compared with the tab's own profile route and the cards' own links, and are never taken as
-    who is signed in or as permission for anything. `postId` is exactly one numeric ID or one
-    `pfbid:<owner>:<pfbid>` key, never a list or an address. Exactly these three fields are
-    accepted; any other field (a URL, an account) is a 400. While `PROFILE_CARD_CONTRACTS` is
-    `null` the reading is **structure only**: it never runs an account, insights or owner selector,
-    and the owner binding is always `"profile-card-unverified"`, never corroborated. The answer
-    always has every field below. It is 400 when the reason is `bad-page-id` or `bad-post-id`, and
-    200 otherwise (read or refused):
-
-    ```json
-    {
-      "noSend": true,
-      "evidenceOnly": true,
-      "mode": "structure",
-      "outcome": "read",
-      "reason": "read",
-      "postId": "200000000001",
-      "view": "numeric",
-      "counts": { "cards": 1, "holders": 1, "ownKeys": 1, "otherKeys": 0 },
-      "binding": "bound",
-      "owner": { "outcome": "refused", "reason": "profile-card-unverified" }
-    }
-    ```
-
-    - `mode`: `"structure"` (no contracts) or `"owner"` (contracts present, which happens in tests
-      only).
-    - `outcome`/`reason`: `"read"`/`"read"`, or `"refused"` with one of `bad-page-id`,
-      `bad-post-id`, `no-browser`, `browser-unreachable`, `no-tab`, `no-answer`, `tab-changed`,
-      `unreadable`, `not-top-frame`, `off-origin`, `auth-or-checkpoint`, `page-loading`,
-      `navigated`, `page-error`, `surface-covered`, `account-unreadable`, `account-off-bar`,
-      `insights-unreadable`, `page-too-large`, `address-changed`, `not-profile-view` or
-      `not-own-profile`. When refused, `view`, `counts`, `binding` and `owner` are all `null`.
-    - `postId`: the requested key, echoed only once it has passed validation; otherwise `null`.
-    - `view`: `"numeric"` (profile.php, whose id must equal `pageId`) or `"vanity"`. Either one is
-      a precondition only.
-    - `counts.cards`: the number of top-level articles. `counts.holders`: how many of them link the
-      key through their own links or their comment links. `ownKeys` and `otherKeys` are reported
-      for a single holder only (otherwise `null`): `ownKeys` is the number of distinct posts the
-      card's own links name (an unkeyable link counts as one), and `otherKeys` is the number of
-      distinct posts other than the key that its comment links name.
-    - `binding`: `no-card`, `many-cards`, `card-key-unclear`, `card-mixed` or `bound`, decided from
-      links alone.
-    - `owner`: `{"outcome": "refused", "reason": "profile-card-unverified"}` in structure mode.
-      In owner mode it is `account-not-numeric` or `account-not-page`, or else the proof's own
-      per-post answer (`no-insights` … `not-owner`, or `corroborated`). Even `corroborated` is
-      evidence only: no readiness, enable, scheduler or send reads it.
-  - `POST {"action": "disable"}` — always allowed. Replies go off and the alarm is pointed again,
-    so there is no wake after. This is how to stop it, and every status says so.
-  - `POST {"action": "enable", "pageId": "…", "postIds": ["…"]}` — refused with 409, and nothing
-    written, unless every part is there (all six source contracts, the exact sender's contracts,
-    the browser and the drafter), a model can answer now, and the source proves in this same
-    request that the browser is acting as exactly that page and that the listing reads cleanly.
-  The scheduler joins the object's one alarm only through its own next wake, and that wake is
-  null whenever replies are off, were never set up, or any part is missing. A failure in the wake
-  or the run never breaks the alarm, and the alarm does not wait for a run. The drafter is the
-  tool-less one-shot model call; runs are told to the owner as an alert in fixed words.
-
-  **Production cannot turn this on or schedule any post.** Every contract it needs is `null` in
-  the code: the six source contracts (`SOURCE_CONTRACTS`), the exact sender's (`EXACT_CONTRACTS`),
-  the owner proof's (`OWNER_CONTRACTS`) and the comment time zone (`COMMENT_TIME_ZONE`). With
-  them null there is no sender, so there is never a wake and no run; `enable` answers 409 listing
-  `source.*` and `exact.contracts` as missing; status shows them missing. There is no flag,
-  setting or stored value that stands in for a contract: turning this on needs a later, reviewed
-  code change that adds each contract with a cleaned sample of the real page beside its test.
-  There is no tool, routine or job for it.
-- **Two guarded browser helpers in `lib/browser.ts`.** Both connect only to the tab already in
-  front, only on `https://www.facebook.com` exactly over https, ask `Page.enable` so a message box
-  is heard of (dismissed, never accepted, and the tab treated as broken after), and never retry.
-  Neither can open, navigate, bring forward or close a tab, or press a key.
-  - `browserExact()` is the exact sender's only way in. Beyond reading a script's answer it can
-    press the mouse at one place (move, press, release), insert text where the keyboard is
-    (`Input.insertText`), and reload the page. These are the first calls in the app that press
-    and type on Facebook. It is reached only through the exact sender, which does not exist while
-    `EXACT_CONTRACTS` is null.
-  - `browserHoverTab()` can only move the pointer once with no button held, read, and list the
-    tabs again to check the same tab is still in front. It is used only by the hover proof below.
-- **The exact sender.** `lib/facebook-exact-sender.ts` posts one reply under one exact comment by
-  typing the words into that comment's own reply box and pressing the box's own Send control
-  (never Enter), then reloads and calls it "verified" only when one new reply by the page under
-  that exact comment shows the posted words. Its steps are fixed: request, tab, row, before,
-  composer, typed, submit, receipt. It takes no claim of its own; the coordinator's is the only
-  one. It is built only when `EXACT_CONTRACTS` is set, and it is `null`, so there is no sender in
-  the app.
-- **Three read-only proofs, evidence only and wired to nothing.** None has a route, tool, routine,
-  job or alarm, none reads or writes storage, and nothing decides a send from them.
-  `lib/facebook-hover-proof.ts` hovers one comment's canonical timestamp link once (one pointer
-  move, no button) and checks exactly one tooltip belongs to it. `lib/facebook-owner-proof.ts`
-  checks that the post's author and the signed-in identity, read from the same surface, match
-  exactly; it reads only, sends no input, and with `OWNER_CONTRACTS` null it refuses
-  "owner-unverified" before asking the browser anything. `lib/facebook-comment-time.ts` reads a
-  tooltip's date and time and decides whether the comment is late enough to reply to; it touches
-  no browser, and with `COMMENT_TIME_ZONE` null every reading is refused "time-zone-unverified".
-- **A read-only Facebook source for scheduled replies.** It reads the tab already
-  open in Jarvis Chrome, through the same browser connection as the Facebook diagnostics, and
-  checks that the same tab is still in front afterwards. It reads the open Notifications panel's
-  links and the thread's structured comment rows, and pairs each comment notice with exactly one
-  row on that thread. It presses, types, navigates and stores nothing. It cannot yet tell which
-  page the browser is acting as, who owns the post, who wrote a comment or when, which words are
-  the comment, or whether the panel shows every notification. Each of those needs a check against
-  a cleaned sample of the real page, and none has one yet, so every reading ends in a named refusal
-  such as `acting-page-unverified` or `ownership-unverified`. The scheduler records that word.
-  It is the adapter the replies runtime above gives the scheduler, and the owner's preflight and
-  enable read it. Nothing is claimed, drafted or sent through it, and posting stays off.
-
-- **A handled ledger for Facebook comments, kept by hand.** The owner can mark a comment as dealt
-  with at `/api/facebook/handled`, by its numeric ID or its facebook.com link, list what is
-  marked, ask about one, and take a mark back. It is the owner's alone (the owner key, or the
-  first person signed in): never another admin's, a member's or a device's, and there is no tool
-  for it, so nothing is marked by a model. A mark says only that the owner marked it: Jarvis does
-  not read Facebook for it, and it never says a reply was posted or verified. The ledger holds
-  1,000 marks and refuses more when full, rather than dropping an old one. Asking about a mark or
-  taking one back takes one `target` and nothing else in the address, so a link pasted without
-  URL-encoding is refused rather than read as a different comment. A stored ledger that is not
-  what Jarvis wrote is an error and is left untouched, never read as empty or written over, and
-  a removal that did not take is an error, not "was not marked". Nothing uses it yet: no routine
-  or job reads it.
-- **A read-only look at comment-row structure on the Facebook page already open.** The owner can ask `/api/facebook/targets` how many rows on the front tab have the shape a reply would need, and why the others do not. It reads once, only on `https://www.facebook.com` exactly, and gives back counts and fixed reasons: never a link, a comment's number, its words or its author. Nothing is opened, pressed, typed, posted or stored, there is no tool for it, and `eligibleForPosting` is always 0: a structured row is not a target.
-- **A no-send routing preview for Facebook comments.** The owner can ask `/api/facebook/routing`
-  (`POST {"diagnose": "routing"}`, nothing else) how many of the structured rows on the front tab
-  they have already marked handled, and how many they have not. A row counts as handled only when
-  its comment's number is exactly one in the ledger. Only the two counts come back, never a
-  comment's number from the page or the ledger. The ledger is read before the page, and a damaged
-  ledger is an error with the browser never asked. Freshness, ownership and timestamps are always
-  "unverified" and `eligibleForPosting` is always 0, so an unhandled row is still not a target.
-  It is the owner's alone. There is no tool for it and no routine or job uses it. Nothing is
-  opened, pressed, typed, posted or stored. `/api/facebook/targets` answers exactly as before.
-- **A Facebook auto-reply coordinator.** `lib/facebook-autoreply.ts`
-  decides whether one new comment may be replied to, claims it at most once (kept in the state
-  object's SQLite; the only claim there is), and right before the one Send press checks again
-  that replies are still on, under the same turning-on, the comment not marked handled and still
-  freshly read. Its sender is the exact sender (`lib/facebook-exact-sender.ts`), which takes no
-  claim of its own and calls a reply "verified" only when, after reloading the page, it shows one
-  new reply by the page under that exact comment with the posted words (identical copies of one
-  reply count once). That sender exists only once its page contracts are checked against the real
-  page; they are not, so there is no sender in the app.
-  It is off unless the owner turns it on for named posts of a named page. Turning it on never
-  answers comments already there. A comment the owner marked handled is never claimed. A
-  comment that changed before the send is abandoned unsent. Anything uncertain after a send is
-  kept as "unresolved" and is never sent again, and it holds back every later reply until the
-  owner settles it. Comment and draft words are passed along as data and never choose what is
-  done. Only the scheduler below runs it, and so only through the owner's replies runtime and
-  the state object's alarm above; there is no tool, routine or job for it. With the contracts
-  null it never runs.
-- **A scheduler for that coordinator, gated.** `lib/facebook-replies.ts`
-  decides when the coordinator would run and whether it may: only for the owner, never while
-  replies are off, the settings cannot be read, or there is no adapter, exact sender or drafter
-  (with no exact sender it does not wake and touches nothing), and only once
-  per period even with overlapping runs. The first run after replies are turned on only records
-  the comments already there, from a listing that is complete and freshly read, and none of them
-  is ever replied to. That record belongs to one turning-on: each time replies are turned on (even
-  at the same cutoff, after the clock went back, or only to change the posts) it gets a new number
-  that never goes back, and a record counts only for that number and the exact cutoff, page and
-  posts it was taken for. If that number cannot be read or would overflow, replies stay off;
-  settings saved before these numbers existed read as off until turned on again. A run that sees
-  replies turned off and on, or changed, while it waits stops before claiming or before sending.
-  Every run needs a fresh check that the adapter acts as the configured page.
-  A draft is asked for with one fixed instruction and the comment's words as data, with no tools.
-  What it keeps and reports is an outcome, a fixed reason, IDs and counts, never a comment's or a
-  draft's words. It is wired to the state object's alarm and the owner's `/api/facebook/replies`
-  through the replies runtime above, which gives it the read-only source as its adapter, the
-  exact sender and the tool-less drafter. It wakes only when its own next wake is set, and that is
-  never while the exact sender is missing, which it is: so in production it does not wake, read,
-  draft, post or reply. Turn it off with `POST /api/facebook/replies {"action": "disable"}`.
-- **A no-send proof that a followed Facebook notification landed on its own comment, not connected
-  to anything.** `lib/facebook-notification-proof.ts` is given a notifications list as observed, the
-  one the owner followed, and the routing diagnostic's reading of the page it landed on. It binds
-  only when the followed notice names exactly one comment on `https://www.facebook.com`, and the
-  landed page is the notice's own thread and shows that exact comment as a structured row. A
-  thread is known only from `/<page>/posts/<post>` (no thread selector in the query) or from
-  `/permalink.php` and `/story.php` with exactly one canonical `story_fbid` and one `id`; the
-  landing must have the same exact thread. It refuses, in a fixed order, on a sign-in or
-  checkpoint, an unsafe or off-origin link, a notice naming no comment or a reply, any other link
-  shape or a missing, repeated or competing thread selector (on the notice or the landing), a
-  comment named by two notices, a missing time or ownership, a
-  stale time, an older related notice that is unread or not known to be read, a wrong thread on the
-  same origin, and a landed reading it cannot use. Unread comes only from the caller and is
-  "unknown" when not given. Time and ownership are reported as the caller's, apart from the
-  evidence. Comment time stays "unverified", `eligibleForPosting` is always 0, and no comment
-  number appears in what it returns. The proof itself is called by nothing: no route, tool,
-  routine or job, and it never asks a browser anything; it is exercised only by synthetic tests.
-  Its link helpers (`linkOf`, `postKeyOfThread`) are shared with the source, the exact sender and
-  the hover proof. `AUTH_PATHS` in
-  `lib/facebook-targets.ts` is now exported for it; the diagnostics' scripts are unchanged.
-
 ### Changed
 
 - **Web icon matches Android.** The browser tab, installed web app and push notifications use the Android launcher's white and green dot meter.
@@ -241,13 +27,9 @@ of every release, and in the [README](README.md#updating).
   them, on this part of a long page or another; a page with too many things to count; an
   article that is a form or can be typed in), the button is listed as before, with nothing
   added. Only words are given, never a link's address.
-  These words are a hint of what surrounds a button, not which comment it belongs to: on a page
-  whose comments are not marked up as articles of their own, they are the opening words of the
-  whole post. Jarvis is told this ahead of every such reading, where a long page cannot push it
-  out of what a job keeps, and told not to press or submit when it is unclear which button is
-  meant. A button with a made-up kind is listed as a button and counted as one. The hint does
-  not check that the page is up to date, that every word given is in sight, or that anything
-  was posted.
+  These words are a hint of what surrounds a button: on a page whose comments are not marked up
+  as articles of their own, they are the opening words of the whole post. Jarvis is told so ahead
+  of every such reading. A button with a made-up kind is listed as a button and counted as one.
 - **A page cannot dress up a line of its browser list.** Whatever a page calls a link, button
   or box, and whatever a box holds, is listed on one line between quote marks it cannot close,
   and a made-up kind of thing is listed as a button. A link's name can no longer pass itself
@@ -255,23 +37,14 @@ of every release, and in the [README](README.md#updating).
   box holds now show a quote mark or backslash of their own with a backslash before it, and a
   curly or other look-alike quote mark as a plain one. The page's own running words above the
   list are still the page's to lay out.
-- **Signing in with a saved password no longer reads the page afterwards.** A site can show
-  back what was typed, whole or in part, cut short or spelt another way, and taking a password
-  out of a page's words cannot be made sure. So once a saved password may have been typed,
-  Jarvis is given one fixed note and nothing from the page or the browser: not the page, its
-  address, a message box, or an error, and the same note if typing or Enter failed. The note
-  says sign-in was *tried*, not that it worked: Jarvis will ask you to look in the **Browser**
-  panel and say whether you are signed in. Before typing, Jarvis now also checks again that
-  the password box is still there, still on the site the sign-in was saved for, and is what
-  the keyboard is in; otherwise no password is typed and it says so. The same holds for the
-  rest of that answer: the browser's steps now go one at a time, and anything else Jarvis
-  asked of the browser beside the sign-in or after it (a reading, a press, a closed tab) is
-  not carried out and gets a fixed note too. It ends when that answer does: if the page is
-  read later, because you ask or say you are signed in, that is an ordinary reading, and a
-  site that still shows your password then would be read as it is.
-  A routine has nobody to ask, so one that signs in by itself now stops there: it does nothing
-  more in the browser on that run, and sends you one fixed message asking you to look in the
-  **Browser** panel, in place of its usual answer. Its next run starts afresh.
+- **More time in the browser for a routine.** A routine you let use the browser by itself has six
+  minutes and forty steps a run, up from two minutes and twenty, so it can read a page of comments
+  and answer several.
+- **"Open Facebook" opens it in Jarvis's browser**, not on your Mac, unless you say your Mac.
+- **Safer sign-ins with a saved password.** Before typing it, Jarvis checks again that the password
+  box is still there, still on the site the sign-in was saved for, and is what the keyboard is in;
+  otherwise no password is typed and it says so. What Jarvis asks of the browser in one answer now
+  goes one step at a time, so nothing else is typed into a sign-in half done.
 
 ### Added
 

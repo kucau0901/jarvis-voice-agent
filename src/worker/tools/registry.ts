@@ -41,7 +41,6 @@ import { stateStub } from "../lib/state-client.ts";
 import { isTheirs, OWNER, voiceWho } from "../lib/context.ts";
 import { researchFor, type Job } from "../lib/jobs.ts";
 import type { Attached } from "../lib/photos.ts";
-import type { BrowserAlone } from "../lib/browser.ts";
 
 /**
  * The tools the delegation router may call.
@@ -84,14 +83,8 @@ export interface ToolContext {
    * tools/browser.ts checks on every call. Absent for everyone else.
    */
   browserSites?: readonly string[];
-  /**
-   * One run's own state with the browser, a person's (lib/router.ts run) or
-   * a routine's (made with its sites and never without them): what holds the
-   * browser for the rest of the run once a saved password may have been
-   * typed, and stops a routine's, which has nobody there to look
-   * (lib/browser.ts BrowserAlone). Without it no saved sign-in is typed.
-   */
-  browserAlone?: BrowserAlone;
+  /** The run's browser call before this one: they go one at a time (tools/browser.ts inTurn). */
+  browserTurn?: { last: Promise<unknown> };
   /**
    * The tools the router was offered for this question: what a panel's tile
    * may be wired to, its reading only to one that only reads (tools/panels.ts).

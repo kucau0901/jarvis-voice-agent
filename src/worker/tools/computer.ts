@@ -176,7 +176,8 @@ export const computer: Tool = {
   name: "computer",
   scope: "computer",
   description:
-    "The user's own Macs, where the Jarvis app runs with control on. Only when they ask for something on their Mac. " +
+    "The user's own Macs, where the Jarvis app runs with control on. Only when they ask for something on their Mac " +
+    "(a website to open is for browser_open, if you have it). " +
     "'list' their Macs; 'look' at an app by its name in text (null: the one in front), where it is, behind their own or not " +
     "(numbered elements; picture true for its window); 'do' one act in the app last looked at: press element N, type into its " +
     "focused field, key a combo like 'cmd+t', scroll up/down, open an app by name or an https address (it opens behind); 'front' " +
