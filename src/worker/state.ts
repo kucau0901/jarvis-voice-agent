@@ -73,6 +73,7 @@ import { ChatGptPlan, type PlanFailure } from "./lib/chatgpt-plan.ts";
 import { Move } from "./lib/move.ts";
 import { Vault, type SavedLogin } from "./lib/vault.ts";
 import { Spots } from "./lib/spots.ts";
+import { FirmwareStore } from "./lib/firmware.ts";
 
 /** Chore points, per person (lib/relays.ts award). */
 const POINTS = "chore:points";
@@ -1059,6 +1060,28 @@ export class JarvisState extends DurableObject<Env> {
 
   spotRemove(person: string, slug: string) {
     return new Spots(this.ctx.storage).remove(person, slug);
+  }
+
+  /* ---------- the wall panels' firmware (lib/firmware.ts) ---------------- */
+
+  firmwareList() {
+    return new FirmwareStore(this.ctx.storage).list();
+  }
+
+  firmwareAdd(bytes: Uint8Array, now: number) {
+    return new FirmwareStore(this.ctx.storage).add(bytes, now);
+  }
+
+  firmwareUse(id: string) {
+    return new FirmwareStore(this.ctx.storage).use(id);
+  }
+
+  firmwareRemove(id: string) {
+    return new FirmwareStore(this.ctx.storage).remove(id);
+  }
+
+  firmwareBytes(id: string, from: number) {
+    return new FirmwareStore(this.ctx.storage).bytes(id, from);
   }
 
   /* ---------- moving a whole Jarvis to another place (lib/move.ts) ---------------- */

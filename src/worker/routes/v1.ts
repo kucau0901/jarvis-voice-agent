@@ -19,6 +19,7 @@ import { handleSites } from "./sites.ts";
 import { handleComputer } from "./computer.ts";
 import { handleHouse } from "./house.ts";
 import { handleSpots } from "./spots.ts";
+import { handlePanelFirmware } from "./firmware.ts";
 
 import * as devices from "../lib/devices.ts";
 import { handleLiveUsage } from "./usage.ts";
@@ -490,6 +491,9 @@ export async function handleV1(
   if (url.pathname === "/api/v1/devices") return handleDevices(req, env, principal);
   // An MCP client's OAuth (routes/oauth.ts): allowing it makes a device of the person's.
   if (url.pathname === "/api/v1/devices/connect") return handleConnect(req, env, principal);
+
+  // A wall panel's own firmware: which is the latest, and its bytes.
+  if (url.pathname === "/api/v1/firmware" || url.pathname === "/api/v1/firmware/image") return handlePanelFirmware(req, env, url);
 
   // Alerts: open screens, notifications, and asking Jarvis to tell you something.
   const alerts = await handleAlertApi(req, env, url, principal);

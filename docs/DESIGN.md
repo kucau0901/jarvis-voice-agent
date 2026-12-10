@@ -3393,6 +3393,21 @@ someone is using is seen: the notification is in front of them. An idle or
 locked computer is not, however open the window, or an alert would stop at a
 desk nobody is at instead of going on to the phone.
 
+### The wall panel's firmware
+
+A wall panel is screwed to a wall, so it updates itself, from the one address it
+already knows and holds a token for ([api.md](api.md#wall-panel-firmware),
+`lib/firmware.ts`). The image is kept in the Durable Object: a bucket for it would be a
+new binding, a step for everyone who updates Jarvis. It is kept in pieces of 1 MiB,
+because a stored value may be 2 MB and an image is more, and given out a piece at a time,
+so a panel on a weak signal goes on from where it was cut off. The pieces are text
+(base64url), a third larger than the bytes, because a move to another Jarvis carries only
+what JSON does (`lib/move.ts`). And the file says for itself which project, chip and
+version it is, and ends in its own hash: nothing is typed in by hand, and another
+project's build, another chip's, or one cut short is refused before any panel sees it.
+That is checked in the object too, which has more processor time than a Worker on the
+free plan.
+
 ## Security
 
 Every `/api/*` route is gated by the owner key or a device token. The

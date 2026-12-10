@@ -6,6 +6,7 @@ import { speakText } from "../alerts";
 import { SectionMenu, type NavGroup } from "./sections";
 import { ChatGptPlan } from "./ChatGptPlan";
 import { exportSection, moveSection } from "./Export";
+import { firmwareSection } from "./Firmware";
 import { Skills } from "./Skills";
 import { Components } from "./Components";
 
@@ -13,7 +14,7 @@ import { Components } from "./Components";
 const NAV: NavGroup[] = [
   ["Connections", ["chatgpt", "openai", "car", "home", "hermes", "browser", "workshop", "google", "spotify", "maps", "cameras", "mcp", "skills", "components"]],
   ["How Jarvis behaves", ["router", "voice", "screen", "alerts", "locale"]],
-  ["Access and advanced", ["usage", "owner", "devices", "export", "move", "advanced"]],
+  ["Access and advanced", ["usage", "owner", "devices", "firmware", "export", "move", "advanced"]],
 ];
 const SECTION_KEY = "jarvis.settings.section";
 const LOUD_LABEL: Record<Loudness, string> = { normal: "Normal", louder: "Louder", loudest: "Loudest" };
@@ -191,7 +192,7 @@ export class Settings {
     this.el.querySelector(".setbody")!.prepend(this.plan.el);
     this.skills = new Skills(key, () => this.buildNav());
     this.components = new Components(key, () => this.buildNav());
-    this.el.querySelector(".setbody")!.append(this.skills.el, this.components.el, exportSection(key), moveSection(key));
+    this.el.querySelector(".setbody")!.append(this.skills.el, this.components.el, firmwareSection(key, () => this.buildNav()), exportSection(key), moveSection(key));
     this.renderLoud();
     this.el.querySelector(".hear")!.addEventListener("click", () => void this.hearLoud());
     this.buildNav();

@@ -16,6 +16,7 @@ import { carCommand } from "../src/worker/tools/tessie.ts";
 import { sha256Hex } from "../src/worker/lib/devices.ts";
 import { dayOf } from "../src/worker/lib/usage.ts";
 import { memorySql } from "./sql.ts";
+import { build } from "./fake-firmware.ts";
 
 registerHooks({
   resolve(spec, ctx, next) {
@@ -1047,6 +1048,20 @@ console.log("\nWatch the house, switched on in Settings, wakes the alarm (state.
     await storage.delete("propallow:owner");
   }
   await jarvis.putSettings({ HOUSE_WATCH: null, HA_BASE_URL: null, HA_TOKEN: null });
+}
+
+console.log("\nthe wall panels' firmware (lib/firmware.ts): each pass-through forwards all it is given");
+{
+  const file = await build({ version: "v1", size: 2_000_000 });
+  const f = await jarvis.firmwareAdd(file, 4242);
+  const id = typeof f === "string" ? "" : f.id;
+  check("uploaded: checked, kept and the latest, with when", typeof f !== "string" && f.version === "v1" && f.at === 4242 && JSON.stringify(await jarvis.firmwareList()) === JSON.stringify([f]), f);
+  check("why another file is not, in words", /not firmware/.test(String(await jarvis.firmwareAdd(new Uint8Array(99), 4243))));
+  const piece = await jarvis.firmwareBytes(id, 1_999_990);
+  check("its bytes, from where asked", piece?.length === 10 && piece.every((b, i) => b === file[1_999_990 + i]), piece?.length);
+  await jarvis.firmwareAdd(await build({ version: "v2" }), 4244);
+  check("the one named made the latest", (await jarvis.firmwareUse(id))?.version === "v1" && (await jarvis.firmwareList()).map((x) => x.latest).join() === "false,true");
+  check("the one named removed", (await jarvis.firmwareRemove(id)) && (await jarvis.firmwareList()).map((x) => x.version).join() === "v2");
 }
 
 console.log("\non standby (JARVIS_STANDBY): everything kept, nothing done on its own clock");

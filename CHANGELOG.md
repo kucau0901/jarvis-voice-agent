@@ -48,6 +48,10 @@ of every release, and in the [README](README.md#updating).
 
 ### Added
 
+- **Wall panel firmware.** Upload a new version of the ESP32-P4 wall panel's firmware in
+  Settings → Wall panel firmware, and the panels install it by themselves, at the time set on
+  each, or at once from the panel's Settings. The three newest are kept, to go back to one. A
+  file that is not the wall panel's firmware, or was cut short, is refused, saying why.
 - **Hand long questions to a job** (Settings → Advanced, off by default). When a question you
   ask yourself in the app, by live voice or typed with nothing attached, runs out of steps
   after only looking through your own things (your notes, say, but not mail or anything else

@@ -16,6 +16,7 @@ import { handleTts } from "./routes/tts.ts";
 import { handleMcp } from "./routes/mcp.ts";
 import { handleBot, handleSkills } from "./routes/skills.ts";
 import { handleComponents, handleReport } from "./routes/components.ts";
+import { handleFirmware } from "./routes/firmware.ts";
 import { handleBrowser } from "./routes/browser.ts";
 import { handleMemory } from "./routes/memory.ts";
 import { handleMap } from "./routes/map.ts";
@@ -287,6 +288,8 @@ async function route(
       return await handleSkills(req, env, principal);
     case "/api/components":
       return await handleComponents(req, env, principal);
+    case "/api/firmware":
+      return await handleFirmware(req, env);
     case "/api/browser/screen":
     case "/api/browser/input":
     case "/api/browser/logins":

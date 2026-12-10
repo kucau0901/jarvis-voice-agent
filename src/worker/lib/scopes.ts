@@ -307,6 +307,13 @@ export function requiredScope(pathname: string, method: string): RouteRequiremen
     // Components, their keys, what each offers and who reaches it (routes/components.ts): an admin's too.
     case "/api/components":
       return "owner";
+    // What runs on the household's wall panels (routes/firmware.ts): an admin's to upload and choose…
+    case "/api/firmware":
+      return "owner";
+    // …and any panel's to fetch, whatever its token reaches: there is nothing of anyone's in it.
+    case "/api/v1/firmware":
+    case "/api/v1/firmware/image":
+      return "any";
 
     // Diagnostics, the stored probe runs, the data export and moving another Jarvis here are the owner's business.
     case "/api/export":
