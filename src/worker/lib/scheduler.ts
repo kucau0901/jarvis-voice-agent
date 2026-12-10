@@ -374,7 +374,7 @@ export class Scheduler {
 
   /**
    * Run everything due. Returns when to wake next. A routine's question may
-   * take two minutes: with `held` it is put there, to go on by itself while the
+   * take minutes: with `held` it is put there, to go on by itself while the
    * rest of what is due is done (state.ts), else waited for.
    */
   async tick(now = Date.now(), held?: Promise<void>[]): Promise<number | null> {

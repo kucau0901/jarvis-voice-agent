@@ -24,6 +24,8 @@ export const MAX_STEPS = 6;
 export const BROWSER_MAX_STEPS = 20;
 /** And for a routine, which nobody is waiting for. */
 export const ROUTINE_MAX_STEPS = 15;
+/** In the browser: finding what is new and answering each of it is five or so hops a reply. */
+export const ROUTINE_BROWSER_STEPS = 40;
 
 /** What a question cost, summed over every hop, and reported with the answer. */
 interface Usage {
@@ -85,6 +87,8 @@ export interface LoopDeps {
   prepare(): Promise<{ model: string; input: unknown; save(): Promise<void> }>;
   /** Hops this question may take, when not MAX_STEPS. */
   steps?: number;
+  /** And once it is in the browser or on a Mac, when not BROWSER_MAX_STEPS. */
+  browserSteps?: number;
   /** One model hop. `last`: out of hops, so with no tools, told to answer from what it has. */
   ask(model: string, input: unknown, previousResponseId: string | undefined, last?: true): Promise<Reply>;
   /** Run the tools asked for; returns the next hop's input. */
@@ -169,7 +173,7 @@ export async function routerLoop(deps: LoopDeps): Promise<void> {
 
   try {
     // A browser or a Mac is used a look and a press at a time.
-    const most = () => (used.some((name) => name.startsWith("browser_") || name === "computer") ? BROWSER_MAX_STEPS : (deps.steps ?? MAX_STEPS));
+    const most = () => (used.some((name) => name.startsWith("browser_") || name === "computer") ? (deps.browserSteps ?? BROWSER_MAX_STEPS) : (deps.steps ?? MAX_STEPS));
     for (let step = 0; step < most(); step++) {
       if (signal.aborted) {
         // Cut off between hops: what the hops so far spent still counts.

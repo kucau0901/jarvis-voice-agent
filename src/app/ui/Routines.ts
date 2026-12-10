@@ -168,7 +168,7 @@ export class Routines {
   /**
    * "Run now", shown on the routine's own row: the button off and "Running…"
    * until the run is recorded (its lastRun from when it was queued), then the
-   * list drawn again with what it did. A run takes up to two minutes
+   * list drawn again with what it did. A run takes up to six minutes
    * (askForRoutine), so it is watched for a little longer than that.
    */
   private async run(r: RoutineView, btn: HTMLButtonElement, row: HTMLElement): Promise<void> {
@@ -179,7 +179,7 @@ export class Routines {
     try {
       const { routine } = (await api(this.key, "POST", "/api/v1/routines/run", { id: r.id })) as { routine: RoutineView & { pending?: { at: number } } };
       const since = routine.pending?.at;
-      for (let waited = 0; since !== undefined && waited < 150_000 && row.isConnected; waited += 4000) {
+      for (let waited = 0; since !== undefined && waited < 390_000 && row.isConnected; waited += 4000) {
         await new Promise((ok) => setTimeout(ok, 4000));
         const { routines } = (await api(this.key, "GET", "/api/v1/routines")) as { routines: RoutineView[] };
         const now = routines.find((x) => x.id === r.id);

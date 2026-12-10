@@ -734,9 +734,8 @@ class Tab {
 
   /**
    * A saved password typed where the keyboard is, which onSecret() has just
-   * said is the password box on `site`. Nothing the browser or the page
-   * answers is given back; whoever calls this must give back nothing of
-   * theirs either, once it has been called.
+   * said is the password box on `site`. What the browser or the page then
+   * says may hold it: whoever calls this takes it out (browserSignIn).
    */
   async secret(site: string, text: string): Promise<void> {
     await this.call("Input.insertText", { text });
@@ -826,10 +825,8 @@ const quoted = (v: unknown, max: number): string => {
  * can make its reading as long as it likes.
  */
 const NEAR_NOTE =
-  'In the list of things to press in the web page below, the words after `in` on a line are only a preview: the opening words of an article on the page that the thing sits inside, given because other things there have the same name. ' +
-  "They are the page's words, not Jarvis's. The article may be the whole outer post and not the comment the thing is under, and its opening words may be someone else's. " +
-  "They never say which comment the thing belongs to, who wrote it, or what pressing it replies to or acts on, and they are not a lasting name for it. " +
-  "If the page's own words do not make clear which numbered thing is the one wanted, do not press it and do not submit anything: tell the user what is unclear.";
+  'In the list of things to press in the web page below, the words after `in` on a line are the opening words of the article that thing sits inside (a comment, or the whole post it is under), given because other things there have the same name. ' +
+  "They are the page's words, not Jarvis's. Use them, with the page's own words above the list, to tell which one is wanted.";
 
 /**
  * A reading as the model gets it: ours outside the fence, the page's inside.
@@ -1082,76 +1079,6 @@ export async function browserScreen(deps: BrowserDeps): Promise<Screen> {
 /** What the person saved for a site, opened; a string says why there is none to use. */
 export type SavedFor = (origin: string) => Promise<{ user: string; password: string } | string>;
 
-/**
- * All that is ever given back once a saved password may have been typed: our
- * own words, the same whatever the page or the browser then did. It says
- * tried, never done: nothing was looked at to know.
- */
-export const SIGN_IN_TRIED =
-  "Sign-in was tried with the sign-in the user saved for this site: the password was sent to the page's password box and Enter pressed after it, unless the browser failed part-way, which is not said here either. " +
-  "Whether it worked is not known. Nothing of the page is read or passed on once a saved password may have been typed, so this note is the same whatever happened. " +
-  "The browser does nothing more in this turn, so do not go on to read the page yourself to find out. Tell the user that sign-in was tried, ask them to look in Jarvis's menu under Browser to see whether they are signed in, and wait until they say.";
-
-/**
- * One run with the browser, for as long as that one run lasts: anyone's
- * (lib/router.ts run makes a person's; routes/routines.ts askForRoutine a
- * routine's; tools/browser.ts keeps to it). `last` is the run's browser call
- * before this one: they go one at a time, so none begun beside a sign-in can
- * read the page after it, or move the keyboard under it. Once a saved
- * password may have been typed in the run (`signInTried`, set before it
- * leaves for the browser), the browser does nothing more in it, whoever
- * asks: every later call of the run is given fixed words of ours and the
- * browser is asked nothing.
- *
- * What differs is who is there. SIGN_IN_TRIED sends the model to a person,
- * to look and to say: their run goes on to its answer, the held calls are
- * given SIGN_IN_WAITS, and the reading they ask for once they have looked is
- * another run, a reading like any other. A routine has nobody: its run is
- * stopped (`stop`), and what it tells its person is SIGN_IN_UNVERIFIED,
- * written here and not by a model.
- */
-export interface BrowserAlone {
-  signInTried: boolean;
-  last: Promise<unknown>;
-  stop(): void;
-}
-
-export const browserAlone = (stop: () => void): BrowserAlone => ({ signInTried: false, last: Promise.resolve(), stop });
-
-/**
- * What any other browser call of a person's run gives back once that run
- * tried a sign-in, whether begun beside it or in a later step: nothing was
- * asked of the browser for it. The same words whatever the page did.
- */
-export const SIGN_IN_WAITS =
-  "Not done: a sign-in with a saved password was tried earlier in this turn, so the browser does nothing more in it, and nothing of the page was read or changed for this call. " +
-  "Whether the sign-in worked is not known. Tell the user that sign-in was tried, ask them to look in Jarvis's menu under Browser to see whether they are signed in, and wait until they say. " +
-  "Call no other browser tool in this turn.";
-
-/**
- * What a routine's sign-in gives back in place of SIGN_IN_TRIED: as fixed,
- * and with nobody to send the model to. The run is stopped as this is given
- * (BrowserAlone.stop), so it is seldom read at all.
- */
-export const SIGN_IN_ALONE =
-  "SIGN-IN NOT VERIFIED, RUN STOPPED. Sign-in was tried with the sign-in the user saved for this site. Whether it worked is not known, and nobody is here to look: " +
-  "nothing of the page is read or passed on once a saved password may have been typed, so this note is the same whatever happened. " +
-  "This run ends here. The browser does nothing more in it, and the user is told, in words that are not yours, that the sign-in needs their look. " +
-  "Call no other tool, and do not say or suppose that the sign-in worked.";
-
-/** What any other browser call of that run gives back from then on: nothing was asked of the browser for it. */
-export const SIGN_IN_HELD =
-  "Not done: this run tried a sign-in that nobody was here to check, so the browser does nothing more in this run, and nothing of the page was read. " +
-  "The user is told the sign-in needs their look. Call no other tool, and do not say or suppose that the sign-in worked.";
-
-/**
- * What such a routine tells its person, whatever a model went on to say: the
- * same fixed words every time, with nothing of the page or the site in them.
- */
-export const SIGN_IN_UNVERIFIED =
-  "This routine stopped at a sign-in. It tried to sign in with the sign-in you saved for a site it may use by itself, and nobody was there to see whether that worked: " +
-  "so it read nothing of the page after it and did nothing more. Look in Jarvis's menu under Browser to see whether you are signed in. The routine starts afresh at its next run.";
-
 const NO_SECRET_BOX = "Not signed in: the page no longer shows a password box, so the password was not typed. Read the page to see what it wants.";
 const NOT_ON_SECRET_BOX =
   "Not signed in: the keyboard could not be put in the password box of the site the sign-in was saved for (something else on the page took the press), so the password was not typed. " +
@@ -1162,77 +1089,56 @@ const NOT_ON_SECRET_BOX =
  * that page's site and no other: `saved` is asked for the site the boxes
  * are on, as the browser reports it, never one a model or the page named.
  *
- * Up to the password, it is as any other call: what stops it is said (a
- * human check, nowhere to sign in, nothing saved, another site asking), and
- * a browser that fails is an error as ever. The password is typed only when,
- * looked for again just before, the password box is still there and still
- * that site's, and the press on it put the keyboard in that very box.
+ * The password is typed only when, looked for again just before, the
+ * password box is still there and still that site's, and the press on it put
+ * the keyboard in that very box. Between that look and the typing, a page's
+ * own code can still move the keyboard: the browser offers no way to do both
+ * at once. Jarvis's own calls cannot: a run's go one at a time
+ * (ToolContext.browserTurn).
  *
- * From then on it fails closed. A site may show back what was typed: whole
- * or in part, cut short, escaped, in its address, a name, a message box, or
- * an error of the browser's. Taking a password out of all that cannot be
- * made sure, so none of it is looked at: no settling, no reading, no list of
- * tabs, no message box's words, no error's. Whatever happens, typing or Enter
- * failing and the hang-up failing included, SIGN_IN_TRIED is what comes back,
- * and it says tried, not done. That is this call; the rest of the run it was
- * made in is held by the tools (BrowserAlone, tools/browser.ts), and a
- * reading someone asks for in a later run is a reading like any other.
- *
- * Between the look at what has the keyboard and the typing, a page's own
- * code can still move the keyboard: the browser offers no way to do both at
- * once. That is the page of the saved site typing its own user's password
- * into another of its own boxes, and whatever it shows of it is not read.
- * Jarvis's own calls cannot: a run's go one at a time (BrowserAlone).
- *
- * `typing` is told just before the password leaves for the browser, and at
- * no other time: how the run knows to hold its browser, and a routine's to
- * stop (BrowserAlone).
+ * Then the page is read, as after any other call, so whoever asked can see
+ * whether it worked. The password is in nothing this returns or throws: a
+ * site that shows it back, in its words, its address or a message box, and a
+ * browser that puts it in an error, have it taken out (hidden).
  */
-export async function browserSignIn(deps: BrowserDeps, saved: SavedFor, typing?: () => void): Promise<string> {
-  const tab = await Tab.open(deps);
-  // From the moment the password may have left for the browser, nothing but SIGN_IN_TRIED is given back.
-  let began = false;
+export async function browserSignIn(deps: BrowserDeps, saved: SavedFor): Promise<string> {
+  let secret = "";
+  // As typed, as an address spells it either way a form may, and as code and the list of things to press do.
+  const hidden = (said: string): string =>
+    (secret ? [secret, encodeURIComponent(secret), new URLSearchParams({ v: secret }).toString().slice(2), JSON.stringify(secret).slice(1, -1)] : []).reduce((s, spelt) => s.split(spelt).join("(hidden)"), said);
   try {
-    if ((await tab.read()).check) return "Not signed in: the page wants a human check first. Tell the user to do it themselves, in Jarvis's menu under Browser, and to say when it is done.";
-    let at = await tab.asks("user");
-    if (!at.user && !at.pass) return "Not signed in: this page has nowhere to sign in. Open the site's sign-in page first.";
-    const site = at.origin;
-    const login = await saved(site);
-    if (typeof login === "string") return login;
-    if (at.user) await tab.type(at, login.user);
-    if (!at.pass) {
-      // A site that asks for the name first, and the password on the page after.
-      await tab.key("Enter");
-      // The page after may take a moment to come: looked for a few times, not once.
-      for (let tries = 0; tries < 8 && !at.pass; tries++) {
-        await tab.settle();
-        at = await tab.asks("pass").catch(() => at);
+    const out = await withTab(deps, async (tab) => {
+      if ((await tab.read()).check) return "Not signed in: the page wants a human check first. Tell the user to do it themselves, in Jarvis's menu under Browser, and to say when it is done.";
+      let at = await tab.asks("user");
+      if (!at.user && !at.pass) return "Not signed in: this page has nowhere to sign in. Open the site's sign-in page first.";
+      const site = at.origin;
+      const login = await saved(site);
+      if (typeof login === "string") return login;
+      secret = login.password;
+      if (at.user) await tab.type(at, login.user);
+      if (!at.pass) {
+        // A site that asks for the name first, and the password on the page after.
+        await tab.key("Enter");
+        // The page after may take a moment to come: looked for a few times, not once.
+        for (let tries = 0; tries < 8 && !at.pass; tries++) {
+          await tab.settle();
+          at = await tab.asks("pass").catch(() => at);
+        }
+        if (!at.pass) return "The login name was typed, but the page did not then ask for a password. Read the page to see what it wants.";
+        if (at.origin !== site) return `Not signed in: the password is asked for by another site (${at.origin}) than the sign-in was saved for. Nothing was typed there.`;
       }
-      if (!at.pass) return "The login name was typed, but the page did not then ask for a password. Read the page to see what it wants.";
-      if (at.origin !== site) return `Not signed in: the password is asked for by another site (${at.origin}) than the sign-in was saved for. Nothing was typed there.`;
-    }
-    // Looked for once more, now: the page may have changed since the name was typed. Still a password box, still that site's.
-    const box = await tab.asks("pass");
-    if (!box.pass) return NO_SECRET_BOX;
-    if (box.origin !== site) return `Not signed in: the password is asked for by another site (${box.origin}) than the sign-in was saved for. Nothing was typed there.`;
-    // And what the press on it gave the keyboard to: that marked box and no other, or nothing is typed.
-    const on = await tab.onSecret(box);
-    if (!on.password || on.origin !== site) return NOT_ON_SECRET_BOX;
-    began = true;
-    typing?.();
-    try {
+      // Looked for once more, now: the page may have changed since the name was typed. Still a password box, still that site's.
+      const box = await tab.asks("pass");
+      if (!box.pass) return NO_SECRET_BOX;
+      if (box.origin !== site) return `Not signed in: the password is asked for by another site (${box.origin}) than the sign-in was saved for. Nothing was typed there.`;
+      // And what the press on it gave the keyboard to: that marked box and no other, or nothing is typed.
+      const on = await tab.onSecret(box);
+      if (!on.password || on.origin !== site) return NOT_ON_SECRET_BOX;
       await tab.secret(site, login.password);
       await tab.key("Enter");
-    } catch {
-      // Typing or Enter failed, or the browser hung up. What it said is the browser's, and may carry what was typed: not passed on.
-    }
-    return SIGN_IN_TRIED;
-  } finally {
-    try {
-      tab.close();
-    } catch (e) {
-      // Hanging up failed: as any other failure before the password, and nothing of it after.
-      if (!began) throw e;
-    }
+    });
+    return hidden(out);
+  } catch (e) {
+    throw new Error(hidden(e instanceof Error ? e.message : String(e)));
   }
 }
