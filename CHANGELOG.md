@@ -17,6 +17,12 @@ of every release, and in the [README](README.md#updating).
 
 ## [Unreleased]
 
+### Added
+
+- **Jarvis's voice on a speaker in the house.** A wall panel can have Jarvis's answers come out of
+  one of Home Assistant's speakers instead of its own, which is small. The panel lists them and
+  picks one; it needs panel firmware 0.3.0 or later, Home Assistant set up, and the Home permission.
+
 ## [2.15.0] - 2026-12-11
 
 ### Changed
