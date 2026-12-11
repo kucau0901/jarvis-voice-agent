@@ -18,6 +18,7 @@ import { handleProjects } from "./projects.ts";
 import { handleSites } from "./sites.ts";
 import { handleComputer } from "./computer.ts";
 import { handleHouse } from "./house.ts";
+import { handleSpeakers } from "./speakers.ts";
 import { handleSpots } from "./spots.ts";
 import { handlePanelFirmware } from "./firmware.ts";
 
@@ -520,6 +521,10 @@ export async function handleV1(
   // The house: what Jarvis's component in Home Assistant watches, and what changed.
   const house = await handleHouse(req, env, url, principal);
   if (house) return house;
+
+  // The house's speakers, for a wall panel to have Jarvis's voice come out of one.
+  const speakers = await handleSpeakers(req, env, url);
+  if (speakers) return speakers;
 
   // A person's places, for their phone to tell Jarvis they arrived at or left.
   const spots = await handleSpots(req, env, url, principal);

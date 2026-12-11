@@ -151,7 +151,7 @@ existence, or argued around.
 | `memory.write` | `remember`, `forget`. |
 | `car.read` | `car_state`, `directions`. |
 | `car.control` | `car_command` — including unlock and sending a destination. |
-| `home` | Home Assistant, `show_camera`, `look_at_camera`, `/api/camera`. |
+| `home` | Home Assistant, `show_camera`, `look_at_camera`, `/api/camera`, [`/api/v1/speakers`](#speakers). |
 | `hermes` | `ask_hermes`: Hermes can run commands on its machine, so sharing the house never shares it. A device made before 2.0 with `home` keeps it. |
 | `browser` | `browser_open`, `browser_read`, `browser_press`, `browser_fill`, `browser_close_tab`, `browser_sign_in`, `browser_show`, and the app's Browser panel (`/api/browser/screen`, `/api/browser/input`, and `/api/browser/logins` for a person's saved sign-ins and `/api/browser/alone` for the sites their routines may use it on, both never a device's): a full browser Jarvis drives, signed in wherever the family signed it in ([DESIGN.md](DESIGN.md#the-browser)). No role has it but an admin's and no device has it unless ticked (a `*` device has every scope, this one too); in a routine only on the sites its maker chose; never in an approved step of a job, or over Telegram. |
 | `computer` | `computer`: the token's person's own Macs, through the Jarvis desktop app, where they turned control on: a command run as them, an app opened, the screen looked at, a press or typing, or a command put to them as a card to pin for their routines (`pin`) ([DESIGN.md](DESIGN.md#the-mac)). No role has it but an admin's; never in a routine's question (a routine runs only a command its person pinned, by code, at a time: [Routines](#routines)), a job, an approved step, a Home tile, over Telegram or for a bot; never used by a device, whatever it holds. On a device it marks one of its person's Macs (the desktop app makes it, with `alerts`), which uses it only to send what came of a build their tap started (`POST /api/v1/computer/build`), and to say that a command it ran in the background ended (`POST /api/v1/computer/command`); a `*` device is not one. The approved steps that reach a Mac are that build, and keeping a pinned command from its card (`mac_pin_keep`, which runs nothing), each of which needs `computer` at the tap. |
@@ -362,6 +362,47 @@ What else comes back, as JSON with an `error`:
 | `404` | That version is no longer kept, or `from` is not a byte of it. Start over from `GET /api/v1/firmware`. |
 | `423` | The sign-in used is locked on a shared screen: a panel's own token never is. |
 | `429` | Over the device's [limits](#limits), which these requests count towards. Wait `Retry-After`. |
+
+## Speakers
+
+A wall panel's own speaker is small. With `home`, it can have what Jarvis says
+come out of one of Home Assistant's speakers: the panel keeps the sound and
+serves it on the home network, and Jarvis asks Home Assistant to have the
+speaker fetch it there.
+
+```http
+GET /api/v1/speakers
+```
+
+```json
+{ "speakers": [{ "id": "media_player.study", "name": "Study", "available": true }] }
+```
+
+Every media player that can play what it is sent, by name.
+
+```http
+POST /api/v1/speakers
+Content-Type: application/json
+
+{ "id": "media_player.study", "action": "play", "url": "http://192.168.1.20:8081/4be1…07.wav" }
+```
+
+`url` is a WAV file, plain `http` at a private IPv4 address. Add `"live": true`
+for one with no end, such as a conversation as it happens; it plays until
+`{"id", "action": "stop"}`. A clip is played as an announcement where the
+speaker can do that, so music goes on after it.
+
+`{"ok": true}` means Home Assistant took the request, not that the speaker is
+playing: a speaker that is to play it fetches `url` within a few seconds. Not
+fetched in ten, play it yourself.
+
+| Status | What it means to a panel |
+|---|---|
+| `400` | `url` is not at home, or there is no speaker by that `id`. |
+| `403` | The token has no `home`, with `"need": "home"`. |
+| `409` | That speaker is not available now. |
+| `502` | Home Assistant could not be reached, or refused. |
+| `503` | Home Assistant is not set up. |
 
 ## Photos
 

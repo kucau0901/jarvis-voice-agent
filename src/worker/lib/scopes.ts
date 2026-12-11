@@ -290,6 +290,9 @@ export function requiredScope(pathname: string, method: string): RouteRequiremen
     case "/api/v1/house/watch":
     case "/api/v1/house/events":
       return "home";
+    // The house's speakers, which a wall panel has Jarvis's voice come out of (routes/speakers.ts).
+    case "/api/v1/speakers":
+      return "home";
     case "/api/camera":
       return "home";
 
