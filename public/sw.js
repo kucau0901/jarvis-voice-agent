@@ -114,7 +114,7 @@ self.addEventListener("push", (event) => {
       body: a.text || "",
       tag: a.id || undefined,
       data: { id: a.id || "" },
-      icon: "/icons/icon-192.png?v=android-meter",
+      icon: "/icons/icon-192.png?v=black-shape",
       timestamp: typeof a.at === "number" ? a.at : Date.now(),
     }),
   );
