@@ -3,6 +3,7 @@ import {
   FORMAT_MIME,
   MAX_SPEAK_CHARS,
   audioExtension,
+  echoesHints,
   speakable,
   speechChunks,
   recognitionHints,
@@ -72,6 +73,26 @@ console.log("\nrecognition hints");
   check("nothing saved: still Jarvis", recognitionHints(null) === "Names that may come up: Jarvis.");
 }
 
+console.log("\nits own hints are not something said");
+{
+  const hints = "Names that may come up: Jarvis, home, Riverside School, Bean & Leaf Cafe, Dr. Lim, Ayesha.";
+  const echo = (t: string) => echoesHints(t, hints);
+  check("the hints read back", echo(hints));
+  check("…in other case and punctuation", echo("names that may come up - jarvis; home; riverside school; bean and leaf cafe; dr lim; ayesha"));
+  check("…cut off after a name", echo("Names that may come up: Jarvis, home, Riverside School,"));
+  check("…cut off inside a name", echo("Names that may come up: Jarvis, home, Riv"));
+  check("…cut off before any name", echo("Names that may come up:"));
+  check("…with a letter wrong, missing or extra, as it was in use", echo("Names that may come up: Jarvis, home, Riversyde School, Bean & Leaf Caf, Dr. Lim, Ayeshah."));
+  check("…over and over, or with names left out", echo("Names that may come up: Jarvis, Jarvis. Names that may come up: Ayesha, home."));
+  // What anyone says, to any device, is heard as it always was.
+  check("names, however many, are a request or an answer", ["Jarvis", "Home.", "Riverside School", "Jarvis, home.", "Jarvis, home, Riverside School, Bean & Leaf Cafe, Dr. Lim, Ayesha."].every((t) => !echo(t)));
+  check("so is a sentence with names in it", !echo("Jarvis, how far is home from Riverside School?"));
+  check("…one that opens nearly as the hints do", ["Names", "Names that may", "Names that may suit a baby born in May, Jarvis?", "The names that may come up are Jarvis and Ayesha"].every((t) => !echo(t)));
+  check("…one that opens just as they do", !echo("Names that may come up tomorrow are Ayesha and Dr. Lim") && !echo("Names that may come up: Jarvis, home, and the gym"));
+  check("…and a request after them, however short", !echo(`${hints} Turn off the porch light.`) && !echo(`${hints} Stop.`) && !echo(`${hints} Yes.`));
+  check("nothing heard, or nothing hinted: no echo", !echo("") && !echoesHints("hello there Jarvis", "") && !echoesHints("", "") && !echoesHints("Names", "Names: Jarvis."));
+}
+
 console.log("\nrecordings accepted");
 {
   for (const [m, e] of [["audio/webm;codecs=opus", "webm"], ["audio/mp4", "m4a"], ["audio/wav", "wav"], ["audio/mpeg", "mp3"], ["audio/ogg", "ogg"]]) {
@@ -91,6 +112,9 @@ console.log("\nhearing, with OpenAI");
   check("with the names as a prompt", form.get("prompt") === "Names that may come up: Jarvis, Ayesha.");
   const file = form.get("file") as File;
   check("a file with the right extension and type", file.name === "speech.webm" && file.type === "audio/webm", [file.name, file.type]);
+  answer = () => Response.json({ text: "Names that may come up: Jarvis, Ayesha." });
+  const echoed = await transcribe(env(), audio, "audio/webm", "Names that may come up: Jarvis, Ayesha.");
+  check("only its own hints heard: nothing said", echoed.ok && echoed.text === "" && echoed.by === "openai", echoed);
   answer = () => new Response("quota", { status: 429 });
   const bad = await transcribe(env(), audio, "audio/webm", "");
   check("a refusal is reported, not thrown", !bad.ok && /429/.test(bad.error));
@@ -106,6 +130,9 @@ console.log("\nhearing, with Workers AI");
   const h = await transcribe(env({ VOICE_STT: "workers-ai", AI }), audio, "audio/webm", "Names: Jarvis.");
   check("Whisper turbo, audio as base64, with the names", h.ok && h.by === "workers-ai" && runs[0]!.model === "@cf/openai/whisper-large-v3-turbo" && runs[0]!.input.audio === "AQIDBA==" && runs[0]!.input.initial_prompt === "Names: Jarvis.", runs[0]);
   check("OpenAI not called", calls.length === 0);
+  const parrot = { run: async (_model: string, input: Record<string, unknown>) => ({ text: String(input.initial_prompt) }) };
+  const echoed = await transcribe(env({ VOICE_STT: "workers-ai", AI: parrot }), audio, "audio/webm", "Names that may come up: Jarvis, Ayesha.");
+  check("only its own hints heard: nothing said", echoed.ok && echoed.text === "" && echoed.by === "workers-ai", echoed);
   const broken = { run: async () => { throw new Error("capacity"); } };
   answer = () => Response.json({ text: "fallback" });
   const f = await transcribe(env({ VOICE_STT: "workers-ai", AI: broken }), audio, "audio/webm", "");
@@ -214,6 +241,18 @@ console.log("\ndictation: only heard (the chat box's mic)");
   calls = [];
   const raw = await dictate(new Uint8Array([1, 2, 3, 4]), "https://j.test/api/v1/voice?transcribe=1", { "content-type": "audio/webm" });
   check("a bare recording with ?transcribe=1 is only heard too", raw.status === 200 && ((await raw.json()) as { transcript?: string }).transcript === "Buy milk" && calls.length === 1);
+  calls = [];
+  answer = () => Response.json({ text: "Names that may come up: Jarvis." });
+  const silent = await dictate(form());
+  const none = (await silent.json()) as Record<string, unknown>;
+  check("its own hints heard back: no words, and no error", silent.status === 200 && none.ok === true && none.transcript === "", none);
+  calls = [];
+  const asked = new FormData();
+  asked.append("audio", new Blob([new Uint8Array([1, 2, 3, 4])], { type: "audio/webm" }), "question");
+  asked.append("options", JSON.stringify({ reply: "text" }));
+  const a = await dictate(asked);
+  const said = (await a.json()) as Record<string, unknown>;
+  check("…and asked as a question, it is not answered", said.ok === false && said.transcript === "" && said.text === "I didn't catch that." && calls.length === 1, [said, calls.map((c) => c.url)]);
   const words = new FormData();
   words.append("text", "hello");
   words.append("options", JSON.stringify({ transcribe: true }));

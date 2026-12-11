@@ -99,6 +99,41 @@ export function recognitionHints(doc: MemoryDoc | null | undefined): string {
   return `Names that may come up: ${[...names].join(", ")}.`;
 }
 
+/**
+ * Given little or no speech, a recogniser may hand its hints back as what it
+ * heard: all of them, or the start of them cut off, with a letter wrong here
+ * and there. Nobody said that, so it is nothing heard.
+ *
+ * Every device's speech comes this way, so it takes both: the words the hints
+ * open with, and not one word after them that isn't theirs. Names said on
+ * their own, or a request after them, are somebody talking.
+ */
+export function echoesHints(text: string, hints: string): boolean {
+  const said = wordsOf(text);
+  const hint = wordsOf(hints);
+  const opening = wordsOf(hints.split(":", 1)[0]!);
+  return (
+    opening.length >= 3 &&
+    opening.every((w, i) => said[i] === w) &&
+    said.slice(opening.length).every((w, i, rest) =>
+      w === "and" || hint.some((h) => nearly(w, h) || (i === rest.length - 1 && h.startsWith(w)))
+    )
+  );
+}
+
+/** The words of it, without case or punctuation. */
+const wordsOf = (s: string): string[] => s.normalize("NFKC").toLowerCase().match(/[\p{L}\p{N}\p{M}]+/gu) ?? [];
+
+/** The same word, or one letter off it: wrong, missing or extra. */
+function nearly(a: string, b: string): boolean {
+  const [short, long] = a.length < b.length ? [a, b] : [b, a];
+  if (a === b) return true;
+  if (long.length < 3 || long.length - short.length > 1) return false;
+  let i = 0;
+  while (short[i] === long[i]) i++;
+  return long.slice(i + 1) === short.slice(long.length === short.length ? i + 1 : i);
+}
+
 const EXT: Record<string, string> = {
   "audio/webm": "webm",
   "audio/ogg": "ogg",
@@ -132,6 +167,12 @@ function fromBase64(b: string): ArrayBuffer {
   return out.buffer;
 }
 
+/** What was said, empty if it was nothing. */
+function spokenText(text: string | undefined, hints: string): string {
+  const said = (text ?? "").trim();
+  return echoesHints(said, hints) ? "" : said;
+}
+
 export type Heard = { ok: true; text: string; by: SttProvider } | { ok: false; error: string };
 
 export async function transcribe(env: Env, audio: ArrayBuffer, mime: string, hints: string): Promise<Heard> {
@@ -147,7 +188,7 @@ export async function transcribe(env: Env, audio: ArrayBuffer, mime: string, hin
         initial_prompt: hints,
         vad_filter: true,
       })) as { text?: string };
-      return { ok: true, text: (out.text ?? "").trim(), by: "workers-ai" };
+      return { ok: true, text: spokenText(out.text, hints), by: "workers-ai" };
     } catch (e) {
       // Workers AI is the cheap path, not the only one: fall through to OpenAI.
       console.warn("workers-ai transcription failed:", e instanceof Error ? e.message : String(e));
@@ -170,7 +211,7 @@ export async function transcribe(env: Env, audio: ArrayBuffer, mime: string, hin
     const detail = await r.text().catch(() => "");
     return { ok: false, error: `transcription failed (${r.status})${detail ? `: ${detail.slice(0, 160)}` : ""}` };
   }
-  return { ok: true, text: (((await r.json()) as { text?: string }).text ?? "").trim(), by: "openai" };
+  return { ok: true, text: spokenText(((await r.json()) as { text?: string }).text, hints), by: "openai" };
 }
 
 export type Spoken = { ok: true; audio: ArrayBuffer; format: AudioFormat; mime: string; by: TtsProvider } | { ok: false; error: string };
