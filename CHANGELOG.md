@@ -19,7 +19,7 @@ of every release, and in the [README](README.md#updating).
 
 ### Changed
 
-- **Web icon matches Android.** The browser tab, installed web app and push notifications use the Android launcher's white and green dot meter.
+- **A new web icon.** The browser tab, the web app installed on a computer and push notifications show Jarvis's white and green dots on a black shape with nothing round it. On a phone's home screen, which cuts every icon to its own shape, the dots are on black to the edge.
 - **Buttons that read alike are told apart in the browser.** When a page lists several links or
   buttons of one name (a "Reply" under each comment), each is listed with the first words of the
   article it sits in, when it is the only one of that name in that article. Where that is not so
