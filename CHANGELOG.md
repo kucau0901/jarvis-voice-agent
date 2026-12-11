@@ -23,6 +23,12 @@ of every release, and in the [README](README.md#updating).
   one of Home Assistant's speakers instead of its own, which is small. The panel lists them and
   picks one; it needs panel firmware 0.3.0 or later, Home Assistant set up, and the Home permission.
 
+### Fixed
+
+- **Jarvis no longer answers a question nobody asked when it hears next to nothing.** With little or
+  no speech in a recording, the recogniser could hand back the list of names Jarvis had given it
+  to listen for, and Jarvis answered that. It now counts as nothing heard.
+
 ## [2.15.0] - 2026-12-11
 
 ### Changed
