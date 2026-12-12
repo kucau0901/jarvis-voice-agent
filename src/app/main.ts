@@ -648,6 +648,11 @@ function skillSaid(a: SkillSaid): boolean {
   return true;
 }
 
+/** What any other alert put to them ("Ready now", "Make it a routine?", the house): its cards under its words, as a routine's are. */
+function cardsUnder(row: HTMLElement, ids: string[]): void {
+  if (key) (row.querySelector(":scope > .who + *") ?? row).appendChild(proposalCards(key, ids));
+}
+
 function onAlert(a: Alert) {
   const card = showAlert(a);
   // Into the conversation as the server keeps it (lib/conversation.ts alertSaid): a routine's or a job's under its name,
@@ -656,7 +661,11 @@ function onAlert(a: Alert) {
   else if (a.job) jobSaid({ ...a, job: a.job, proposals: a.proposals?.map((p) => p.id) });
   else if (a.ask) jobAsked({ ...a, ask: a.ask });
   else if (a.skill) skillSaid({ id: a.id, at: a.at, text: a.text, skill: a.skill, proposals: a.proposals?.map((p) => p.id) });
-  else if (a.source !== "test" || mode === "type") addRow("jarvis", a.title !== "Jarvis" ? `${a.title}: ${a.text}` : a.text).dataset.said = a.id;
+  else if (a.source !== "test" || mode === "type") {
+    const row = addRow("jarvis", a.title !== "Jarvis" ? `${a.title}: ${a.text}` : a.text);
+    row.dataset.said = a.id;
+    if (a.proposals?.length) cardsUnder(row, a.proposals.map((p) => p.id));
+  }
   // Into the conversation either way: "yes, do that" after Hermes asks a
   // question in an alert must have the question to refer to.
   history.add("assistant", a.skill ? skillHistory(a.skill, a.text) : a.ask ? askHistory(a.title, a.text) : alertHistory(a.title, a.text, a.source));
@@ -682,6 +691,7 @@ const chatRows: Rows = {
   job: jobSaid,
   ask: jobAsked,
   skill: skillSaid,
+  cards: cardsUnder,
   apart: (p) => showCard(pageCard(key, p)),
 };
 

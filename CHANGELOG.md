@@ -28,6 +28,9 @@ of every release, and in the [README](README.md#updating).
 - **Jarvis no longer answers a question nobody asked when it hears next to nothing.** With little or
   no speech in a recording, the recogniser could hand back the list of names Jarvis had given it
   to listen for, and Jarvis answered that. It now counts as nothing heard.
+- **Cards under Jarvis's own messages in Chat.** What "Ready now", "Make it a routine?" and the
+  house put to you for your OK is shown under the message in Chat, as a routine's cards are, and
+  still there after a reload. Before, those cards showed only in the pop-up, on Home and in Jobs.
 
 ## [2.15.0] - 2026-12-11
 
