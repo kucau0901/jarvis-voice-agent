@@ -855,8 +855,8 @@ then, and `answer: "decline"` with its id drops it (one with `about`, a
 brief's, is remembered as its card's decline is, and drops the others
 waiting with it). Each proposal may carry
 `release` (what it waited for, once it was put to them), `verb`, `about` (a brief's card,
-whose decline is remembered: the next brief does not offer it again for 30
-days), `undoes` and `undone` (Put back). `"undo"` is Put back on archived
+or one from their mail as `mail:<message id>`, whose decline is remembered:
+that subject is not offered again for 30 days), `undoes` and `undone` (Put back). `"undo"` is Put back on archived
 promotions, done by a tap within the week: what undoes it comes back
 `running`, once (again only if that did not work). After
 approving a reversible one, `POST /api/hub/proposals/allow {id}` lets jobs make
@@ -866,7 +866,9 @@ and `DELETE /api/hub/proposals/allow?category=` asks again. A device never can:
 everything under `/api/hub/` is a person's. A proposal waits a day (a
 one-off invitation's, no later than its start; an all-day one's, until its
 day is out; one put to them later, no later than half an hour past its
-time, or its event's start). At most 3 run at once and 30 are started a
+time, or its event's start; one for an email that needs them, a week, with
+`message_id` and `account` in its `action.args` for opening it in Gmail).
+At most 3 run at once and 30 are started a
 day. One that reaches 25 steps (60 while its checklist moves), an hour, 60 web
 searches or two dollars of the API key is told to write what it has: its status
 is then `failed`, its `error` says what ran out, and it has a `summary` and a

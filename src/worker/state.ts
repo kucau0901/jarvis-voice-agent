@@ -60,6 +60,7 @@ import { baseKey as repoBaseKey } from "./lib/build-tools.ts";
 import { computersOf } from "./lib/devices.ts";
 import { lookAtPage, type PageSeen } from "./lib/page-look.ts";
 import { runBrief } from "./lib/brief.ts";
+import { MailTasks, mailTasksOn, type MailTaskDeps } from "./lib/mail-tasks.ts";
 import { MeetingsSeen, meetingsSaid, runMeetings } from "./lib/meetings.ts";
 import { Noticed, runNotice } from "./lib/notice.ts";
 import { Habits } from "./lib/habits.ts";
@@ -144,6 +145,7 @@ export class JarvisState extends DurableObject<Env> {
   private noticed: Noticed;
   private habits: Habits;
   private house: House;
+  private mailTasks: MailTasks;
   /** The owner's ChatGPT plan, which model calls use first (lib/chatgpt-plan.ts). */
   private plan: ChatGptPlan;
 
@@ -173,6 +175,7 @@ export class JarvisState extends DurableObject<Env> {
     this.noticed = new Noticed(ctx.storage);
     this.habits = new Habits(ctx.storage);
     this.house = new House(ctx.storage);
+    this.mailTasks = new MailTasks(ctx.storage);
     this.plan = new ChatGptPlan(ctx.storage, (input, init) => fetch(input, init));
     this.macCmds = new MacCommands(ctx.storage);
     this.macPins = new MacPins(ctx.storage);
@@ -503,6 +506,7 @@ export class JarvisState extends DurableObject<Env> {
     await this.episodes.clear(person);
     await this.proposals.forget(person);
     await this.meetingsSeen.forget(person);
+    await this.mailTasks.forget(person);
     await this.noticed.forget(person);
     await this.habits.forget(person);
     await this.components.forget(person);
@@ -745,7 +749,7 @@ export class JarvisState extends DurableObject<Env> {
     // Watched only with Home Assistant to watch: without it, the setting wakes nothing.
     const houseEnv = await this.localEnv();
     const mode = haConfig(houseEnv) ? modeOf(houseEnv.HOUSE_WATCH) : "off";
-    const wakes = [...(await Promise.all([this.proposals.nextWake(), this.scheduler.nextWake(), this.jobs.nextWake(), this.relays.nextWake(), this.panels.nextWake(), this.house.nextWake(mode, Date.now())])), ...held].filter(
+    const wakes = [...(await Promise.all([this.proposals.nextWake(), this.scheduler.nextWake(), this.jobs.nextWake(), this.relays.nextWake(), this.panels.nextWake(), this.house.nextWake(mode, Date.now()), this.mailTasks.nextWake(mailTasksOn(houseEnv), Date.now())])), ...held].filter(
       (t): t is number => t !== null,
     );
     if (this.going) wakes.push(Date.now() + BEAT_MS);
@@ -782,13 +786,18 @@ export class JarvisState extends DurableObject<Env> {
         // Started, not waited for (goesOn): a routine's question, and a job's step on the ChatGPT plan or with Hermes,
         // take minutes, and a reminder, the house or a relay due meanwhile must not wait for them.
         const asks: Promise<void>[] = [];
-        await this.scheduler.tick(Date.now(), asks);
+        const ran = { read: false };
+        await this.scheduler.tick(Date.now(), asks, ran);
         for (const work of [...asks, ...(await this.jobs.begin())]) this.goesOn(work);
         await this.relays.tick();
         // The house (lib/house.ts): its failure is its own, logged, never the alarm's.
         await this.houseDeps().then((d) => this.house.tick(d, Date.now())).then((what) => {
           if (what !== "not due" && what !== "off" && what !== "quiet") console.log(`house: ${what}`);
         }, (e) => console.warn("house:", e instanceof Error ? e.message : String(e)));
+        // Their mail (lib/mail-tasks.ts): one person's an alarm, never one that read a brief's worth; its failure is its own too.
+        await this.mailTaskDeps(ran.read).then((d) => this.mailTasks.tick(d, Date.now())).then((what) => {
+          if (what !== "not due" && what !== "off" && what !== "busy") console.log(`mail tasks: ${what}`);
+        }, (e) => console.warn("mail tasks:", e instanceof Error ? e.message : String(e)));
         await this.releaseHeld();
         // Last, and a couple a run: what this alarm has left of its budget is the panels' (lib/panels.ts).
         await this.panels.refresh(await this.panelDeps());
@@ -855,6 +864,37 @@ export class JarvisState extends DurableObject<Env> {
           const made = makeAlert({ title: "The house", text: words }, "routine", Date.now(), person);
           if (made) await deliver(env, this, { ...made, ...(mine && cards.length ? { proposals: cards } : {}) });
         }
+      },
+    };
+  }
+
+  /**
+   * Looking at each person's mail for what needs them (lib/mail-tasks.ts): as far as they may reach mail now, with
+   * their own Google and plan; their cards filed as theirs, and told to them alone, quietly.
+   */
+  private async mailTaskDeps(busy: boolean): Promise<MailTaskDeps> {
+    const env = await this.localEnv();
+    const timeZone = localeOf(env).timeZone;
+    return {
+      on: mailTasksOn(env),
+      busy,
+      timeZone,
+      people: async () => [...new Set([OWNER, ...(await this.people.familyPeople()).map((p) => p.person)])],
+      // A role that cannot be read gives no reach: nobody set a look going, so there is no grant of theirs to fall back on, as reachNow has.
+      grantsOf: async (person) => {
+        const scopes = (await this.people.personView(person).catch(() => null))?.scopes;
+        return scopes ? narrow(["ask", "mail"], scopes) : null;
+      },
+      envOf: (person) => this.personEnv(env, person),
+      ask: (penv, input, instructions) => respondOnce(penv, { model: DEFAULT_ROUTER_MODEL, instructions, input }, AbortSignal.timeout(45_000)),
+      cards: this.proposals,
+      tell: async (person, text, cards) => {
+        const made = makeAlert({ title: "Your mail", text, speak: false }, "routine", Date.now(), person);
+        if (made) await deliver(env, this, { ...made, proposals: cards.map(cardOf) });
+      },
+      counted: (person, u) => {
+        const now = Date.now();
+        return this.recordUsage({ at: now, surface: "routine", by: u.model, ok: true, ms: u.ms, input: u.input, cached: 0, written: 0, output: u.output, searches: 0, tools: [], ask: "mail tasks", who: person }, dayOf(now, timeZone));
       },
     };
   }

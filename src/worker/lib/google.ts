@@ -409,7 +409,8 @@ async function cacheAccess(env: Env, token: string, expiresIn = 3600): Promise<v
  * wins. The only genuine hazard is handing out a token that expires mid-flight,
  * which the margin above covers.
  */
-async function accessToken(env: Env, cfg: GoogleConfig, signal?: AbortSignal): Promise<string> {
+/** `keep`: false for a look nobody waits on (`lookToken`). */
+async function accessToken(env: Env, cfg: GoogleConfig, signal?: AbortSignal, keep = true): Promise<string> {
   const cached = (await env.CONFIG.get(accessKey(env), "json").catch(() => null)) as
     | CachedAccess
     | null;
@@ -452,7 +453,8 @@ async function accessToken(env: Env, cfg: GoogleConfig, signal?: AbortSignal): P
      *     never does — so this path matters here in a way it does not there.
      */
     if (body.error === "invalid_grant") {
-      await env.CONFIG.delete(accessKey(env)).catch(() => {});
+      // A look (lookToken) keeps nothing, so it has nothing to drop: no write a lapsed link would repeat every hour.
+      if (keep) await env.CONFIG.delete(accessKey(env)).catch(() => {});
       throw new NeedsRelink(body.error_description ?? "the saved authorisation is no longer valid");
     }
     throw new Error(
@@ -464,9 +466,17 @@ async function accessToken(env: Env, cfg: GoogleConfig, signal?: AbortSignal): P
   if (body.refresh_token && body.refresh_token !== refresh) {
     await env.CONFIG.put(refreshKey(env), body.refresh_token);
   }
-  await cacheAccess(env, body.access_token, body.expires_in);
+  if (keep) await cacheAccess(env, body.access_token, body.expires_in);
   return body.access_token;
 }
+
+/**
+ * A token for a look nobody waits on (lib/mail-tasks.ts): the cached one if it
+ * is still good, else a fresh one that is used and dropped. An hourly look
+ * always finds the last one expired, and keeping each would write KV every
+ * hour for everyone linked, against the free plan's 1,000 writes a day.
+ */
+export const lookToken = (env: Env, cfg: GoogleConfig, signal?: AbortSignal): Promise<string> => accessToken(env, cfg, signal, false);
 
 export interface GoogleResult {
   status: number;
@@ -484,9 +494,10 @@ export async function call(
   env: Env,
   cfg: GoogleConfig,
   path: string,
-  init: { method?: string; body?: unknown; signal?: AbortSignal; base?: string } = {},
+  init: { method?: string; body?: unknown; signal?: AbortSignal; base?: string; token?: string } = {},
 ): Promise<GoogleResult> {
-  const token = await accessToken(env, cfg, init.signal);
+  // `token`: one already got for a look (lookToken), so its calls share it.
+  const token = init.token ?? (await accessToken(env, cfg, init.signal));
   const res = await fetch(`${init.base ?? GMAIL}${path}`, {
     method: init.method ?? "GET",
     headers: {

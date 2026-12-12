@@ -1,5 +1,6 @@
 import { api } from "./key";
 import { button, el } from "./ui/util";
+import { gmailLink } from "./draft";
 
 /**
  * What a background job or a brief proposed (src/worker/lib/proposals.ts), as
@@ -50,6 +51,8 @@ const SAID: Record<ProposalView["state"], string> = {
 
 const left = (expires: number) => {
   const h = Math.round((expires - Date.now()) / 3_600_000);
+  // A card from their mail waits a week (src/worker/lib/proposals.ts TASK_MS): in days, not "167 h".
+  if (h >= 48) return `${Math.round(h / 24)} days left`;
   return h >= 1 ? `${h} h left` : "less than an hour left";
 };
 
@@ -137,7 +140,12 @@ function draw(key: string, card: HTMLElement, p: ProposalView): void {
   const change = p.action.tool === "specialty_keep"
     ? [button("Change it first", () => document.dispatchEvent(new CustomEvent("jarvis:way", { detail: { ...(a.id ? { id: a.id, at: a.at, add: a.add } : {}), name: a.name ?? "", when: a.when ?? [], steps: a.steps ?? [], ...(a.why ? { why: a.why } : {}), text: "", files: [], notes: [], source: "learned", card: p.id } })), "docopen")]
     : [];
-  btns.append(button(p.verb ?? "Approve", answer("approve"), "docopen primary"), ...change, button(p.about ? "Don't suggest this again" : "Not now", answer("decline"), "docopen"));
+  // An email that needs them (src/worker/lib/mail-tasks.ts): read it there first, if they like.
+  const { message_id: mail, account } = p.action.args;
+  const open = p.action.tool === "mail_task_start" && typeof mail === "string"
+    ? [button("Open in Gmail", () => void window.open(gmailLink(mail, typeof account === "string" ? account : undefined), "_blank", "noopener"), "docopen")]
+    : [];
+  btns.append(button(p.verb ?? "Approve", answer("approve"), "docopen primary"), ...change, ...open, button(p.about ? "Don't suggest this again" : "Not now", answer("decline"), "docopen"));
   card.appendChild(btns);
 }
 

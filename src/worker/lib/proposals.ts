@@ -76,7 +76,8 @@ export interface Proposal {
   person: string;
   /** What proposed it: a job, or one run of a brief (its routine's name). Copied, since only the newest jobs are kept. */
   /** A suggestion's title says why it was offered (lib/habits.ts): "You ask this most weekdays around 07:40". */
-  from: { kind: "job"; id: string; title: string } | { kind: "brief"; id: string; title: string; routine: string } | { kind: "suggestion"; id: string; title: string };
+  /** A mail one's, when an email that needs them was noticed (lib/mail-tasks.ts): "Noticed in your mail at 03:57 · sent Fri 11 Dec, 21:19". */
+  from: { kind: "job"; id: string; title: string } | { kind: "brief"; id: string; title: string; routine: string } | { kind: "suggestion"; id: string; title: string } | { kind: "mail"; id: string; title: string };
   /** The call in words, as code renders it, and why it is asked for, written by code too. */
   says: string;
   why: string;
@@ -108,8 +109,16 @@ export type ProposalView = Omit<Proposal, "grants" | "who">;
 
 /** Long enough to be seen the next day, not so long that it runs on a world that has moved on. */
 export const DECIDE_MS = 24 * 3_600_000;
+/**
+ * An email that needs them (lib/mail-tasks.ts) waits a week: its tap starts a
+ * job that reads the email as it is then, so the world it was filed in is
+ * looked at again; one answered in Gmail meanwhile is withdrawn.
+ */
+export const TASK_MS = 7 * 86_400_000;
 export const PER_JOB = 5;
 export const PENDING_MAX = 20;
+/** add's refusal for want of room: one filed later may yet be taken (lib/mail-tasks.ts reads its email again). */
+export const WAITING_FULL = `${PENDING_MAX} proposals are already waiting for the user: say this one in the answer.`;
 const KEEP = 100;
 const KEEP_MS = 30 * 86_400_000;
 /** How long an approved call may take: as long as waking the car may (tools/tessie.ts), and then some. */
@@ -243,7 +252,7 @@ function recordOf(input: ProposalInput, body: string | undefined): Omit<Proposal
     from: { ...input.from, title },
     says: input.weighed.says,
     ...(body ? { body } : {}),
-    why: input.from.kind === "suggestion" ? title : `From your ${input.from.kind} “${title}”`,
+    why: input.from.kind === "suggestion" || input.from.kind === "mail" ? title : `From your ${input.from.kind} “${title}”`,
     action: input.action,
     risk: input.weighed.risk,
     ...(input.weighed.risk === "reversible" && input.weighed.category ? { category: input.weighed.category } : {}),
@@ -341,7 +350,7 @@ export class Proposals {
     if (fromIt >= PER_JOB) return perJob;
     // A brief's subject: dismissed, not offered again for a while; waiting already, that card again; tried lately, not again yet.
     const about = input.weighed.about;
-    const expires = Math.min(now + DECIDE_MS, input.weighed.until ?? Infinity);
+    const expires = Math.min(now + (input.from.kind === "mail" ? TASK_MS : DECIDE_MS), input.weighed.until ?? Infinity);
     let lapsing: Proposal | undefined;
     if (about) {
       if (((await this.gone(input.person))[about] ?? 0) > now) return "Dismissed: not offered again for now.";
@@ -354,7 +363,7 @@ export class Proposals {
     }
     // Allowed without asking: a reversible call of a kind the person said their jobs may make, and only that.
     const standing = input.weighed.risk === "reversible" && !!input.weighed.category && (await this.allowed(input.person)).includes(input.weighed.category);
-    if (!standing && mine.filter((p) => p.state === "pending" && p !== lapsing).length >= PENDING_MAX) return `${PENDING_MAX} proposals are already waiting for the user: say this one in the answer.`;
+    if (!standing && mine.filter((p) => p.state === "pending" && p !== lapsing).length >= PENDING_MAX) return WAITING_FULL;
     const body = input.body ?? ((await input.detail?.().catch(() => null)) || undefined);
     if ((body?.length ?? 0) > MAX_BODY) return tooLong;
     const p: Proposal = {
@@ -737,6 +746,16 @@ export class Proposals {
       if (p.from.id === jobId && p.state === "pending") await this.storage.put(key(person, p.id), { ...p, state: "withdrawn", decidedAt: now });
     }
     for (const s of await this.later(person)) if (s.from.id === jobId) await this.settleStaged(s, "withdrawn", "Its job was cancelled.", now);
+  }
+
+  /**
+   * One card not to be done after all, with why (lib/mail-tasks.ts: answered
+   * in Gmail). Read again as it is now: a tap while the caller was waiting
+   * on Gmail is the person's answer, and stands.
+   */
+  async withdraw(person: string, id: string, text: string, now: number): Promise<void> {
+    const p = await this.get(person, id, now);
+    if (p?.state === "pending") await this.storage.put(key(person, id), { ...p, state: "withdrawn", decidedAt: now, outcome: { ok: false, text } });
   }
 
   /**

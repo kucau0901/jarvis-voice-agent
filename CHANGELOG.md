@@ -22,6 +22,13 @@ of every release, and in the [README](README.md#updating).
 - **Jarvis's voice on a speaker in the house.** A wall panel can have Jarvis's answers come out of
   one of Home Assistant's speakers instead of its own, which is small. The panel lists them and
   picks one; it needs panel firmware 0.3.0 or later, Home Assistant set up, and the Home permission.
+- **Tasks from your mail.** Every hour Jarvis looks at new mail a person wrote to you and files a
+  card for each email that needs you: a reply, a decision or a deadline. A quiet message in Chat
+  carries the cards, and briefs and checks list them. A tap starts a job that reads the email, asks
+  you what only you can decide, and drafts the reply for you to check and send. A card clears when
+  you reply in Gmail, and otherwise waits a week. It is for everyone who linked their own Google, on
+  by default (Settings → Google → Tasks from your mail). A model reads only new mail from people,
+  so a quiet hour costs nothing.
 
 ### Fixed
 

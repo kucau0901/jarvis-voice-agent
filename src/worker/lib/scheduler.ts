@@ -375,9 +375,12 @@ export class Scheduler {
   /**
    * Run everything due. Returns when to wake next. A routine's question may
    * take minutes: with `held` it is put there, to go on by itself while the
-   * rest of what is due is done (state.ts), else waited for.
+   * rest of what is due is done (state.ts), else waited for. With `ran`,
+   * `ran.read` is set when a brief, a check or meetings from mail ran, each a
+   * dozen of the alarm's requests: their mail is looked at in another alarm
+   * (lib/mail-tasks.ts).
    */
-  async tick(now = Date.now(), held?: Promise<void>[]): Promise<number | null> {
+  async tick(now = Date.now(), held?: Promise<void>[], ran?: { read: boolean }): Promise<number | null> {
     const deps = await this.deps();
     this.held = held ?? null;
     const all = await this.list();
@@ -395,7 +398,10 @@ export class Scheduler {
         // been removed, switched off or changed. Saving the copy from before brought a removed one back, and ran it.
         const r = await this.get(id);
         if (!r || (reads(r) && briefed)) continue;
-        if ((await this.tickOne(r, deps, now)) && reads(r)) briefed = true;
+        if (await this.tickOne(r, deps, now)) {
+          if (reads(r)) briefed = true;
+          if (ran && (reads(r) || r.action.kind === "meetings")) ran.read = true;
+        }
         const look = looks.get(id);
         if (look) await this.applyWatch(id, look, deps, now);
       } catch (e) {

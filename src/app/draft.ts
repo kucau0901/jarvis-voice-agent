@@ -16,6 +16,10 @@ export interface Draft {
   reply: boolean;
 }
 
+/** One email in Gmail, in the account it is in when that is known, else the first one signed in. */
+export const gmailLink = (id: string, account?: string): string =>
+  `https://mail.google.com/mail/${account ? `u/?authuser=${encodeURIComponent(account)}` : "u/0/"}#all/${encodeURIComponent(id)}`;
+
 /** A "draft" event from the router's stream handed to `hook`, when it is one. */
 export function asDraft(ev: Record<string, unknown>, hook?: (d: Draft) => void): void {
   const { draft, to, subject, body } = ev;

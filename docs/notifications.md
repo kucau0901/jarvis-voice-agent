@@ -128,12 +128,17 @@ that is locked, or a notification someone else sees, cannot. Telegram, ntfy
 and Home Assistant only say that something is waiting. A card waits a day
 (a one-off invitation's, no later than the meeting's start; an all-day
 one's, no later than the end of its day; one for later, no later than half
-an hour past its time, or its event's start).
+an hour past its time, or its event's start; one for an email that needs
+you, a week).
 
 A brief's cards (answering an invitation, archiving old promotions) come the
 same way, with **Don't suggest this again** in place of Not now: tapped, the
 next brief leaves that one out for 30 days. Archived promotions can be put
 back for a week, from the card.
+
+Cards for mail that needs you (Settings → Google → Tasks from your mail) come
+in a quiet **Your mail** alert, with **Open in Gmail** and **Don't suggest
+this again**; one goes by itself once you reply in Gmail.
 
 Some of what a job or a brief proposes is for later: at a time, before a
 calendar event, or when you get home or leave (that needs Home Assistant and

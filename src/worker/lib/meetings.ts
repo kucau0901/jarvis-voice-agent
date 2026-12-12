@@ -176,13 +176,15 @@ export function meetingsFrom(text: string, asked: readonly Candidate[], timeZone
   return out;
 }
 
-/** The emails looked at already, each once, for SEEN_MS. */
+/** The emails looked at already, each once, for SEEN_MS: for meetings, or under `prefix` for mail that needs them (lib/mail-tasks.ts). */
 export class MeetingsSeen {
   private storage: Storage;
-  constructor(storage: Storage) {
+  private prefix: string;
+  constructor(storage: Storage, prefix = "meetseen:") {
     this.storage = storage;
+    this.prefix = prefix;
   }
-  private key = (person: string) => `meetseen:${person}`;
+  private key = (person: string) => `${this.prefix}${person}`;
   async seen(person: string): Promise<Set<string>> {
     return new Set(Object.keys((await this.storage.get<Record<string, number>>(this.key(person))) ?? {}));
   }

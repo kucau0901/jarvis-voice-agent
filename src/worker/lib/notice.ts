@@ -161,7 +161,7 @@ export function threadsSection(proposals: readonly Proposal[], relays: readonly 
   for (const p of proposals) {
     // A failed call's decidedAt is when it was tapped, an expired card's when it ran out.
     if ((p.decidedAt ?? 0) <= now - OPEN_MS || raised[`card:${p.id}`]) continue;
-    if (p.state === "expired" && p.from.kind === "job") open.push([`card:${p.id}`, `- Lapsed without their OK: ${plain(p.says, 160)}`]);
+    if (p.state === "expired" && (p.from.kind === "job" || p.from.kind === "mail")) open.push([`card:${p.id}`, `- Lapsed without their OK: ${plain(p.says, 160)}`]);
     else if (p.state === "failed" && p.by === "tap") open.push([`card:${p.id}`, `- Approved, but it did not work: ${plain(p.says, 120)} (${plain(p.outcome?.text ?? "no reason given", 100)})`]);
   }
   const shown = open.slice(0, CARDS);

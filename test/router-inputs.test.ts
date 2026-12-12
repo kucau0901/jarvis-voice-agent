@@ -332,9 +332,11 @@ const EXPECTED: Record<string, { model: string; tools: string[]; input: string }
 // Macs, started by run with background true, and listed, polled and stopped by their handles (2 Dec 2026).
 // Raised by 114 bytes for the owner key and the admin, at the owner's word, by computer's pin: a command put to them
 // as a card to keep for their routines, kept only by their tap (2 Dec 2026).
+// Raised by 74 bytes for the admin by mail_search's id, part of the owner's plan for cards from their mail (12 Dec
+// 2026): one message opened by its id, which is how a job started from such a card reads its email, fenced (lib/mail-tasks.ts).
 const PREFIX_MAX: Record<string, number> = {
   "owner key, nothing set up": 56_095,
-  "admin, everything set up": 88_109,
+  "admin, everything set up": 88_183,
   "adult": 75_274,
   "child": 63_768,
   "guest with a pass": 22_121,

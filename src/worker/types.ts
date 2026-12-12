@@ -164,6 +164,8 @@ export interface Env {
   MAIL_DRAFT_FIRST?: string;
   /** A line under every email Jarvis writes. */
   MAIL_FOOTER?: string;
+  /** "0": no cards from anyone's mail (lib/mail-tasks.ts); on otherwise. */
+  MAIL_TASKS?: string;
 
   /**
    * Origins allowed to call the API from a browser, comma-separated and matched

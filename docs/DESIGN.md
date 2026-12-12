@@ -1112,12 +1112,97 @@ What is asked in words covers them all (`lib/google-accounts.ts`):
 The addresses are the person's own, given by Google at linking, so they are
 said to the model plainly; no label is typed, and no model picks an account
 for anyone by guessing. What runs with nobody asking still reads the first
-account only: the morning brief, invitations found in mail, leaving in time,
-bulk tidying, and Chat's search.
+account only: the morning brief, invitations found in mail, mail that needs
+them, leaving in time, bulk tidying, and Chat's search.
 
 A work or school account is the organisation's to allow. Where its
 administrator blocks apps it has not approved, Google refuses at the consent
 screen, and nothing here can change that.
+
+### Mail that needs you
+
+Everyone who linked their own Google gets a card for each new email that
+needs them (`lib/mail-tasks.ts`; Settings → Google → Tasks from your mail).
+Otherwise an email that asks something of them is only something Jarvis
+might mention when asked, and is easily missed; a card stays until it is
+dealt with. It is on by default, the owner's choice, because a quiet hour
+costs nothing: no model is asked unless code found new mail from a person.
+Nor does it write KV: a look always finds the last hour's token expired, and
+the fresh one it gets is used for that look and dropped (`lookToken` in
+`lib/google.ts`), since keeping it would be a write an hour for everyone
+linked, against the free plan's 1,000 a day.
+
+Each person's mail is looked at hourly, one person an alarm, and never in an
+alarm that ran a brief, a check or meetings, since each of those uses a dozen
+of its requests. Code chooses what is read. Gmail's search gives the inbox's
+last two days from someone else, without Gmail's bulk categories, and at most
+five threads are read a look. Each thread's last message is kept only when it
+is not theirs, was sent to them by name (`sentToMe`: in To or Cc, no list, not
+a crowd) and does not say a machine sent it (`Auto-Submitted`). Each email is
+read once (`mailtask:<person>`): what is kept of a thread is what the search
+can list again and its last message, never its whole history, which on a long
+thread would push emails still in the search out of the 500 kept. What is
+left goes to one model call, quoted
+as data, which says which emails need them, whether a reply answers each, and
+in one line, in the person's own language, what is asked and by when. Code
+checks the answer: only the emails asked about, only the two kinds, and the
+line without links or markdown. If the call fails, nothing is remembered as
+read, and the next look tries again; the provider refusing the emails
+themselves, for words in one of them, is not a failure but an answer with
+nothing to read. An answer with no array to read (a `[]` inside words is not
+one of none, a bare `[]` is) is asked again for each email alone, in the same
+look, so one email that cannot be judged (a refusal, or its sender's words
+keeping the answer from being one) holds up no other: one whose own answer
+cannot be read either is let go, not asked about every hour, unless each of
+several was refused alone: then it is the provider refusing all it is sent,
+and all are read again. No email is asked about alone once 45 seconds have
+passed (one already asked may take its own 45), since the alarm's other work
+waits on it; when the time is up or the model stops answering, the rest wait
+for the next look. An email that needs them but had no room for its card,
+even room taken by another card while the look waited, is not remembered as
+read either: it is read again at the next look with room, while the two-day
+search still lists it.
+
+Code writes the card: what the tap does ("Draft a reply to Dana about
+“Budget”, for you to check and send"), why (when the email was noticed and
+sent), its button, and its subject (`about`, one email). The model's line is
+only the card's body: shown, never run, and read by the router only inside
+the inbox tool's fence. One quiet message, not spoken, tells them, with the
+cards under it in Chat. Its words are code's alone and say nothing of the
+mail, because an alert goes back to the router as Jarvis's own words
+(`src/app/history.ts`). Briefs and checks list the cards with whatever else
+waits.
+
+A tap agrees to the work starting, nothing more. `mail_task_start` is for an
+approval only. It needs `ask`, of its person and of whoever taps, and it
+starts a job on their own things with no more than `ask` and `mail`. The
+job's title and brief are written by code and name the email only by Gmail's
+id: the sender's name, address and subject are someone else's words, and none
+of those is a brief. The job reads the email through `mail_search` by id,
+quoted. It asks with `ask_person` what only they can decide, then drafts the
+reply, whose Send is a card of its own (`lib/mail-draft.ts`). Nothing is sent
+without that second tap.
+
+A card waits a week (`TASK_MS`), not a day: the job reads the email as it
+then is. Each look first reads the threads of the cards still waiting, and
+withdraws a card whose email has a reply of theirs after it, whatever came
+after that, an out-of-office say ("You replied in Gmail"), or whose email
+they deleted (in the trash, which Gmail still lists in the thread) or Gmail
+no longer has. A thread has one card: a follow-up that needs them withdraws
+the older card. One the model says needs nothing leaves it, since only the
+newest email is read, and a reply that settles the ask cannot be told from
+one that does not. At most three cards come from a look, and with
+eight waiting, or twenty cards of any kind (`PENDING_MAX`), no new mail is
+looked for, so a full list spends nothing: mail that comes while it stays
+full for more than two days gets no card. Its X ("Don't suggest this again")
+applies to that one email, for 30 days. A card that lapses is raised once by
+the next check, as a job's is.
+
+It is a timed class of its own, beside the house watch, not a routine: it
+runs for each person, the household switches it, and nothing appears in
+Routines. Since nobody set it going, nothing they once held is fallen back
+on: a person whose role cannot be read just then is not looked at. Like
+everything that runs with nobody asking, it reads the first account only.
 
 ## The diary
 
@@ -2004,6 +2089,10 @@ model call a run reads the rest, quoted as data, and code checks its dates.
 Each email is read once (`meetseen:`), one Google would not take is tried
 again, and a time already taken in the calendar (Google added it, or they
 did) is left as it is.
+Mail that needs them is different ("Mail that needs you"): a model helps
+choose those cards. Code picks what is read, and writes the card and what it
+would do; the model only says which of those emails need them, and its line
+is shown on the card, never run.
 Routines otherwise act as they always have: they are what the person set up
 to happen, and nothing here stands in front of the house when it is asked
 directly. The decided proposal is the audit: who, when, and what came of it.
@@ -2249,8 +2338,9 @@ one an alarm with briefs, for the same reason.
 
 **A look follows up on what was left open.** Beside the day it is given the
 threads left open within the last day: a message to family that ran out
-unanswered, one still unanswered after its sender was told, a job's card that
-lapsed without an OK, and a call they approved that failed. Each is put to
+unanswered, one still unanswered after its sender was told, a job's card or
+one from their mail that lapsed without an OK, and a call they approved that
+failed. Each is put to
 the model once, remembered by id under `looked:<person>` (a look held back by
 the day's say puts none, so it leaves them for the next), not by time: a call
 tapped before a look and failing after it would fall between two windows. What was already reported is left out:
