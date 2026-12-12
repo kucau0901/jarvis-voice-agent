@@ -22,12 +22,22 @@ of every release, and in the [README](README.md#updating).
 - **Jarvis's voice on a speaker in the house.** A wall panel can have Jarvis's answers come out of
   one of Home Assistant's speakers instead of its own, which is small. The panel lists them and
   picks one; it needs panel firmware 0.3.0 or later, Home Assistant set up, and the Home permission.
+- **Tasks from your mail.** Every hour Jarvis looks at new mail a person wrote to you and files a
+  card for each email that needs you: a reply, a decision or a deadline. A quiet message in Chat
+  carries the cards, and briefs and checks list them. A tap starts a job that reads the email, asks
+  you what only you can decide, and drafts the reply for you to check and send. A card clears when
+  you reply in Gmail, and otherwise waits a week. It is for everyone who linked their own Google, on
+  by default (Settings → Google → Tasks from your mail). A model reads only new mail from people,
+  so a quiet hour costs nothing.
 
 ### Fixed
 
 - **Jarvis no longer answers a question nobody asked when it hears next to nothing.** With little or
   no speech in a recording, the recogniser could hand back the list of names Jarvis had given it
   to listen for, and Jarvis answered that. It now counts as nothing heard.
+- **Cards under Jarvis's own messages in Chat.** What "Ready now", "Make it a routine?" and the
+  house put to you for your OK is shown under the message in Chat, as a routine's cards are, and
+  still there after a reload. Before, those cards showed only in the pop-up, on Home and in Jobs.
 
 ## [2.15.0] - 2026-12-11
 

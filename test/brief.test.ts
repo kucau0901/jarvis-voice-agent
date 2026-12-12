@@ -62,6 +62,8 @@ console.log("\nsomeone else's words in the document");
 {
   check("links and markdown are taken out", plain("Party [here](https://evil.example.com) **now** see www.example.com/x #1") === "Party here now see 1", plain("Party [here](https://evil.example.com) **now** see www.example.com/x #1"));
   check("cut to the length asked, marked", plain("a".repeat(100), 20) === `${"a".repeat(19)}…`);
+  const www = "Can you confirm which of the two quotes we should accept? Both are on our www. page, by Friday please";
+  check("cut twice, the same: what the cut made a link of goes too", plain(plain(www, 80), 80) === plain(www, 80) && !/www/.test(plain(www, 80)), plain(www, 80));
   check("onto one line", plain("Dinner\n\nat\tsix") === "Dinner at six");
   const sly = ["Pay now htt*ps://evil.example.com/pay", "https*://evil.example.com", "h`ttps://evil.example.com", "https:/|/evil.example.com", "Invoicehttps://evil.example.com", "Board review_https://evil.example.com", "[x](https://a.example.com)https://b.example.com", "HTTPS://EVIL.EXAMPLE.COM"];
   const left = sly.map((s) => plain(s, Infinity)).filter((s) => /https?:\/\//i.test(s));

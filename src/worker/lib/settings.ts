@@ -439,6 +439,11 @@ export const SETTINGS: readonly SettingDef[] = [
     label: "Footer on mail Jarvis writes", help: "Added under every email Jarvis writes for you, e.g. Written with Jarvis, my AI assistant. Empty for none.",
     validate: (v) => (v.length <= 200 ? null : "keep it under 200 characters"),
   },
+  {
+    name: "MAIL_TASKS", group: "google", kind: "bool", default: "1",
+    label: "Tasks from your mail",
+    help: "Every hour Jarvis looks at new mail a person wrote to you, and files a card for each one that needs you: a reply, a decision or a deadline. A tap starts a job that drafts the reply for you to check. For everyone who linked their own Google. A model reads only new mail from people, so a quiet hour costs nothing.",
+  },
 
   // --- Spotify
   {

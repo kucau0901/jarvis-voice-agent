@@ -1,5 +1,6 @@
 import { api } from "../key";
 import { button, el } from "./util";
+import { gmailLink } from "../draft";
 
 /**
  * Search, from Chat (POST /api/hub/search, lib/search.ts): what you and
@@ -120,7 +121,7 @@ export class Search {
       const m = h.hit;
       top.append(el("b", "", `${m.unread ? "● " : ""}${m.from}`), el("small", "", m.at ? when(m.at) : ""));
       row.append(top, el("div", "rwhen", m.subject), el("div", "rfacts", m.snippet));
-      go = () => window.open(`https://mail.google.com/mail/u/0/#all/${encodeURIComponent(m.id)}`, "_blank", "noopener");
+      go = () => window.open(gmailLink(m.id), "_blank", "noopener");
     }
     if (go) {
       const act = go;

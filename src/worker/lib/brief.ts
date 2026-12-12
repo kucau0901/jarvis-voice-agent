@@ -129,7 +129,8 @@ export function dayCovered(now: number, timeZone: string): { from: number; to: n
  */
 export function plain(s: string, max = 80): string {
   const t = tidy(tidy(s.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[*`#<>[\]|]/g, "")).replace(/https?:\/\/\S*|\bwww\.\S+/gi, ""));
-  return t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t;
+  // Cleaned again once cut: the cut can make a link of what was not one ("www.…"), and a line cut twice reads the same.
+  return t.length > max ? plain(`${t.slice(0, max - 1).trimEnd()}…`, max) : t;
 }
 
 /** The model's opening, cleaned: links and markdown out, cut at a sentence within MAX_SUMMARY. */

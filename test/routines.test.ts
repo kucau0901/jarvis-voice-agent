@@ -1264,6 +1264,15 @@ console.log("\nbriefs: made at a time, written by lib/brief.ts");
   await carded.s.tick(T0 + 30 * MIN);
   check("its cards come with the alert", carded.sent[0]?.proposals?.[0]?.id === "a1" && carded.sent[0]?.proposals?.[0]?.verb === "Decline", carded.sent[0]);
   check("a brief with none carries none", !("proposals" in (h.sent[0] ?? {})));
+  // What reads a dozen of the alarm's requests is said to the rest of it (state.ts): their mail waits for another (lib/mail-tasks.ts).
+  const reading = harness({ brief: async () => ({ ok: true, text: "# Friday" }) });
+  await reading.s.add({ when: "daily", time: "10:30", brief: true }, OWNER, T0);
+  await reading.s.add({ when: "daily", time: "10:10", say: "Stretch" }, OWNER, T0);
+  const reminded = { read: false };
+  await reading.s.tick(T0 + 10 * MIN, undefined, reminded);
+  const briefed = { read: false };
+  await reading.s.tick(T0 + 30 * MIN, undefined, briefed);
+  check("an alarm that ran a brief says it read; one that only reminded does not", briefed.read && !reminded.read && reading.sent.length === 2, reading.sent);
   const failing = harness({ brief: async () => ({ ok: false, text: "whoever made it is no longer in the family" }) });
   const f = (await failing.s.add({ when: "daily", time: "10:30", brief: true }, OWNER, T0)) as Routine;
   await failing.s.tick(T0 + 30 * MIN);

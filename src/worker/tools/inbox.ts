@@ -29,11 +29,13 @@ import { asQuotedData, ownPart } from "../lib/quote.ts";
 const LISTED = 8;
 /** How long an answer waits for what came of the call the alarm makes. */
 const WAIT_MS = 15_000;
-const QUOTED = "JARVIS'S CODE, QUOTING WHAT A JOB, A BRIEF OR A SUGGESTION PUT TO THEM";
+const QUOTED = "JARVIS'S CODE, QUOTING WHAT A JOB, A BRIEF, A SUGGESTION OR AN EMAIL PUT TO THEM";
 
 const words = (v: unknown): string[] => wordsOf(typeof v === "string" ? v : "");
 const left = (p: Proposal, now: number): string => {
   const h = Math.max(0, Math.round((p.expires - now) / 3_600_000));
+  // A card from their mail waits a week (lib/proposals.ts TASK_MS): in days, not "167 hours".
+  if (h >= 48) return `${Math.round(h / 24)} days left`;
   return h < 1 ? "under an hour left" : `${h} hour${h === 1 ? "" : "s"} left`;
 };
 /** One that can still be put back: done by their OK, of a kind that can, within the week. */

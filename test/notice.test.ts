@@ -190,6 +190,10 @@ console.log("\nthreads left open since the last look");
   const lateFail = { ...failed, id: "p7", decidedAt: NOW - 3 * H };
   check("a call tapped before the last look and failed after it is still raised", threadsSection([lateFail], [], { "card:p4": NOW - H }, NOW, TZ)?.ids.join() === "card:p7");
   check("nothing open: no section", threadsSection([proposal("x")], [relay({ id: "f" })], {}, NOW, TZ) === null);
+  // An email that needs them (lib/mail-tasks.ts), its week out unanswered: raised once, as a job's card is.
+  const mail = { ...lapsed, id: "p8", from: { kind: "mail" as const, id: "mail:u_sara@1", title: "Noticed in your mail at 03:57" }, says: "Draft a reply to Dana Lee about “Budget”, for you to check and send" };
+  check("an email's card that lapsed: raised", threadsSection([mail], [], {}, NOW, TZ)?.ids.join() === "card:p8" && threadsSection([mail], [], {}, NOW, TZ)!.section.lines[0] === `- Lapsed without their OK: ${mail.says}`);
+  check("…once", threadsSection([mail], [], { "card:p8": NOW - H }, NOW, TZ) === null);
 
   const noticed = new Noticed(fakeStorage() as never);
   asked.length = 0;

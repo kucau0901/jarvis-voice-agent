@@ -1,6 +1,7 @@
 // A question answered on the owner's ChatGPT plan (lib/openai-auth.ts, lib/router.ts):
 // what is sent to OpenAI's plan route, and falling back to the key at the plan's limit.
 import { run } from "../src/worker/lib/router.ts";
+import { PlanRefused, planRespond } from "../src/worker/lib/openai-auth.ts";
 import { lookAtPage } from "../src/worker/lib/page-look.ts";
 import { asQuotedData } from "../src/worker/lib/quote.ts";
 import { SCOPES } from "../src/worker/lib/scopes.ts";
@@ -419,6 +420,18 @@ console.log("a page watch's look, on the plan (lib/page-look.ts)");
   const bad = await look(() => Response.json({ detail: "Something the route did not like" }, { status: 400 }));
   check("a 400 from the plan is not its limit: said, not noted, and the key not spent",
     bad.r.state === null && /400/.test(bad.r.error ?? "") && !bad.failed.length && bad.sent.every((s) => s.by === "plan"), bad);
+}
+
+console.log("a failed answer on the plan keeps OpenAI's code (lib/openai-auth.ts planRespond)");
+{
+  const streaming = (events: unknown[]) => ({ responses: { create: async () => (async function* () { yield* events; })() } }) as never;
+  const thrown = async (events: unknown[]) => planRespond(streaming(events), { model: "m", input: "x" }).then(() => null, (e: unknown) => e);
+  const failed = await thrown([{ type: "response.created" }, { type: "response.failed", response: { status: "failed", error: { code: "invalid_prompt", message: "Invalid prompt: flagged" } } }]);
+  check("a failed answer: its code kept", failed instanceof Error && !(failed instanceof PlanRefused) && "code" in failed && failed.code === "invalid_prompt" && /flagged/.test(failed.message), failed);
+  const errored = await thrown([{ type: "error", code: "invalid_prompt", message: "Invalid prompt: flagged", param: null, sequence_number: 1 }]);
+  check("…and an error in the stream", errored instanceof Error && !(errored instanceof PlanRefused) && "code" in errored && errored.code === "invalid_prompt", errored);
+  const limit = await thrown([{ type: "response.failed", response: { status: "failed", error: { code: "subscription_sharing_usage_limit_exceeded", message: "limit" } } }]);
+  check("…while the plan's own refusal is still its refusal", limit instanceof PlanRefused, limit);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

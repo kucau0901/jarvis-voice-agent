@@ -46,7 +46,7 @@ export interface Said {
   links?: { url: string; title: string }[];
   /** A page the answer made, as a card under it (pageCard.ts). */
   page?: { id: string; title: string };
-  /** What the job it is the result of proposed, by id (proposal.ts). */
+  /** What the job, routine or alert it came from proposed, by id (proposal.ts). */
   proposals?: string[];
   /** What Jarvis learned by itself, said quietly: shown, never put in the history the model reads. */
   learned?: boolean;
@@ -86,6 +86,8 @@ export interface Rows {
   job(s: JobSaid): boolean;
   ask(s: AskSaid): boolean;
   skill(s: SkillSaid): boolean;
+  /** What any other alert put to them, by id: drawn under its row's words (proposal.ts). */
+  cards(row: HTMLElement, ids: string[]): void;
   /** A page set apart from any answer (madePages.ts): its card alone. */
   apart(page: Page): HTMLElement;
 }
@@ -118,6 +120,7 @@ export function restore(all: Said[], rows: Rows, history: History): void {
     const text = s.alert && s.alert.title !== "Jarvis" ? `${s.alert.title}: ${s.text}` : s.text;
     const row = rows.row(s.role === "user" ? "you" : "jarvis", text, s.links, s.page);
     row.dataset.said = s.id;
+    if (s.alert && s.proposals?.length) rows.cards(row, s.proposals);
     shown.set(s.id, { row, text });
     if (s.role === "assistant") {
       // What Jarvis learned by itself is shown, never read back to the model as what it said (src/worker/lib/learning.ts).

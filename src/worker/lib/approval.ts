@@ -9,6 +9,7 @@ import { houseDo } from "../tools/house.ts";
 import { PUBLISHING, repoPull, sitePublishTool, sitePutBack } from "../tools/publish.ts";
 import { macBuildStart } from "./mac-build.ts";
 import { macPinKeep } from "../tools/computer.ts";
+import { mailTaskStart } from "./mail-tasks.ts";
 import { WILDCARD, covers, type Grant } from "./scopes.ts";
 import { baseTools, outputText } from "../tools/registry.ts";
 
@@ -20,7 +21,7 @@ import { baseTools, outputText } from "../tools/registry.ts";
  */
 
 /** What only an approval runs: never offered to the router, nor to a job (the router may approve a card, as its person says, never make its call). */
-export const APPROVED_ONLY = [mailDraftSend, calendarRsvp, mailArchiveMany, mailInboxMany, routineMake, houseDo, ...PUBLISHING, macBuildStart, macPinKeep];
+export const APPROVED_ONLY = [mailDraftSend, calendarRsvp, mailArchiveMany, mailInboxMany, routineMake, houseDo, ...PUBLISHING, macBuildStart, macPinKeep, mailTaskStart];
 
 /**
  * What a tap's person, and whoever taps, must still have for a call that
@@ -28,8 +29,9 @@ export const APPROVED_ONLY = [mailDraftSend, calendarRsvp, mailArchiveMany, mail
  * lib/proposals.ts runGrants): a card outlives the role it was filed under.
  * A build on their Mac (lib/mac-build.ts), and a command kept for their
  * routines (tools/computer.ts macPinKeep), are all an approval does there.
+ * A job on an email that needs them (lib/mail-tasks.ts) is a job: it asks.
  */
-const NEEDS: ReadonlyMap<string, Grant> = new Map<string, Grant>([[sitePublishTool.name, "workshop"], [sitePutBack.name, "workshop"], [repoPull.name, WILDCARD], [macBuildStart.name, "computer"], [macPinKeep.name, "computer"]]);
+const NEEDS: ReadonlyMap<string, Grant> = new Map<string, Grant>([[sitePublishTool.name, "workshop"], [sitePutBack.name, "workshop"], [repoPull.name, WILDCARD], [macBuildStart.name, "computer"], [macPinKeep.name, "computer"], [mailTaskStart.name, "ask"]]);
 /** Whether any of them no longer has it. */
 export function lacks(tool: string, ...have: (readonly Grant[] | null | undefined)[]): boolean {
   const need = NEEDS.get(tool);

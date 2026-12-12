@@ -149,10 +149,11 @@ export async function planRespond(client: OpenAI, params: PlanParams, signal?: A
     if (ev.type === "response.output_item.done") items.push(ev.item);
     else if (ev.type === "response.web_search_call.in_progress") searching?.();
     else if (ev.type === "response.completed" || ev.type === "response.incomplete" || ev.type === "response.failed") last = ev.response;
-    else if (ev.type === "error") throw refusalOf(ev) ?? new Error(`ChatGPT plan: ${ev.message}`);
+    // Any other failure keeps OpenAI's code, as the key's errors do: a caller may tell by it what failed (invalid_prompt).
+    else if (ev.type === "error") throw refusalOf(ev) ?? Object.assign(new Error(`ChatGPT plan: ${ev.message}`), { code: ev.code });
   }
   if (!last) throw new Error("ChatGPT plan: the answer stopped before it was complete");
-  if (last.status === "failed") throw refusalOf(last.error) ?? new Error(`ChatGPT plan: ${last.error?.message ?? "the request failed"}`);
+  if (last.status === "failed") throw refusalOf(last.error) ?? Object.assign(new Error(`ChatGPT plan: ${last.error?.message ?? "the request failed"}`), { code: last.error?.code });
   const output = last.output?.length ? last.output : items;
   const text = output
     .flatMap((o) => (o.type === "message" ? o.content : []))

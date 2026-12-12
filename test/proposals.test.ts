@@ -1,7 +1,7 @@
 // Approvals (lib/proposals.ts, routes/proposals.ts): what a job proposes, how
 // risky code says it is, and how a tap has the stored call made once, on the
 // object's alarm (tick, lib/approval.ts).
-import { classify, DECIDE_MS, GONE_MS, held, LAPSING_MS, PER_JOB, PENDING_MAX, PROPOSE_ONLY, proposable, Proposals, runGrants, START_MS, STUCK_MS, TRIED_MS, UNDO_MS, weigh, type Proposal, type ProposalInput } from "../src/worker/lib/proposals.ts";
+import { classify, DECIDE_MS, GONE_MS, held, LAPSING_MS, PER_JOB, PENDING_MAX, PROPOSE_ONLY, proposable, Proposals, runGrants, START_MS, STUCK_MS, TASK_MS, TRIED_MS, UNDO_MS, weigh, type Proposal, type ProposalInput } from "../src/worker/lib/proposals.ts";
 import { carryOut, inverseOf, notAsShown } from "../src/worker/lib/approval.ts";
 import { mailArchiveMany } from "../src/worker/lib/mail-bulk.ts";
 import { handleProposals } from "../src/worker/routes/proposals.ts";
@@ -10,6 +10,7 @@ import { carCommand } from "../src/worker/tools/tessie.ts";
 import { calendarAdd } from "../src/worker/tools/calendar.ts";
 import { mailManage } from "../src/worker/tools/gmail.ts";
 import { mailDraftSend } from "../src/worker/lib/mail-draft.ts";
+import { mailTaskStart } from "../src/worker/lib/mail-tasks.ts";
 import type { Grant } from "../src/worker/lib/scopes.ts";
 
 let pass = 0;
@@ -606,6 +607,25 @@ console.log("\na brief's cards: one subject, offered once, dismissed for a while
   check("…and one tapped meanwhile stays, with its queued call, to be refused as an approval is", (await tapped.get("u_sara", mid.id, T + 2))?.state === "running" && tappedStore._m.has(`proprun:u_sara:${mid.id}`));
   await props.forget("u_sara");
   check("someone who left: what they dismissed goes too", !st._m.has("propgone:u_sara") && st._m.size === 0, [...st._m.keys()]);
+}
+
+console.log("\nan email that needs them (lib/mail-tasks.ts): a week, and withdrawn as it stands");
+{
+  const props = new Proposals(fakeStorage() as never);
+  const args = { message_id: "msg1aaaa", thread_id: "thr1aaaa", from: "Dana Lee", subject: "Budget for March", sent: T - 3_600_000, need: "reply", account: "sara@example.com" };
+  const mail = (id: string) => input({ who: "u_sara", from: { kind: "mail", id, title: "Noticed in your mail at 09:00 · sent Wed 21 Oct, 16:00" }, action: { tool: mailTaskStart.name, args }, weighed: mailTaskStart.propose!(args, NO_CARS)!, grants: ["ask", "mail"], body: "Approve the budget by Friday." });
+  const p = (await props.add(mail("mail:u_sara@1"), T)) as Proposal;
+  check("its why is when it was noticed, in code's words, and it waits a week", p.why === "Noticed in your mail at 09:00 · sent Wed 21 Oct, 16:00" && p.expires === T + TASK_MS && p.state === "pending", p);
+  await props.withdraw("u_sara", p.id, "You replied in Gmail.", T + 1000);
+  const out = await props.get("u_sara", p.id, T + 1000);
+  check("withdrawn, saying why", out?.state === "withdrawn" && out.outcome?.text === "You replied in Gmail." && out.decidedAt === T + 1000, out);
+  // Tapped while whoever withdraws it was waiting on Gmail: the tap stands.
+  const q = (await props.add({ ...mail("mail:u_sara@2"), action: { tool: mailTaskStart.name, args: { ...args, message_id: "msg2aaaa" } }, weighed: mailTaskStart.propose!({ ...args, message_id: "msg2aaaa" }, NO_CARS)! }, T)) as Proposal;
+  await props.claim("u_sara", q.id, ["ask", "mail"], ["ask", "mail"], T + 500);
+  await props.withdraw("u_sara", q.id, "You replied in Gmail.", T + 1000);
+  check("one tapped meanwhile: left running, not withdrawn", (await props.get("u_sara", q.id, T + 1000))?.state === "running");
+  await props.withdraw("u_sara", "anothere00000000000000", "x", T);
+  check("one that is not there: nothing happens", (await props.list("u_sara", T)).length === 2);
 }
 
 console.log("\nthe button is part of the card");

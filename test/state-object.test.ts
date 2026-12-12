@@ -13,6 +13,7 @@ import { deliver, makeAlert, type Delivery } from "../src/worker/lib/alerts.ts";
 import { b64u } from "../src/worker/lib/webauthn.ts";
 import { STUCK_MS, weigh, type LaterDeps } from "../src/worker/lib/proposals.ts";
 import { carCommand } from "../src/worker/tools/tessie.ts";
+import { mailTaskStart } from "../src/worker/lib/mail-tasks.ts";
 import { sha256Hex } from "../src/worker/lib/devices.ts";
 import { dayOf } from "../src/worker/lib/usage.ts";
 import { memorySql } from "./sql.ts";
@@ -423,6 +424,53 @@ console.log("\na routine that starts a background job (state.ts job hook)");
     check("none for one who has left", !left.ok && /no longer in the family/.test(left.text), left);
   } finally {
     hub.people.personView = realView;
+  }
+}
+
+console.log("\nan email that needs them, started by a tap (lib/mail-tasks.ts)");
+{
+  const hub: { people: { personView(p: string): Promise<unknown> } } = jarvis as never;
+  const realView = hub.people.personView;
+  let scopes = ["ask", "mail"];
+  hub.people.personView = async () => ({ scopes });
+  // Google set up for this block alone (mail_task_start's available), and nobody linked, so no look reads anything.
+  const google = env as Record<string, unknown>;
+  google.GOOGLE_CLIENT_ID = "id.apps.googleusercontent.com";
+  google.GOOGLE_CLIENT_SECRET = "sec";
+  try {
+    const args = { message_id: "msg1aaaa", thread_id: "thr1aaaa", from: "Dana Lee", subject: "Budget for March", sent: Date.now() - 3_600_000, need: "reply", account: "sara@example.com" };
+    // Filed as the object files them (state.ts mailTaskDeps): not through proposalAdd, which is a job's.
+    const inside: { proposals: { add(input: unknown, now: number): Promise<{ id: string; state: string } | string> } } = jarvis as never;
+    const file = (id: string) => inside.proposals.add({ who: "u_mail", person: "u_mail", from: { kind: "mail", id, title: "Noticed in your mail at 03:57" }, action: { tool: mailTaskStart.name, args: { ...args, message_id: id } }, weighed: mailTaskStart.propose!({ ...args, message_id: id }, {} as never)!, grants: ["ask", "mail"], body: "Approve the budget." }, Date.now());
+    const card = await file("msg1aaaa");
+    const claimed = typeof card !== "string" ? await jarvis.proposalApprove("u_mail", card.id, ["ask", "mail"], ["ask", "mail"], Date.now()) : "no card";
+    check("tapped: running", typeof claimed !== "string" && claimed.state === "running", claimed);
+    await jarvis.alarm();
+    const job = (await jarvis.listJobs()).find((j) => j.task.includes("msg1aaaa"));
+    check("the alarm starts its job as its person, on their own things, with no more than ask and mail", job?.createdBy === "u_mail" && job.reach === "private" && [...job.grants].sort().join() === "ask,mail" && /^Reply to an email of /.test(job.title), job);
+    const done = typeof card !== "string" ? await jarvis.proposalGet("u_mail", card.id, Date.now()) : null;
+    check("and the card is done, saying so", done?.state === "done" && /^Started: Reply to an email of .+\. It's in Jobs\.$/.test(done.outcome?.text ?? ""), done && { state: done.state, outcome: done.outcome });
+    if (job) await jarvis.cancelJob(job.id);
+    // Their role no longer lets them ask: no job, whatever the card's grants.
+    const other = await file("msg2aaaa");
+    scopes = ["mail"];
+    if (typeof other !== "string") await jarvis.proposalApprove("u_mail", other.id, ["ask", "mail"], ["ask", "mail"], Date.now());
+    await jarvis.alarm();
+    const refused = typeof other !== "string" ? await jarvis.proposalGet("u_mail", other.id, Date.now()) : null;
+    check("one who may no longer ask: not done, and no job", refused?.state === "failed" && !(await jarvis.listJobs()).some((j) => j.task.includes("msg2aaaa")), refused && { state: refused.state, outcome: refused.outcome });
+    // Whose mail a look may read: no more than ask and mail, and nobody's when their role cannot be read.
+    const looks: { mailTaskDeps(busy: boolean): Promise<{ grantsOf(person: string): Promise<string[] | null> }> } = jarvis as never;
+    const d = await looks.mailTaskDeps(false);
+    scopes = ["ask", "mail", "home"];
+    check("a look's reach: ask and mail of what they may", (await d.grantsOf("u_mail"))?.join() === "ask,mail");
+    hub.people.personView = async () => {
+      throw new Error("storage");
+    };
+    check("…and none when their role could not be read", (await d.grantsOf("u_mail")) === null);
+  } finally {
+    hub.people.personView = realView;
+    delete google.GOOGLE_CLIENT_ID;
+    delete google.GOOGLE_CLIENT_SECRET;
   }
 }
 
