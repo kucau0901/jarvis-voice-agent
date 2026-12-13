@@ -72,7 +72,9 @@ export async function handleMacPins(req: Request, env: Env, principal: Principal
   const url = new URL(req.url);
   if (req.method === "GET") {
     const [pins, macs] = await Promise.all([state.macPinsOf(person), computersOf(env, person)]);
-    return json({ pins, macs: macs.map((m) => ({ id: m.id, name: m.name })) });
+    // Each under its Mac's name now: a Mac renamed since it was pinned would otherwise lend its old name to the other.
+    const named = pins.map((p) => ({ ...p, macName: macs.find((m) => m.id === p.mac)?.name ?? p.macName }));
+    return json({ pins: named, macs: macs.map((m) => ({ id: m.id, name: m.name })) });
   }
   if (req.method === "DELETE") {
     return (await state.macPinRemove(person, url.searchParams.get("id") ?? "")) ? json({ ok: true }) : err(404, "no such pinned command");

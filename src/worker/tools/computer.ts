@@ -3,7 +3,7 @@ import { nearest } from "./args.ts";
 import { stateStub } from "../lib/state-client.ts";
 import type { StateApi } from "../lib/state-host.ts";
 import { OWNER, callerWho, deviceWho } from "../lib/context.ts";
-import { computersOf, sha256Hex, update, type Device } from "../lib/devices.ts";
+import { computersOf, nameOf, sha256Hex, update, type Device } from "../lib/devices.ts";
 import { wordsOf } from "../lib/jobs.ts";
 import { asQuotedData, fenced, ownPart } from "../lib/quote.ts";
 import { RUN_MS, type ComputerAct, type ComputerOp, type ComputerRequest } from "../lib/computer.ts";
@@ -114,12 +114,25 @@ function namedOrOnly(macs: readonly Device[], named: unknown): Device | string {
   return fits[0]!;
 }
 
+/** Another of their Macs whose name is said as this one, kept (lib/devices.ts nameOf), would be: two such could not be told apart. */
+export function namedAlike(macs: readonly Device[], id: string, name: string): Device | undefined {
+  const said = wordsOf(name).join(" ");
+  return macs.find((m) => m.id !== id && wordsOf(m.name).join(" ") === said);
+}
+
 /** One of their Macs given the name they chose for it, as Devices' Edit gives it. */
 async function renameOp(args: Record<string, unknown>, ctx: ToolContext, macs: readonly Device[]): Promise<string> {
-  const to = str(args.text);
+  // Kept as a pin is: a name a mail, a page or the Mac's screen gave, or one overheard, is not theirs, and a name is
+  // listed back to every later turn as it stands.
+  if (ctx.outside) return "Not renamed: this turn has read something someone else wrote (mail, a page, the Mac's screen), and a Mac is renamed only in a turn that has not. They can ask for it again, on its own.";
+  if (ctx.overheard) return "Not renamed: it was heard with the microphone open, where anyone near may be speaking. They can ask again when they start a conversation, or by typing.";
+  const to = nameOf(typeof args.text === "string" ? args.text : "");
   if (!to) return "Say the new name, in text.";
   const mac = namedOrOnly(macs, args.mac);
   if (typeof mac === "string") return mac;
+  if (!wordsOf(to).length) return "Not renamed: a Mac's name needs a letter or a number, so it can be named in words. Ask for another name.";
+  const twin = namedAlike(macs, mac.id, to);
+  if (twin) return `Not renamed: ${twin.name} is already called that, and two Macs of one name cannot be told apart. Ask for another name.`;
   const done = await update(ctx.env, mac.id, { name: to });
   return done ? `Renamed ${mac.name} to ${done.name}.` : `${mac.name} could not be renamed.`;
 }

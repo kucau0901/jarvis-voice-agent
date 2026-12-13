@@ -23,6 +23,8 @@ import { handleSpots } from "./spots.ts";
 import { handlePanelFirmware } from "./firmware.ts";
 
 import * as devices from "../lib/devices.ts";
+import { wordsOf } from "../lib/jobs.ts";
+import { namedAlike } from "../tools/computer.ts";
 import { handleLiveUsage } from "./usage.ts";
 import { originOf } from "../lib/shared.ts";
 import { mcpReply } from "../lib/mcp-server.ts";
@@ -392,7 +394,7 @@ async function handleDevices(req: Request, env: Env, principal: Principal): Prom
   if (req.method === "POST") {
     // A guest's access ends with their pass; a device of theirs would outlive it.
     if (principal.kind === "member" && principal.role === "guest") return err(403, "a guest cannot make devices");
-    const name = typeof body.name === "string" ? body.name.trim() : "";
+    const name = typeof body.name === "string" ? devices.nameOf(body.name) : "";
     if (!name) return err(400, "name is required");
 
     const scopes = saneGrants(body.scopes);
@@ -422,13 +424,22 @@ async function handleDevices(req: Request, env: Env, principal: Principal): Prom
     const id = typeof body.id === "string" ? body.id : "";
     if (!id) return err(400, "id is required");
     const patch: { name?: string; scopes?: Grant[]; revoked?: boolean } = {};
-    if (typeof body.name === "string") patch.name = body.name.trim();
+    if (typeof body.name === "string") patch.name = devices.nameOf(body.name);
     if (patch.name === "") return err(400, "name cannot be empty");
     if (body.scopes !== undefined) patch.scopes = saneGrants(body.scopes);
     if (typeof body.revoked === "boolean") patch.revoked = body.revoked;
 
     const before = (await devices.list(env)).find((d) => d.id === id);
     if (!before || !theirs(before)) return err(404, `no device ${id}`);
+    // A Mac is picked by its whole name, in words (tools/computer.ts): one renamed, or made a Mac, must be one it can be
+    // picked by. One already named so is left as it is when only what it may do changes.
+    const name = patch.name ?? before.name;
+    const isMac = (patch.scopes ?? before.scopes).includes("computer");
+    if (isMac && (name !== before.name || !before.scopes.includes("computer"))) {
+      if (!wordsOf(name).length) return err(400, "a Mac's name needs a letter or a number, so it can be named in words");
+      const twin = namedAlike(await devices.computersOf(env, before.owner ?? "owner"), id, name);
+      if (twin) return err(409, `another Mac is already called ${twin.name}: give this one a name of its own, so the two can be told apart`);
+    }
     const updated = await devices.update(env, id, patch);
     // Its open screens and its notifications go with the grant.
     if (updated && (patch.revoked === true || (patch.scopes && !allows(patch.scopes, "alerts")))) {

@@ -131,6 +131,8 @@ export class Devices {
     const m = this.el.querySelector<HTMLElement>(".msg")!;
     m.textContent = text;
     m.classList.toggle("bad", bad);
+    // It sits under the list: a refused Edit further up would otherwise seem to do nothing.
+    if (bad) m.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }
 
   private async load(): Promise<void> {

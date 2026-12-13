@@ -105,7 +105,7 @@ console.log("\n/api/hub/macpins");
     { id: "d_ann", name: "Ann's MacBook", scopes: ["alerts", "computer"], hint: "", digest: "y", createdAt: 2, owner: "u_ann" },
   ];
   const calls: { method: string; args: unknown[] }[] = [];
-  const answers: Record<string, unknown> = { macPinsOf: [], macPinRemove: true };
+  const answers: Record<string, unknown> = { macPinsOf: [{ id: "mp_a", name: "Disk", mac: "d_ann", macName: "Old name" }, { id: "mp_b", name: "Gone", mac: "d_gone", macName: "Unlinked Mac" }], macPinRemove: true };
   const stub = new Proxy({}, {
     get: (_t, method) => (typeof method !== "string" || method === "then" ? undefined : async (...args: unknown[]) => {
       calls.push({ method, args });
@@ -126,6 +126,8 @@ console.log("\n/api/hub/macpins");
   check("a device, holding everything: 403", (await call(device, "GET")).status === 403 && (await call(device, "POST", { mac: "d_office", text: "ls", effect: "reads" })).status === 403);
   const listed = await call(ann(["computer"]), "GET");
   check("GET: their pins, and only their own Macs", listed.status === 200 && JSON.stringify(listed.body.macs) === JSON.stringify([{ id: "d_ann", name: "Ann's MacBook" }]) && calls.some((c) => c.method === "macPinsOf" && c.args[0] === "u_ann"), listed);
+  const shown = listed.body.pins as { macName: string }[];
+  check("…each under its Mac's name now, though renamed since; one no longer linked under the name it had", shown[0]?.macName === "Ann's MacBook" && shown[1]?.macName === "Unlinked Mac", shown);
   calls.length = 0;
   check("POST naming someone else's Mac: 400, nothing kept", (await call(ann(["computer"]), "POST", { mac: "d_office", name: "x", text: "ls", effect: "reads" })).status === 400 && !calls.some((c) => c.method === "macPinAdd"));
   check("POST with bidi text: 400, nothing kept", (await call(ann(["computer"]), "POST", { mac: "d_ann", name: "x", text: "ls ‮", effect: "reads" })).status === 400 && !calls.some((c) => c.method === "macPinAdd"));

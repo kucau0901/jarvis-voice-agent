@@ -331,6 +331,23 @@ console.log("\na second admin, and the person who set up the family");
   const blank = await patch({ id: mac.id, name: "   " });
   const listed = ((await devices(admin)).body as unknown as { devices: { id: string; name: string }[] }).devices;
   check("never to no name: refused, and the name kept", blank.status === 400 && listed.find((d) => d.id === mac.id)?.name === "Home Mac mini", blank.body);
+  const twoLines = await patch({ id: mac.id, name: "Den\nMac\tmini" });
+  check("a name on more than one line: kept on one", twoLines.status === 200 && twoLines.body.name === "Den Mac mini", twoLines.body);
+  check("nor made with only control characters: refused", (await devices(admin, { name: "\n\u0007", scopes: ["ask"], owner: "owner" })).status === 400);
+
+  const office = (await devices(admin, { name: "Office Mac mini", scopes: ["computer"], owner: "owner" })).body as unknown as { id: string };
+  const studio = (await devices(admin, { name: "Studio Mac", scopes: ["computer"], owner: "owner" })).body as unknown as { id: string };
+  const twin = await patch({ id: studio.id, name: "office mac-mini" });
+  const nowListed = ((await devices(admin)).body as unknown as { devices: { id: string; name: string }[] }).devices;
+  check("a Mac never given another of theirs' name, as said: refused, and its name kept",
+    twin.status === 409 && /Office Mac mini/.test(twin.body.error) && nowListed.find((d) => d.id === studio.id)?.name === "Studio Mac", twin.body);
+  check("…though a device that is not a Mac may share one", (await patch({ id: mac.id, name: "Office Mac mini" })).status === 200);
+  check("…and a Mac's own name, saved again as Edit does, is no clash", (await patch({ id: office.id, name: "Office Mac mini" })).status === 200);
+  check("…but that device made a Mac, with its name as it was: refused", (await patch({ id: mac.id, scopes: ["ask", "computer"] })).status === 409);
+  check("…also as Edit sends it, its name with what it may do: refused", (await patch({ id: mac.id, name: "Office Mac mini", scopes: ["ask", "computer"] })).status === 409);
+  check("a Mac's name long enough to be cut to another's, as kept: refused", (await patch({ id: studio.id, name: `Office Mac mini ${"-".repeat(48)} 2` })).status === 409);
+  const noWords = await patch({ id: studio.id, name: "🖥️" });
+  check("a Mac's name with no letter or number, so it could not be named in words: refused", noWords.status === 400 && /letter or a number/.test(noWords.body.error), noWords.body);
 }
 
 console.log("\na locked guest, to whoever copies her sign-in");
