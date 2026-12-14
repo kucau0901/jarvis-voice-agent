@@ -128,7 +128,7 @@ check("one nobody has goes to the first", typeof nowhere !== "string" && (nowher
 asked.length = 0;
 const starred = String(await mailManage.run({ message_id: "workmsg01", action: "star", account: null }, ctx));
 check("mail_manage acts in the account holding the message", asked.includes("work POST /gmail/v1/users/me/messages/workmsg01/modify") && !asked.some((a) => a.startsWith("home POST")), asked);
-check("and says which", starred === "Done — starred. (Google account: sam@work.example.org)", starred);
+check("and says which, on a line of its own after what was said", starred === "Done — starred.\n(Google account: sam@work.example.org)", starred);
 check("a draft is sent from the account that wrote it", (await sendDraft(env(), cfg, "workdraft1")) === null);
 check("one in neither is gone", (await sendDraft(env(), cfg, "nosuchdraft")) === "That draft is no longer in Drafts: sent already, or deleted.");
 

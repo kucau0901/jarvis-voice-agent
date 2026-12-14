@@ -285,7 +285,7 @@ export function reviewInput(w: Window, when: (at: number) => string): string {
         rows
           .map((s) =>
             othersRow(s)
-              ? `[${when(s.at)}] ${asQuotedData(s.routine ? `routine ${s.routine.name}` : s.job ? "a job's result" : (s.alert?.title ?? "a message"), cut(s.text, ROW_CHARS), "SOMEONE OR SOMETHING OTHER THAN THE USER")}`
+              ? `[${when(s.at)}]\n${asQuotedData(s.routine ? `routine ${s.routine.name}` : s.job ? "a job's result" : (s.alert?.title ?? "a message"), cut(s.text, ROW_CHARS), "SOMEONE OR SOMETHING OTHER THAN THE USER")}`
               : `[${when(s.at)}] ${s.role === "user" ? "User" : "Jarvis"}: ${cut(s.text, ROW_CHARS)}`,
           )
           .join("\n"),
@@ -298,7 +298,7 @@ export function reviewInput(w: Window, when: (at: number) => string): string {
         t.tools.map((c) => `  ${c.name}(${cut(c.args, ARGS_CHARS)})${c.failed ? " FAILED" : ""} -> ${cut(c.result, RESULT_CHARS)}`).join("\n") +
         `\n  answered: ${cut(t.answer, 300)}`,
     );
-    parts.push(`WHAT YOU DID, TOOL BY TOOL (${asQuotedData("tools", turns.join("\n"), "THE TOOLS, AND WHAT THEY READ")})`);
+    parts.push(`WHAT YOU DID, TOOL BY TOOL:\n${asQuotedData("tools", turns.join("\n"), "THE TOOLS, AND WHAT THEY READ")}`);
   }
   if (w.job) {
     const j = w.job;

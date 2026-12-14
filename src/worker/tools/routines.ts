@@ -182,10 +182,10 @@ const routineAdd: Tool = {
       const spots = said ? await state.spotsList(ctx.env.JARVIS_PERSON || OWNER) : [];
       const spot = said ? findSpot(spots, said) : null;
       if (said && !spot) {
-        const have = spots.length ? `The places they have saved: ${asQuotedData("places", spots.map((s) => s.name).join(", "), "THE USER'S SAVED PLACES")}` : "They have saved no places yet.";
+        const have = spots.length ? `The places they have saved:\n${asQuotedData("places", spots.map((s) => s.name).join(", "), "THE USER'S SAVED PLACES")}` : "They have saved no places yet.";
         return (
           "Not set up: Jarvis does not know where that is. A place is saved from the Jarvis app on their phone, standing there: " +
-          `Settings, Location, "Save where I am now", with location turned on there. ${have} Tell them that plainly, and offer to set this up once it is saved.`
+          `Settings, Location, "Save where I am now", with location turned on there.\n${have}\nTell them that plainly, and offer to set this up once it is saved.`
         );
       }
       placeEventName = placeEvent(spot ? spot.slug : null, args.when === "arrive_place");

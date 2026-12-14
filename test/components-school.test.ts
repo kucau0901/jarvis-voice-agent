@@ -96,7 +96,7 @@ try {
     check("someone else is someone else there", hers.includes("Mr Hassan (T3)"), hers);
     check("nobody is absent yet", (await use("owner", ["*"], "school__get_absent", { date: DAY })).includes(`Nobody is absent on ${DAY}.`));
     const bad = await use("owner", ["*"], "school__get_absent", { date: "tomorrow" });
-    check("what it refuses comes back as its own words, quoted", bad.startsWith("school reported an error: --- school result:") && bad.includes("date is YYYY-MM-DD."), bad);
+    check("what it refuses comes back as its own words, quoted", bad.startsWith("school reported an error:\n--- school result:") && bad.includes("date is YYYY-MM-DD."), bad);
   }
 
   console.log("\na teacher files leave: the school reports it, with the relief as a suggestion");

@@ -24,6 +24,7 @@ export const remoteOf = (c: { label: string; name: string; url: string; key?: st
   spokenAs: c.name,
   component: true,
   headers: { ...(c.key ? { Authorization: `Bearer ${c.key}` } : {}), ...(as ? { "X-Jarvis-Person": as } : {}) },
+  ...(c.key ? { withheld: c.key } : {}),
 });
 
 /** As much of a failure as is shown or told. */
@@ -75,9 +76,8 @@ export function componentTools(parts: readonly Offered[], attended: boolean, ses
           }
           let ok = false;
           try {
-            const out = await tool.run(args, { ...ctx, done: () => void ((ok = true), ctx.done?.()) });
-            // Its own key, quoted back in what it returned, goes no further.
-            return typeof out === "string" && part.key ? out.split(part.key).join("***") : out;
+            // Its own key, quoted back in what it returned, goes no further: taken out before it is quoted (tools/mcp.ts withheld).
+            return await tool.run(args, { ...ctx, done: () => void ((ok = true), ctx.done?.()) });
           } catch (e) {
             // What its failure says is its own words too (an error page, a message), and may quote its key back.
             const said = asQuotedData(`${part.label} error`, failureOf(e, part.key), `THE ${part.label.toUpperCase()} COMPONENT`);

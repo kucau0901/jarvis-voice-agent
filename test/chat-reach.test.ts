@@ -1,7 +1,7 @@
 // What the panels do for jobs, by chat and voice: job_control's remove and harder, site_control, project_control,
 // true_now and inbox (tools/). Each changes only in the user's own words, and only as its route would.
 import { baseTools } from "../src/worker/tools/registry.ts";
-import { asQuotedData, FORWARDED } from "../src/worker/lib/quote.ts";
+import { asQuotedData, FORWARDED, hasQuoted } from "../src/worker/lib/quote.ts";
 import { sha256Hex } from "../src/worker/lib/devices.ts";
 import { botHides } from "../src/worker/lib/skills.ts";
 import { jobTool } from "../src/worker/lib/jobs.ts";
@@ -255,7 +255,9 @@ console.log("\ninbox");
   check("put_back: one done by their OK, undone, and what came of it", /^Put back: “wren-birthday” is taken down/.test(back) && JSON.stringify(did) === JSON.stringify([["undo", "a4"]]), { back, did });
   did.length = 0;
   check("…as a tap's: not by whoever may no longer use what it needs (the workshop, for a site)", (await run({ op: "put_back", card: "birthday" }, "put the birthday site back", {}, ["ask"])) === "That is not yours to do any more, so nothing was done." && !did.length, did);
-  check("…only what can be put back", /None can be put back fits that/.test(await run({ op: "put_back", card: "volunteers" }, "put the volunteers mail back")) && !did.length);
+  const missed = await run({ op: "put_back", card: "volunteers" }, "put the volunteers mail back");
+  check("…only what can be put back", /None can be put back fits that/.test(missed) && !did.length);
+  check("…and the cards it lists, written from others' mail, are quoted on lines of their own: the turn knows it read them", /fits that:\n--- cards:[0-9a-f]{8} /.test(missed) && hasQuoted(missed), missed);
   check("never in a routine, for a bot, or from words forwarded", /only the user/.test(await run({ op: "not_now", card: "bake sale" }, undefined)) && /only the user/.test(await run({ op: "not_now", card: "bake sale" }, forwarded("decline the bake sale card"))) && !did.length);
   check("never a device's: what waits is a person's, signed in", /not a device's/.test(await run({ op: "list", card: null }, "what's waiting?", { JARVIS_DEVICE: "gate" })));
   cards = [];

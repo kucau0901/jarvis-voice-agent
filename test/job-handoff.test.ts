@@ -16,6 +16,7 @@ import { jobEngine } from "../src/worker/routes/jobs.ts";
 import type { Principal } from "../src/worker/lib/auth.ts";
 import { personOfWho } from "../src/worker/lib/context.ts";
 import type { SseEvent } from "../src/worker/lib/sse.ts";
+import { asQuotedData } from "../src/worker/lib/quote.ts";
 
 // src/app/delegate.ts and src/app/chat.ts import the app's modules without extensions, as Vite resolves them; these
 // stand in for the four they use, which need a browser (storage, the DOM). Only for those: everything else loads as it is.
@@ -557,6 +558,16 @@ console.log("\nstart_job in typed chat with something attached (/api/delegate): 
   // Nothing attached: an ordinary job starts, and its card is sent, as before.
   const plain = await ask({ answers: [[start({ reach: "private" })], [say("Started.")]], raw: { surface: "chat" } });
   check("nothing attached: an ordinary job is made, and its card sent", plain.made === 1 && plain.events.some((e) => e.type === "job"), { made: plain.made, events: plain.events.map((e) => e.type) });
+}
+
+console.log("\nwhat other devices are shown of a question (lib/shared.ts): their own words, not the answer they replied to");
+{
+  const o = await world();
+  // A pinned command's alert, its output quoted, replied to in Chat (src/app/reply.ts): the wrapper ends on the quote's last line.
+  const alert = `Failed on Office Mac: exit code 1.\n${asQuotedData("output", "disk full", "A COMMAND ON THEIR MAC")}`;
+  await direct({}, [[say("The disk is full: free some space.")]], { o, turns: [{ role: "user", text: `(Replying to this answer of yours: "${alert}")\nwhat does that mean?` }] });
+  const rows = await o.jarvis.recentShared("screen_phone1", Date.now());
+  check("their words are shared, not lost behind the quote", rows.some((r) => r.role === "user" && r.text === "what does that mean?"), rows);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
