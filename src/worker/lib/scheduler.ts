@@ -20,7 +20,7 @@ import {
   type WatchState,
 } from "./routines.ts";
 import type { PageSeen } from "./page-look.ts";
-import { tidy } from "./quote.ts";
+import { tidy, unquoted } from "./quote.ts";
 import { truthy } from "./ha.ts";
 import {
   FRESH_MS,
@@ -775,7 +775,8 @@ export class Scheduler {
   }
 
   private async log(id: string, rec: RunRecord, said?: string): Promise<void> {
-    const entry: RunEntry = said ? { ...rec, said: tidy(said).slice(0, SAID_MAX) } : { ...rec };
+    // Shown in Routines, on one line: a quote's marks (a pinned command's output) taken out first, not left squeezed into it.
+    const entry: RunEntry = said ? { ...rec, said: tidy(unquoted(said)).slice(0, SAID_MAX) } : { ...rec };
     await this.storage.put(RUNS + id, [entry, ...(await this.runs(id))].slice(0, MAX_RUNS));
   }
 

@@ -33,6 +33,9 @@ of every release, and in the [README](README.md#updating).
   "Mac mini 2"): Jarvis no longer says both fit and asks which, over and over.
 - **Pinned Mac commands show the Mac's name now**, in Routines, not the one it had when the
   command was pinned.
+- **A quoted answer reads plainly in Routines and on Home buttons.** A pinned Mac command's past
+  runs, and the answer a button on Home shows, no longer have Jarvis's quote marks squeezed into
+  them.
 
 ### Security
 
