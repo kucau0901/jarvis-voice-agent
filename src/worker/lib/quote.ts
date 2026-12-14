@@ -37,7 +37,11 @@ export const asQuotedData = (label: string, text: string, writer = "THE SENDER")
 export function fenced(label: string, said: string, text: string): string {
   const nonce = crypto.randomUUID().replace(/-/g, "").slice(0, 8);
   const safe = wellFormed(text).replace(/-{3,}/g, (m) => m.replace(/-/g, "\u2013"));
-  return `--- ${label}:${nonce} (${said}) ---\n${safe}\n--- end ${label}:${nonce} ---`;
+  // One line with no colon: hasQuoted, ownPart and unquoted know a fence by that, and a label may carry a name someone
+  // chose (a Mac's, a file's). With one in it, what a Mac's screen showed went unknown, and a command could follow it.
+  // What is said of it on that line too: a writer's name in it (an MCP server's) must not break the header.
+  const tag = tidy(label.replace(/:/g, " ")) || "text";
+  return `--- ${tag}:${nonce} (${tidy(said)}) ---\n${safe}\n--- end ${tag}:${nonce} ---`;
 }
 
 /**

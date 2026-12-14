@@ -1,5 +1,6 @@
 import type { Env } from "../types.ts";
 import { saneGrants, type Grant } from "./scopes.ts";
+import { tidy } from "./quote.ts";
 
 /**
  * Credentials for things that are not the car.
@@ -239,6 +240,9 @@ export async function roomFor(env: Env, owner: string | undefined): Promise<bool
   return (await list(env)).filter((d) => !d.revokedAt && (d.owner ?? "owner") === whose).length < MAX_PER_PERSON;
 }
 
+/** A device's name as kept: one line, so nothing it says can pass for a line Jarvis wrote where it is listed (tools/computer.ts). */
+export const nameOf = (name: string): string => tidy(name).slice(0, 64);
+
 export async function create(
   env: Env,
   name: string,
@@ -251,7 +255,7 @@ export async function create(
   const stored: StoredDevice = {
     v: 2,
     id: newId(),
-    name: name.slice(0, 64),
+    name: nameOf(name),
     scopes,
     hint: hintOf(token),
     digest: await sha256Hex(token),
@@ -285,7 +289,7 @@ export async function update(
   const before = list[at]!;
   const after: StoredDevice = {
     ...before,
-    name: patch.name !== undefined ? patch.name.slice(0, 64) : before.name,
+    name: patch.name !== undefined ? nameOf(patch.name) : before.name,
     scopes: patch.scopes !== undefined ? patch.scopes : before.scopes,
     revokedAt: patch.revoked ? (before.revokedAt ?? Date.now()) : before.revokedAt,
   };

@@ -17,6 +17,30 @@ of every release, and in the [README](README.md#updating).
 
 ## [Unreleased]
 
+### Added
+
+- **Rename a device.** In **Devices**, **Edit** now changes its name as well as what it may do, with
+  the same token. A Mac can also be renamed in chat: "call the Mac mini 2 Home Mac". A Mac's
+  name is taken from macOS when it is linked, and two Macs with default names can end up nearly
+  the same. In chat, a Mac is renamed only in your own words: not after Jarvis has read mail, a
+  page or the Mac's screen in that turn, nor from what an open microphone overheard. A Mac cannot
+  be renamed, or a device made a Mac, with a name another of your Macs has or with no letter or
+  number in it, so every Mac can still be named in words.
+
+### Fixed
+
+- **A Mac named by its whole name is that Mac**, even when another's name holds it ("Mac mini" and
+  "Mac mini 2"): Jarvis no longer says both fit and asks which, over and over.
+- **Pinned Mac commands show the Mac's name now**, in Routines, not the one it had when the
+  command was pinned.
+
+### Security
+
+- **A name can no longer hide that what Jarvis read was someone else's words.** A colon or a line
+  break in a name (a Mac's, an uploaded file's, an MCP server's) could keep Jarvis from noticing
+  that what it had just read, such as a Mac's screen, was someone else's writing, so a command
+  could follow it in the same turn. Device names are also kept on one line now.
+
 ## [2.16.0] - 2026-12-12
 
 ### Added
