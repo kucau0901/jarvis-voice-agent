@@ -17,6 +17,16 @@ of every release, and in the [README](README.md#updating).
 
 ## [Unreleased]
 
+### Security
+
+- **The browser and the workshop are built with nine critical security fixes.** With Docker, the
+  browser is no longer pulled as the newest Chromium image: it is built from `docker/browser`, on a
+  Chromium version that fixes six critical holes, pinned so it changes only when Jarvis does, plus
+  Debian's fix for two in its DNS library. The workshop's image (used by the door and published
+  sites too) now takes Debian's updates as it is built, which fixes one in its image library. To
+  get them, rebuild with the parts you use, for example
+  `docker compose --profile browser --profile workshop --profile sites up -d --build`.
+
 ## [2.17.0] - 2026-12-18
 
 ### Added
