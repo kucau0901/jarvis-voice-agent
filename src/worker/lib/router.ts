@@ -17,7 +17,7 @@ import { mcpSessions, mcpTools } from "../tools/mcp.ts";
 import { assistConfig, lastAsk, tryAssist } from "./assist.ts";
 import { ROUTINE_BROWSER_STEPS, ROUTINE_MAX_STEPS, routerLoop } from "./router-loop.ts";
 import { recordUsage } from "../routes/usage.ts";
-import { sharedBlock, type Origin, type SharedTurn } from "./shared.ts";
+import { sharedAsk, sharedBlock, type Origin, type SharedTurn } from "./shared.ts";
 import { stateStub } from "./state-client.ts";
 import { memoryFor, type MemoryStore } from "./memory.ts";
 import { bookOf, callerWho, maySteer, OWNER } from "./context.ts";
@@ -779,7 +779,7 @@ export async function run(
         const o = opts.origin;
         writes.push(
           (stateStub(env)?.appendShared([
-            { at: at - r.ms, origin: o.id, label: o.label, role: "user", text: asked.slice(0, 1000) },
+            { at: at - r.ms, origin: o.id, label: o.label, role: "user", text: sharedAsk(ownWords(turns, opts) ?? asked).slice(0, 1000) },
             { at, origin: o.id, label: o.label, role: "assistant", text: r.text.slice(0, 1000) },
           ], at, bookOf(env.JARVIS_PERSON)) ?? Promise.resolve()).catch(() => {}),
         );

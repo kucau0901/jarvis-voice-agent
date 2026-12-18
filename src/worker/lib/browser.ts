@@ -872,7 +872,7 @@ export function describe(r: Reading): string {
   }
   const notes: string[] = [];
   for (const said of r.boxes ?? [])
-    notes.push(said ? `The page put up a message box, which was answered OK. It said: ${asQuotedData("message box", said, "THE WEBSITE")}` : "A message box left open on the page was closed with OK.");
+    notes.push(said ? `The page put up a message box, which was answered OK. It said:\n${asQuotedData("message box", said, "THE WEBSITE")}` : "A message box left open on the page was closed with OK.");
   if (r.replaced)
     notes.push("The tab that was open had hung and answered nothing, so it was closed and this new one opened in its place. Whatever was on the old one is gone: open its address again if it is still wanted, and tell the user the browser had to start a fresh tab.");
   if (r.behind) notes.push(`This is the browser's newest tab; ${r.behind} more ${r.behind === 1 ? "is" : "are"} open behind it. browser_close_tab closes this one and goes back to the one behind.`);
@@ -980,7 +980,7 @@ export const browserFill = (deps: BrowserDeps, n: number, text: string, enter: b
     if (at.type === "password") return "Not typed: that is a password box. browser_sign_in signs in with what the user saved for this site; a password is never typed any other way.";
     if (at.tag === "select") {
       const chosen = await tab.run(choose(n, text));
-      if (chosen !== "true") return `Not chosen: it has no such option. It offers: ${asQuotedData("options", String(chosen), "THE WEBSITE")}`;
+      if (chosen !== "true") return `Not chosen: it has no such option. It offers:\n${asQuotedData("options", String(chosen), "THE WEBSITE")}`;
       return;
     }
     if (!at.editable) return "Not typed: that is not something to type in. Press it instead.";

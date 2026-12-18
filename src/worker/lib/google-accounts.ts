@@ -71,5 +71,5 @@ export async function onOne<C extends Ctx>(ctx: C, asked: unknown, fn: (ctx: C) 
   const one = await theAccount(ctx, asked, has);
   if (typeof one === "string") return one;
   const said = await fn(one.ctx);
-  return one.name ? `${said} (Google account: ${one.name})` : said;
+  return one.name ? `${said}\n(Google account: ${one.name})` : said;
 }

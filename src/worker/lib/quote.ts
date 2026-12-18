@@ -37,8 +37,9 @@ export const asQuotedData = (label: string, text: string, writer = "THE SENDER")
 export function fenced(label: string, said: string, text: string): string {
   const nonce = crypto.randomUUID().replace(/-/g, "").slice(0, 8);
   const safe = wellFormed(text).replace(/-{3,}/g, (m) => m.replace(/-/g, "\u2013"));
-  // One line with no colon: hasQuoted, ownPart and unquoted know a fence by that, and a label may carry a name someone
-  // chose (a Mac's, a file's). With one in it, what a Mac's screen showed went unknown, and a command could follow it.
+  // One line with no colon: ownPart and unquoted know a fence by that, hasQuoted by its "--- " and label before the nonce,
+  // and a label may carry a name someone chose (a Mac's, a file's). With one in it, what a Mac's screen showed went
+  // unknown, and a command could follow it.
   // What is said of it on that line too: a writer's name in it (an MCP server's) must not break the header.
   const tag = tidy(label.replace(/:/g, " ")) || "text";
   return `--- ${tag}:${nonce} (${tidy(said)}) ---\n${safe}\n--- end ${tag}:${nonce} ---`;
@@ -52,16 +53,24 @@ export function fenced(label: string, said: string, text: string): string {
 export const unquoted = (text: string): string =>
   text.replace(/^--- (?:end [^\n:]+:[0-9a-f]{8}|[^\n:]+:[0-9a-f]{8} \(CONTENT WRITTEN BY [^\n]*\)) ---$/gm, "");
 
-/** Whether text a tool gave carries something someone else wrote, quoted as above. */
-export const hasQuoted = (text: string): boolean => /^--- [^\n:]+:[0-9a-f]{8} \(CONTENT WRITTEN BY /m.test(text);
+/**
+ * Whether text a tool gave carries something someone else wrote, quoted as above. Anywhere, not only at a line's start:
+ * a fence put after other words on its line ("It offers: ...") or squeezed onto one line went unnoticed, and a command
+ * on the Mac could then follow what a page or a server said. With its "--- ", which nothing inside a fence can have, so
+ * a header quoted in a command's output is not one; looked back for from a colon only, so a long text is read once.
+ */
+export const hasQuoted = (text: string): boolean => /:(?<=--- [^\n:]+:)[0-9a-f]{8} \(CONTENT WRITTEN BY /.test(text);
 
 /** Under what a person forwarded, quoted (routes/telegram.ts): said by the code, not by them. */
 export const FORWARDED = "The user forwarded this.";
 
-/** A person's message without what it quotes from someone else (a forwarded message): only their own words. */
+/**
+ * A person's message without what it quotes from someone else (a forwarded message): only their own words. A fence
+ * left in it, cut short or not on lines of its own, leaves nothing: which words are theirs can no longer be told.
+ */
 export const ownPart = (text: string): string => {
   const own = text.replace(/^--- ([^\n:]+:[0-9a-f]{8}) \(CONTENT WRITTEN BY [^\n]*\) ---\n[\s\S]*?\n--- end \1 ---$/gm, "").trim();
-  return own === FORWARDED ? "" : own;
+  return own === FORWARDED || hasQuoted(own) ? "" : own;
 };
 
 /**

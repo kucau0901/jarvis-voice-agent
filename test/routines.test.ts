@@ -25,6 +25,7 @@ import { DAILY_GRACE_MS, EVENT_COOLDOWN_MS, isNothing, Scheduler, TOLD_MS, toldB
 import { haConfig, haUrl, renderTemplate, truthy } from "../src/worker/lib/ha.ts";
 import type { Alert, Delivery } from "../src/worker/lib/alerts.ts";
 import { requiredScope } from "../src/worker/lib/scopes.ts";
+import { asQuotedData } from "../src/worker/lib/quote.ts";
 import { lookAtPage, pageCondition, pageText, pageUrl, verdictOf } from "../src/worker/lib/page-look.ts";
 import { sha256Hex } from "../src/worker/lib/devices.ts";
 import { homeCondition, routineTools } from "../src/worker/tools/routines.ts";
@@ -1471,6 +1472,14 @@ console.log("\na pinned Mac command, at a time, by code (lib/mac-pins.ts)");
   check("a failure: told, never spoken", c.sent.length === 1 && c.sent[0]!.speak === false && c.sent[0]!.text === "Failed on Office Mac: exit code 2.", c.sent[0]);
   const last = (await c.s.list())[0]!.lastRun;
   check("…and stays a failure once told", last?.ok === false && /failed on Office Mac: exit code 2; sent by push/.test(last.detail), last);
+  // What it printed comes quoted (lib/mac-pins.ts); its past runs are shown in Routines on one line.
+  await c.s.queue(r.id, T0 + 60 * MIN);
+  const held3: Promise<void>[] = [];
+  await c.s.tick(T0 + 60 * MIN, held3);
+  release({ ok: false, detail: "failed on Office Mac: exit code 1", text: `Failed on Office Mac: exit code 1.\n${asQuotedData("output", "disk full", "WHAT THE COMMAND PRINTED")}` });
+  await Promise.all(held3);
+  const shown = (await c.s.runs(r.id))[0]?.said ?? "";
+  check("…its past run keeps what it said, without the quote's marks squeezed into it", shown === "Failed on Office Mac: exit code 1. disk full", shown);
 }
 
 console.log("\npinned Mac command routines over the API: never a device's");

@@ -47,7 +47,7 @@ const whole = (p: Proposal): string => `${p.says}${p.body ? `\n\n${p.body}` : ""
 function oneOf(all: readonly Proposal[], named: unknown, what: string): Proposal | string {
   if (!all.length) return `Nothing ${what}.`;
   const fits = nearest(all, words(named), (p) => `${p.says} ${p.from.title}`, true);
-  if (!fits.length) return `None ${what} fits that. ${asQuotedData("cards", all.map((p) => p.says).join("\n"), QUOTED)}`;
+  if (!fits.length) return `None ${what} fits that:\n${asQuotedData("cards", all.map((p) => p.says).join("\n"), QUOTED)}`;
   return fits.length > 1 ? `More than one ${what} fits; ask which:\n${asQuotedData("cards", fits.map((p) => p.says).join("\n"), QUOTED)}` : fits[0]!;
 }
 

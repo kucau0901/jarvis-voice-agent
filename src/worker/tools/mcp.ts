@@ -43,6 +43,8 @@ const CATALOG_KEEP_S = 7 * 24 * 3_600;
  */
 export interface Remote extends McpServerConfig {
   component?: true;
+  /** Its own key (a component's): taken out of what it returns before that is quoted, never after, so the quote's marks stay whole. */
+  withheld?: string;
 }
 
 async function connect(server: Remote): Promise<Client> {
@@ -353,8 +355,8 @@ async function callRemote(
       .join("\n")
       .trim();
     // What the server returns can carry text written by others (a calendar entry, a media title): quoted as data.
-    const said = (t: string) => asQuotedData(`${server.label} result`, t, `THE ${server.label.toUpperCase()} SERVER`);
-    if (result.isError) return `${server.label} reported an error: ${text ? said(text) : "no detail"}`;
+    const said = (t: string) => asQuotedData(`${server.label} result`, server.withheld ? t.split(server.withheld).join("***") : t, `THE ${server.label.toUpperCase()} SERVER`);
+    if (result.isError) return `${server.label} reported an error:${text ? `\n${said(text)}` : " no detail"}`;
     ctx.done?.();
     // A component's video is shown, not read: the model is told only that it is on the screen, in code's words.
     const shown = server.component && ctx.onScreen ? showVideo(server, result.content ?? [], ctx) : false;

@@ -33,6 +33,9 @@ of every release, and in the [README](README.md#updating).
   "Mac mini 2"): Jarvis no longer says both fit and asks which, over and over.
 - **Pinned Mac commands show the Mac's name now**, in Routines, not the one it had when the
   command was pinned.
+- **A quoted answer reads plainly in Routines and on Home buttons.** A pinned Mac command's past
+  runs, and the answer a button on Home shows, no longer have Jarvis's quote marks squeezed into
+  them.
 
 ### Security
 
@@ -40,6 +43,12 @@ of every release, and in the [README](README.md#updating).
   break in a name (a Mac's, an uploaded file's, an MCP server's) could keep Jarvis from noticing
   that what it had just read, such as a Mac's screen, was someone else's writing, so a command
   could follow it in the same turn. Device names are also kept on one line now.
+- **Someone else's words are noticed wherever they sit in what Jarvis read.** A web page's list of
+  options, the cards listed when none fits, and an error a connected server or component reported
+  put the quoted text after other words on the same line, where Jarvis did not look for it, so a
+  command on your Mac could follow them in the same turn. A message you forward to Jarvis on
+  Telegram is no longer passed to your other devices among what you said: they are told only that
+  you passed something on.
 
 ## [2.16.0] - 2026-12-12
 

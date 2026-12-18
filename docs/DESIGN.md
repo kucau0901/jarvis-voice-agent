@@ -3099,7 +3099,11 @@ So the boundary is who may ask and when, and it is drawn in code:
   refused too when heard by a microphone open to whoever is near (a follow-up
   on the glasses), where a stranger may be what was heard. The output of a
   command it ran itself is its own, fenced as data but not as someone else's,
-  so a second command can follow the first.
+  so a second command can follow the first. Quoted text is noticed wherever it
+  sits in what a tool said, not only where it starts a line (`hasQuoted`): a
+  page's options listed after "It offers:" went unnoticed. A message whose
+  quote is broken (cut short, or squeezed onto one line) has no words of
+  theirs left (`ownPart`), since which words are theirs can no longer be told.
 - **Used where it is, so its person goes on working.** An app is looked at by
   its name, behind the one they are using or not, and pressed, typed and
   scrolled in where it is, through the Accessibility API; keys go to that app

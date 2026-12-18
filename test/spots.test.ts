@@ -150,6 +150,7 @@ console.log("\na routine at a place, by voice");
 
   const unknown = String(await add.run(args({ when: "arrive_place", place: "the airport", say: "x" }), ctx("u_sara")));
   check("a place they have not saved: nothing made, told where to save it and which they have", sent.length === 3 && /^Not set up/.test(unknown) && /Save where I am now/.test(unknown) && unknown.includes("Corner Grocer") && unknown.includes("The Office"), unknown);
+  check("…the places quoted on lines of their own", /The places they have saved:\n--- places:[0-9a-f]{8} \(CONTENT WRITTEN BY /.test(unknown) && /\n--- end places:[0-9a-f]{8} ---\nTell them/.test(unknown), unknown);
   const none = String(await add.run(args({ when: "arrive_place", place: "Corner Grocer", say: "x" }), ctx("u_adam")));
   check("another person's places are not theirs to use", sent.length === 3 && /saved no places yet/.test(none) && asked.at(-1) === "u_adam", none);
   await add.run(args({ when: "event", event: "doorbell", say: "Someone is at the door." }), ctx("u_sara"));

@@ -17,6 +17,7 @@
  */
 
 import type { Principal } from "./auth.ts";
+import { ownPart } from "./quote.ts";
 
 export interface Origin {
   /** A screen's own id (the app makes one per browser), or a device's. */
@@ -38,6 +39,12 @@ export const SHARED_MAX = 20;
 /** What goes with a question: the latest from other devices, this long at most. */
 export const SHARED_SHOW = 10;
 export const SHARED_CHARS = 2000;
+
+/**
+ * What a person asked, as it is shared: their own words only (lib/quote.ts ownPart). What they passed on from someone
+ * else (a message forwarded to Telegram) was shared as said, under "User", and a long one cut short, its end mark lost.
+ */
+export const sharedAsk = (asked: string): string => ownPart(asked) || "(passed on something someone else wrote)";
 
 const ID = /^[A-Za-z0-9_-]{6,64}$/;
 

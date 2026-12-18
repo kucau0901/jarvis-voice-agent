@@ -132,7 +132,7 @@ console.log("\nthrough a call, as the router makes it");
 
     isError = true;
     const failed = await asked(tool!);
-    check("a result marked isError: nothing shown, and its error read as before", failed.shown.length === 0 && /^clips reported an error: --- clips result:/.test(failed.text) && !failed.text.includes(VIDEO_SHOWN), failed);
+    check("a result marked isError: nothing shown, and its error read as before", failed.shown.length === 0 && /^clips reported an error:\n--- clips result:/.test(failed.text) && !failed.text.includes(VIDEO_SHOWN), failed);
     isError = false;
 
     const plainServer = remoteTool({ label: "clips", url: URL_, headers: {} }, { name: "play_clip" });

@@ -341,7 +341,8 @@ export async function pressTile(label: string, spec: TileSpec, action: string, s
     const args = given === undefined ? b.tool!.args : { ...b.tool!.args, [b.input!.arg]: given };
     const out = await src.tool(b.tool!.tool, args);
     if (!out) return { status: 403, text: `${b.tool!.tool} is not yours to use here.` };
-    return { status: 200, text: clip(out.text, 600) || `${label}: ${b.label}.` };
+    // On one line, its quote's marks taken out first, as a reading's are: not squeezed into what it shows.
+    return { status: 200, text: clip(unquoted(out.text), 600) || `${label}: ${b.label}.` };
   } catch (e) {
     return { status: 502, text: `${b.label} did not work: ${why(e)}` };
   }

@@ -1,4 +1,5 @@
-import { SHARED_CHARS, SHARED_KEEP_MS, SHARED_MAX, SHARED_SHOW, fromOthers, keep, originOf, sharedBlock, type SharedTurn } from "../src/worker/lib/shared.ts";
+import { SHARED_CHARS, SHARED_KEEP_MS, SHARED_MAX, SHARED_SHOW, fromOthers, keep, originOf, sharedAsk, sharedBlock, type SharedTurn } from "../src/worker/lib/shared.ts";
+import { asQuotedData, FORWARDED, hasQuoted } from "../src/worker/lib/quote.ts";
 import { StateHost } from "../src/worker/lib/state-host.ts";
 
 let pass = 0;
@@ -70,6 +71,15 @@ console.log("\nkept in the Durable Object");
   check("gone after half an hour", (await host.recentShared("dev_g2", T0 + 31 * MIN)).length === 0);
   await host.appendShared([turn("x", "x", "user", "new", T0 + 31 * MIN)], T0 + 31 * MIN);
   check("and pruned when the next is added", ((m.get("convo:shared") as SharedTurn[]) ?? []).length === 1);
+}
+
+console.log("\nwhat is shared of what was asked: their own words");
+{
+  const scam = asQuotedData("forwarded message", "You won! Reply with your bank details. " + "x".repeat(1200), "SOMEONE ELSE");
+  check("their words, as they said them", sharedAsk("where did I park?") === "where did I park?");
+  check("a message they only forwarded: said to be someone else's, none of its words", sharedAsk(`${scam}\n${FORWARDED}`) === "(passed on something someone else wrote)", sharedAsk(`${scam}\n${FORWARDED}`).slice(0, 120));
+  check("their words beside it: only theirs", sharedAsk(`is this legit?\n${scam}`) === "is this legit?");
+  check("a quote cut short is never shared as theirs", !hasQuoted(sharedAsk(`is this legit?\n${scam}`.slice(0, 1000))) && !sharedAsk(`is this legit?\n${scam}`.slice(0, 1000)).includes("bank details"));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
