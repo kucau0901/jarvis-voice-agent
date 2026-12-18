@@ -3,6 +3,10 @@
 # Configuration is environment variables only (README.md); none is baked in.
 ARG NODE_IMAGE=node:22-alpine
 FROM ${NODE_IMAGE}
+# The base image's OS security updates, on Alpine (the default) or Debian.
+RUN if command -v apk >/dev/null 2>&1; then apk upgrade --no-cache; \
+    elif command -v apt-get >/dev/null 2>&1; then apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/*; \
+    fi
 
 WORKDIR /app
 # Root-owned and read-only to the process.
