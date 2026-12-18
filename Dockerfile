@@ -17,9 +17,17 @@ COPY . .
 RUN cp wrangler.example.jsonc wrangler.jsonc && npm run build
 
 FROM node:22-bookworm-slim
+# Debian's security updates are taken in, and the build fails if any of these is
+# still older than its fix.
 RUN apt-get update \
+ && apt-get upgrade -y --no-install-recommends \
  && apt-get install -y --no-install-recommends ca-certificates \
- && rm -rf /var/lib/apt/lists/*
+ && rm -rf /var/lib/apt/lists/* \
+ && { dpkg --compare-versions "$(dpkg-query -W -f='${Version}' passwd)" ge '1:4.13.1+dfsg1-0+deb12u1' || { echo "passwd too old"; exit 1; }; } \
+ && { dpkg --compare-versions "$(dpkg-query -W -f='${Version}' util-linux)" ge '2.38.1-5+deb12u4' || { echo "util-linux too old"; exit 1; }; } \
+ && { dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libc6)" ge '2.36-9+deb12u15' || { echo "libc6 too old"; exit 1; }; } \
+ && { dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libpam0g)" ge '1.5.2-6+deb12u3' || { echo "libpam0g too old"; exit 1; }; } \
+ && { dpkg --compare-versions "$(dpkg-query -W -f='${Version}' zlib1g)" ge '1:1.2.13.dfsg-1+deb12u1' || { echo "zlib1g too old"; exit 1; }; }
 WORKDIR /app
 # Only the runtime, at the exact version the lockfile pins — not the whole
 # toolchain the build needed.
