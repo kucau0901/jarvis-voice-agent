@@ -63,6 +63,10 @@ interface Fake {
   hung?: string;
   /** What has the keyboard after the press on the password box, as the page says it. Left out: that box, on the site last asked about. */
   focus?: unknown;
+  /** The site the browser itself has the page on, call by call (the last repeats). Left out: the site the page is about to say. */
+  sites?: string[];
+  /** What the browser answers to these, in place of the usual. */
+  answers?: Record<string, unknown>;
   /** The browser refuses what this picks, in the words it gives. */
   errorOn?: (method: string, params: Record<string, unknown>) => string | undefined;
 }
@@ -78,6 +82,7 @@ function chrome(f: Fake = {}) {
   let boxes = f.boxUp ? 1 : 0;
   let boxed = false;
   const asks = [...(f.asks ?? [{ origin: "https://hr.example", user: true, pass: true, x: 200, y: 100 }])];
+  const sites = [...(f.sites ?? [])];
   const deps: BrowserDeps = {
     base: "http://127.0.0.1:9222/",
     fetch: async (url, init) => {
@@ -109,6 +114,9 @@ function chrome(f: Fake = {}) {
           }
           if (m.method === "Page.navigate") return answer(f.navError ? { errorText: f.navError } : { frameId: "F" });
           if (m.method === "Page.captureScreenshot") return answer({ data: "SkZJRg==" });
+          if (f.answers && m.method in f.answers) return answer(f.answers[m.method]);
+          if (m.method === "Page.getFrameTree") return answer({ frameTree: { frame: { id: "MAIN", securityOrigin: (sites.length > 1 ? sites.shift() : sites[0]) ?? String(asks[0]?.origin ?? "") } } });
+          if (m.method === "Page.createIsolatedWorld") return answer({ executionContextId: 77 });
           if (m.method !== "Runtime.evaluate") return answer({});
           const x = String(m.params.expression);
           if (x === "document.readyState") {
@@ -466,6 +474,28 @@ console.log("\nsigning in with what the person saved");
   const no = await browserSignIn(evil.deps, saved);
   check("a page of another site: nothing saved for it, and nothing typed", /saved no sign-in for https:\/\/hr\.example\.evil\.test/.test(no) && !evil.methods().some((m) => m.startsWith("Input.")), [no, evil.methods()]);
   check("and the password never left", !JSON.stringify(evil.sent).includes("s3cret-Pa55"));
+
+  // A page's own scripts can rewrite what a script run in its world says: the site is the browser's word, the looking done apart.
+  const forged = chrome({ sites: ["https://evil.example"] });
+  const forgedOut = await browserSignIn(forged.deps, async (o) => { asked.push(`forged:${o}`); return HR; });
+  check("a page that says it is another site than the browser has open: nobody's sign-in looked up, nothing typed", /^Not signed in: the sign-in boxes are not on the site the browser has open/.test(forgedOut) && !asked.some((a) => a.startsWith("forged:")) && !forged.methods().some((m) => m.startsWith("Input.")), [forgedOut, forged.methods()]);
+  const turned = await attempt({ sites: ["https://hr.example", "https://hr.example", "https://evil.example"] });
+  check("…nor when it says so only of the box the keyboard went to: the password never left", /^Not signed in: the keyboard could not be put in the password box/.test(turned.out) && turned.never && turned.typed.join() === "staff01", [turned.out, turned.typed]);
+  const hopForged = await attempt({ asks: [{ origin: "https://hr.example", user: true, pass: false, x: 5, y: 5 }, { origin: "https://hr.example", user: false, pass: true, x: 9, y: 9 }], sites: ["https://hr.example", "https://elsewhere.test"] });
+  check("…nor of the page after the name, now another site's", /^Not signed in: the password is asked for by another site than the sign-in was saved for/.test(hopForged.out) && hopForged.never, [hopForged.out, hopForged.typed]);
+  const apart = plain.c.sent.filter((s) => s.method === "Runtime.evaluate" && /data-jarvis-secret/.test(String(s.params.expression)) && /origin/.test(String(s.params.expression)));
+  const worlds = plain.c.sent.filter((s) => s.method === "Page.createIsolatedWorld");
+  check("what finds the boxes, what has the keyboard and what keeps the password are all run in a world of Jarvis's own, in the page in front",
+    apart.length === 4 && apart.every((s) => s.params.contextId === 77) && worlds.length === 4 && worlds.every((s) => s.params.frameId === "MAIN"), [apart.map((s) => s.params.contextId), worlds.map((s) => s.params)]);
+  const withPassword = plain.c.sent.filter((s) => String(s.params.expression ?? "").includes(JSON.stringify(PW)));
+  check("…and the password went to no script of the page's own world", withPassword.length === 1 && withPassword[0]?.params.contextId === 77, withPassword.map((s) => s.params.contextId));
+  const noWorld = await attempt({ errorOn: (m) => (m === "Page.createIsolatedWorld" ? "No frame for given id found" : undefined) });
+  check("a browser that will not run Jarvis's own script there: an error, nobody's sign-in typed", noWorld.out.startsWith("THROWN") && noWorld.never && noWorld.typed.length === 0, [noWorld.out, noWorld.typed]);
+  for (const [what, answers] of [["does not say what site the page in front is", { "Page.getFrameTree": { frameTree: { frame: { id: "MAIN" } } } }], ["names no world of Jarvis's own", { "Page.createIsolatedWorld": {} }]] as const) {
+    const r = await attempt({ answers });
+    const inPage = r.c.sent.some((s) => s.method === "Runtime.evaluate" && /data-jarvis-secret/.test(String(s.params.expression)) && /origin/.test(String(s.params.expression)));
+    check(`a browser that ${what}: an error, and the boxes never looked for in the page's own world`, r.out.startsWith("THROWN") && !inPage && r.never && r.typed.length === 0, [r.out, r.c.methods()]);
+  }
 
   const none = chrome({ asks: [{ origin: "", user: false, pass: false, x: 0, y: 0 }] });
   check("a page with nowhere to sign in: said, nobody's sign-in looked up", /nowhere to sign in/.test(await browserSignIn(none.deps, async () => { throw new Error("looked up"); })) && !none.methods().some((m) => m.startsWith("Input.")));
