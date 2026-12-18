@@ -373,9 +373,11 @@ const choose = (n: number, text: string): string => `(() => {${FRAMES}
  * Run in the page: where it asks who you are. The password box (the first one
  * in view) and the box for the login name before it; or, on a page that asks
  * for the name first, that box alone. `which` is brought into view and its
- * place given. `origin` is the site of the document the boxes are in: what a
- * saved sign-in must be for. The password box is marked, so that a page that
- * later shows it as plain text is still never read back.
+ * place given. `origin` is the site of the document the boxes are in, its
+ * own as the browser reports it (a frame the page wrote itself is the page's
+ * site, though its address is about:blank): what a saved sign-in must be
+ * for. The password box is marked, so that a page that later shows it as
+ * plain text is still never read back.
  */
 const signIn = (which: "user" | "pass"): string => `(() => {${FRAMES}
   const seen = (e) => { const r = e.getBoundingClientRect(); const s = e.ownerDocument.defaultView.getComputedStyle(e); return r.width > 2 && r.height > 2 && s.visibility !== "hidden" && s.display !== "none"; };
@@ -393,7 +395,7 @@ const signIn = (which: "user" | "pass"): string => `(() => {${FRAMES}
     if (user) break;
   }
   const e = ${which === "pass" ? "pass" : "user"};
-  const out = { origin: (pass || user) ? (pass || user).ownerDocument.location.origin : "", user: !!user, pass: !!pass, x: 0, y: 0 };
+  const out = { origin: (pass || user) ? (pass || user).ownerDocument.defaultView.origin : "", user: !!user, pass: !!pass, x: 0, y: 0 };
   if (pass) pass.setAttribute("data-jarvis-secret", "");
   if (!e) return JSON.stringify(out);
   e.scrollIntoView({ block: "center", inline: "center" });
@@ -437,7 +439,7 @@ const ON_SECRET = `(() => {${FOCUSED}
   const onSecret = focused();
   const password = !!onSecret && onSecret.tagName === "INPUT" && onSecret.type === "password" && onSecret.hasAttribute("data-jarvis-secret") && !onSecret.readOnly && !onSecret.disabled;
   if (password) select(onSecret);
-  return JSON.stringify({ origin: onSecret ? String(onSecret.ownerDocument.location.origin) : "", password });
+  return JSON.stringify({ origin: onSecret ? String(onSecret.ownerDocument.defaultView.origin) : "", password });
 })()`;
 
 /**
@@ -448,7 +450,7 @@ const ON_SECRET = `(() => {${FOCUSED}
  */
 const keepSecret = (site: string, text: string): string => `(() => {${FOCUSED}
   const onSecret = focused();
-  if (onSecret && onSecret.tagName === "INPUT" && onSecret.type === "password" && onSecret.hasAttribute("data-jarvis-secret") && onSecret.ownerDocument.location.origin === ${JSON.stringify(site)}) hold(onSecret, ${JSON.stringify(text)});
+  if (onSecret && onSecret.tagName === "INPUT" && onSecret.type === "password" && onSecret.hasAttribute("data-jarvis-secret") && onSecret.ownerDocument.defaultView.origin === ${JSON.stringify(site)}) hold(onSecret, ${JSON.stringify(text)});
 })()`;
 
 /**
@@ -678,11 +680,28 @@ class Tab {
   }
 
   /** What a script run in the page gave back. */
-  async run(expression: string): Promise<unknown> {
-    const r = await this.call("Runtime.evaluate", { expression, returnByValue: true });
+  async run(expression: string, contextId?: number): Promise<unknown> {
+    const r = await this.call("Runtime.evaluate", { expression, contextId, returnByValue: true });
     const result = r.result as { value?: unknown } | undefined;
     if (r.exceptionDetails) throw new Error("the page would not run it");
     return result?.value;
+  }
+
+  /**
+   * What a script gave back, run in a world of Jarvis's own in the page (an
+   * isolated world), with the site the browser itself has the page on. In
+   * the page's own world its scripts can rewrite everything a script there
+   * uses (JSON, what a box says its document is), and so make it say it is
+   * any site at all: a page did, and was given the sign-in saved for that
+   * one. The page's code reaches nothing of this world. Only what a sign-in
+   * rests on is run so.
+   */
+  async apart(expression: string): Promise<{ site: string; value: unknown }> {
+    const frame = ((await this.call("Page.getFrameTree")).frameTree as { frame?: { id?: unknown; securityOrigin?: unknown } } | undefined)?.frame;
+    if (typeof frame?.id !== "string" || typeof frame.securityOrigin !== "string") throw new Error("the browser did not say what page it has open");
+    const world = await this.call("Page.createIsolatedWorld", { frameId: frame.id, worldName: "jarvis" });
+    if (typeof world.executionContextId !== "number") throw new Error("the browser would not run Jarvis's own script in the page");
+    return { site: frame.securityOrigin, value: await this.run(expression, world.executionContextId) };
   }
 
   /** Waits until the page says it has loaded, or long enough: a page mid-load answers nothing, which is "not yet". */
@@ -711,9 +730,15 @@ class Tab {
     await this.call("Input.dispatchMouseEvent", { ...point, type: "mouseReleased" });
   }
 
-  /** Where the page asks who you are (the script above). */
+  /**
+   * Where the page asks who you are (the script above), looked for apart.
+   * `origin` is the site the browser has the page on, and only when the
+   * boxes are on a document of that very site; otherwise "".
+   */
   async asks(which: "user" | "pass"): Promise<{ origin: string; user: boolean; pass: boolean; x: number; y: number }> {
-    return JSON.parse(String(await this.run(signIn(which))));
+    const { site, value } = await this.apart(signIn(which));
+    const v = JSON.parse(String(value)) as { origin: string; user: boolean; pass: boolean; x: number; y: number };
+    return { ...v, origin: v.origin === site ? site : "" };
   }
 
   /**
@@ -731,16 +756,16 @@ class Tab {
   }
 
   /**
-   * The password box pressed, and what then has the keyboard (ON_SECRET).
-   * Nothing is typed here. An answer that cannot be read is "not a password
-   * box".
+   * The password box pressed, and what then has the keyboard (ON_SECRET),
+   * looked at apart: `origin` as asks() gives it. Nothing is typed here. An
+   * answer that cannot be read is "not a password box".
    */
   async onSecret(at: { x: number; y: number }): Promise<{ origin: string; password: boolean }> {
     await this.press(at);
-    const raw = await this.run(ON_SECRET);
+    const { site, value } = await this.apart(ON_SECRET);
     try {
-      const v = JSON.parse(String(raw)) as { origin?: unknown; password?: unknown } | null;
-      return { origin: typeof v?.origin === "string" ? v.origin : "", password: v?.password === true };
+      const v = JSON.parse(String(value)) as { origin?: unknown; password?: unknown } | null;
+      return { origin: v?.origin === site ? site : "", password: v?.password === true };
     } catch {
       return { origin: "", password: false };
     }
@@ -753,7 +778,7 @@ class Tab {
    */
   async secret(site: string, text: string): Promise<void> {
     await this.call("Input.insertText", { text });
-    await this.run(keepSecret(site, text));
+    await this.apart(keepSecret(site, text));
   }
 
   /**
@@ -1093,6 +1118,7 @@ export async function browserScreen(deps: BrowserDeps): Promise<Screen> {
 /** What the person saved for a site, opened; a string says why there is none to use. */
 export type SavedFor = (origin: string) => Promise<{ user: string; password: string } | string>;
 
+const ANOTHER_SITE = (origin: string): string => `Not signed in: the password is asked for by another site${origin ? ` (${origin})` : ""} than the sign-in was saved for. Nothing was typed there.`;
 const NO_SECRET_BOX = "Not signed in: the page no longer shows a password box, so the password was not typed. Read the page to see what it wants.";
 const NOT_ON_SECRET_BOX =
   "Not signed in: the keyboard could not be put in the password box of the site the sign-in was saved for (something else on the page took the press), so the password was not typed. " +
@@ -1100,8 +1126,11 @@ const NOT_ON_SECRET_BOX =
 
 /**
  * Signs in on the page in front, with the person's own saved sign-in for
- * that page's site and no other: `saved` is asked for the site the boxes
- * are on, as the browser reports it, never one a model or the page named.
+ * that page's site and no other: `saved` is asked for the site the browser
+ * has the page on, when the boxes are on a document of that site, never one
+ * a model or the page named. Everything a sign-in rests on is looked at in a
+ * world of Jarvis's own in the page (Tab.apart), where the page's code
+ * cannot make it say otherwise.
  *
  * The password is typed only when, looked for again just before, the
  * password box is still there and still that site's, and the press on it put
@@ -1126,6 +1155,7 @@ export async function browserSignIn(deps: BrowserDeps, saved: SavedFor): Promise
       let at = await tab.asks("user");
       if (!at.user && !at.pass) return "Not signed in: this page has nowhere to sign in. Open the site's sign-in page first.";
       const site = at.origin;
+      if (!site) return "Not signed in: the sign-in boxes are not on the site the browser has open, so no saved sign-in was looked up. Tell the user to sign in themselves, in Jarvis's menu under Browser.";
       const login = await saved(site);
       if (typeof login === "string") return login;
       secret = login.password;
@@ -1139,12 +1169,12 @@ export async function browserSignIn(deps: BrowserDeps, saved: SavedFor): Promise
           at = await tab.asks("pass").catch(() => at);
         }
         if (!at.pass) return "The login name was typed, but the page did not then ask for a password. Read the page to see what it wants.";
-        if (at.origin !== site) return `Not signed in: the password is asked for by another site (${at.origin}) than the sign-in was saved for. Nothing was typed there.`;
+        if (at.origin !== site) return ANOTHER_SITE(at.origin);
       }
       // Looked for once more, now: the page may have changed since the name was typed. Still a password box, still that site's.
       const box = await tab.asks("pass");
       if (!box.pass) return NO_SECRET_BOX;
-      if (box.origin !== site) return `Not signed in: the password is asked for by another site (${box.origin}) than the sign-in was saved for. Nothing was typed there.`;
+      if (box.origin !== site) return ANOTHER_SITE(box.origin);
       // And what the press on it gave the keyboard to: that marked box and no other, or nothing is typed.
       const on = await tab.onSecret(box);
       if (!on.password || on.origin !== site) return NOT_ON_SECRET_BOX;

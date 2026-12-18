@@ -2836,10 +2836,18 @@ Chrome (`lib/browser.ts`, `tools/browser.ts`), run beside it
   in themselves, in the Browser panel. Some sites sign you out by the clock
   whatever the browser keeps, so a person may also save a sign-in
   (`lib/vault.ts`): `browser_sign_in` takes no password and no site, only
-  "sign in here". Code looks up what that person saved for the origin the
-  page's own sign-in boxes are on, as the browser reports it, and types it;
-  on any other origin there is nothing to type, however the page or the
-  model asks. What is saved is sealed (AES-GCM) under a key made from the
+  "sign in here". Code looks up what that person saved for the site the
+  browser itself has the page on (its frame tree), when the page's own
+  sign-in boxes are on a document of that site (the page, or a frame of the
+  same origin), and types it; on any other origin there is nothing to type,
+  however the page or the model asks. What finds the boxes, sees where the
+  keyboard is and keeps the password runs in a world of Jarvis's own in the
+  page (an isolated world, `Tab.apart`): in the page's own world its
+  scripts can rewrite everything a script there uses, so a page could say
+  it was another site, and was given the sign-in saved for that one. A
+  frame of another origin that the page reaches all the same (an older
+  system's `document.domain`) is not that site: there the person signs in
+  themselves. What is saved is sealed (AES-GCM) under a key made from the
   owner key, bound to the person and the site, never sent to the app, and
   not in an export; a move carries it sealed, and it opens at the new place
   only under the same owner key. What a tool gives back never holds it, even

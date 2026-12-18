@@ -39,6 +39,13 @@ of every release, and in the [README](README.md#updating).
 
 ### Security
 
+- **A sign-in you saved is typed only on its own site.** When Jarvis was asked to sign in on a web
+  page, the page could pass itself off as another site and be given the sign-in you saved for that
+  one. Jarvis now takes the site from the browser itself, and looks for the sign-in boxes where the
+  page's own code cannot reach. Every version since 2.10.0 had this: if Jarvis's browser has been
+  on sites you don't trust, consider changing the passwords you saved in Jarvis. A sign-in form in
+  a frame from another address of the same site (an older layout) is no longer filled in: sign in
+  there yourself, in Jarvis's menu under Browser.
 - **A name can no longer hide that what Jarvis read was someone else's words.** A colon or a line
   break in a name (a Mac's, an uploaded file's, an MCP server's) could keep Jarvis from noticing
   that what it had just read, such as a Mac's screen, was someone else's writing, so a command
