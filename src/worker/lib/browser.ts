@@ -7,9 +7,11 @@
  * costs what any other tool's text does. What a page says is a stranger's, and
  * goes back quoted (lib/quote.ts).
  *
- * Two things it never does, whoever asks. It types no password: the person
- * signs in themselves, in the browser, and the profile keeps them signed in.
- * And it answers no "are you human" check: it says the page has one, and stops.
+ * It answers no "are you human" check, whoever asks: it says the page has
+ * one, and stops. The only password it types is one the person saved for
+ * that very site themselves, found and typed by code (browserSignIn), never
+ * given to a model; otherwise the person signs in themselves, in the
+ * browser, and the profile keeps them signed in.
  *
  * Each call connects, does one thing and hangs up. Nothing is kept here
  * between calls: the browser itself remembers its tab and the numbers on it.
