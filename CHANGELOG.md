@@ -17,6 +17,15 @@ of every release, and in the [README](README.md#updating).
 
 ## [Unreleased]
 
+### Security
+
+- **The Docker image no longer carries npm, and its runtime is updated.** npm and corepack, which
+  nothing in it runs, are removed from Jarvis's image and the GitHub CI component's, and with them
+  one critical and many high security holes in what they bundle. wrangler, which runs Jarvis, is
+  updated to a version with the fixes for eight high ones in `undici`, `ws` and `sharp`. To get
+  them, rebuild: `docker compose up -d --build`, and the component, if you run it, with the
+  `docker build` in its README.
+
 ## [2.17.1] - 2026-12-18
 
 ### Security

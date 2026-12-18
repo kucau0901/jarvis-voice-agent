@@ -7,6 +7,9 @@ FROM ${NODE_IMAGE}
 RUN if command -v apk >/dev/null 2>&1; then apk upgrade --no-cache; \
     elif command -v apt-get >/dev/null 2>&1; then apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/*; \
     fi
+# Nothing here runs npm or corepack, and what they bundle has holes of its own.
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+      /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
 
 WORKDIR /app
 # Root-owned and read-only to the process.

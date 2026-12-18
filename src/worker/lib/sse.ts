@@ -27,7 +27,7 @@ export interface EventSink {
 export class SseStream {
   private enc = new TextEncoder();
   private controller!: ReadableStreamDefaultController<Uint8Array>;
-  private heartbeat = 0;
+  private heartbeat?: ReturnType<typeof setInterval>;
   private closed = false;
   readonly body: ReadableStream<Uint8Array>;
   private heartbeatMs: number;
