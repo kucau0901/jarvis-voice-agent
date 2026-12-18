@@ -17,6 +17,8 @@ of every release, and in the [README](README.md#updating).
 
 ## [Unreleased]
 
+## [2.17.0] - 2026-12-18
+
 ### Added
 
 - **Rename a device.** In **Devices**, **Edit** now changes its name as well as what it may do, with
@@ -2153,7 +2155,8 @@ updating to this one needs nothing doing.
 - A camera picture in Type mode was drawn under the chat; the chat now keeps
   its newest message in view above the phone's keyboard.
 
-[Unreleased]: https://github.com/kucau0901/jarvis-voice-agent/compare/v2.16.0...HEAD
+[Unreleased]: https://github.com/kucau0901/jarvis-voice-agent/compare/v2.17.0...HEAD
+[2.17.0]: https://github.com/kucau0901/jarvis-voice-agent/compare/v2.16.0...v2.17.0
 [2.16.0]: https://github.com/kucau0901/jarvis-voice-agent/compare/v2.15.0...v2.16.0
 [2.15.0]: https://github.com/kucau0901/jarvis-voice-agent/compare/v2.14.0...v2.15.0
 [2.14.0]: https://github.com/kucau0901/jarvis-voice-agent/compare/v2.13.0...v2.14.0
