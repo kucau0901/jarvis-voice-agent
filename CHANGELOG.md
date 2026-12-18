@@ -17,6 +17,8 @@ of every release, and in the [README](README.md#updating).
 
 ## [Unreleased]
 
+## [2.17.1] - 2026-12-18
+
 ### Security
 
 - **The browser and the workshop are built with nine critical security fixes.** With Docker, the
@@ -2165,7 +2167,8 @@ updating to this one needs nothing doing.
 - A camera picture in Type mode was drawn under the chat; the chat now keeps
   its newest message in view above the phone's keyboard.
 
-[Unreleased]: https://github.com/kucau0901/jarvis-voice-agent/compare/v2.17.0...HEAD
+[Unreleased]: https://github.com/kucau0901/jarvis-voice-agent/compare/v2.17.1...HEAD
+[2.17.1]: https://github.com/kucau0901/jarvis-voice-agent/compare/v2.17.0...v2.17.1
 [2.17.0]: https://github.com/kucau0901/jarvis-voice-agent/compare/v2.16.0...v2.17.0
 [2.16.0]: https://github.com/kucau0901/jarvis-voice-agent/compare/v2.15.0...v2.16.0
 [2.15.0]: https://github.com/kucau0901/jarvis-voice-agent/compare/v2.14.0...v2.15.0
