@@ -34,7 +34,8 @@ services:
   # port 9222, its screen on 3000) and nothing else can: none of its ports is
   # published. Anyone who reached that screen would be signed in as the family.
   browser:
-    image: lscr.io/linuxserver/chromium:latest
+    build: ./docker/browser
+    image: jarvis-browser
     profiles: ["browser"]
     restart: unless-stopped
     depends_on: [jarvis]
