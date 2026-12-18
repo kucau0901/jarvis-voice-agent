@@ -142,7 +142,7 @@ export async function collectWithDeadline(
   ctx.waitUntil(work);
 
   // Set at once: a Promise runs its executor before returning.
-  let timer!: number;
+  let timer!: ReturnType<typeof setTimeout>;
   const timeout = new Promise<"timeout">((resolve) => {
     timer = setTimeout(() => resolve("timeout"), waitS * 1000);
   });
