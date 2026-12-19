@@ -3,6 +3,7 @@ import { err, json } from "../lib/http.ts";
 import { stateStub } from "../lib/state-client.ts";
 import { localeOf } from "../lib/locale.ts";
 import { PRICES_AS_OF } from "../lib/prices.ts";
+import { liveModel } from "../lib/router-model.ts";
 import { budgetOf, dayOf, type UsageEntry } from "../lib/usage.ts";
 
 /**
@@ -47,7 +48,7 @@ export async function handleLiveUsage(req: Request, env: Env): Promise<Response>
   await recordUsage(env, {
     at: Date.now() - seconds * 1000,
     surface: "live",
-    by: "gpt-live-1",
+    by: liveModel(env.LIVE_MODEL),
     ok: true,
     ms: seconds * 1000,
     input: 0,

@@ -17,6 +17,12 @@ of every release, and in the [README](README.md#updating).
 
 ## [Unreleased]
 
+### Changed
+
+- **Live voice runs on GPT-Live 1.2, and its model is now a setting.** Settings → OpenAI → Live
+  voice model takes any GPT-Live model id, so moving to a newer one needs no update of Jarvis. A
+  change is used from the next Live conversation. The price is the same $0.05 a minute.
+
 ### Security
 
 - **The Docker image no longer carries npm, and its runtime is updated.** npm and corepack, which

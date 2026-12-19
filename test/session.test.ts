@@ -3,6 +3,8 @@
 // is open, and main.ts can only close the one it holds: one it has let go of
 // and that carries on anyway bills until the tab closes.
 import { JarvisSession, type ServerEvent } from "../src/app/session.ts";
+import { handleSession } from "../src/worker/routes/session.ts";
+import { effectiveEnv, type SavedSettings } from "../src/worker/lib/settings.ts";
 
 let pass = 0, fail = 0;
 function check(name: string, cond: boolean, got?: unknown) {
@@ -193,6 +195,24 @@ console.log("\na start that fails on its own still says why");
   const pc = peers.at(-1)!;
   check("its peer connection is closed", pc.closed);
   check("the error is shown", heard.states.at(-1) === "error: unauthorized — the access key is missing or wrong", heard.states);
+}
+
+console.log("\nthe model a session is created with (src/worker/routes/session.ts)");
+{
+  const asked: string[] = [];
+  globalThis.fetch = (async (_url: string, init?: RequestInit) => {
+    asked.push((JSON.parse(String(init?.body)) as { session: { model: string } }).session.model);
+    return Response.json({ session: { id: "s_test" }, transport: { type: "webrtc", sdp: "v=0 answer" } });
+  }) as typeof fetch;
+  const start = (saved: SavedSettings) =>
+    handleSession(
+      new Request("https://j.test/api/session", { method: "POST", body: JSON.stringify({ sdp: "v=0 offer" }) }),
+      effectiveEnv({ OPENAI_API_KEY: "sk-test-0123456789abcdefghij" } as never, saved),
+    );
+  const r = await start({});
+  check("gpt-live-1.2 with nothing saved", r.status === 200 && asked.join() === "gpt-live-1.2", asked);
+  await start({ LIVE_MODEL: { v: "gpt-live-9", at: 1 } });
+  check("the one saved in Settings, from the next session", asked.join() === "gpt-live-1.2,gpt-live-9", asked);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

@@ -145,7 +145,7 @@ console.log("\nwhich models are offered");
   for (const id of [
     "gpt-4o-realtime-preview", "gpt-4o-mini-tts", "gpt-4o-transcribe", "gpt-4o-audio-preview",
     "gpt-image-1", "gpt-4o-search-preview", "gpt-3.5-turbo-instruct", "gpt-5-codex",
-    "o3-deep-research", "text-embedding-3-large", "whisper-1", "dall-e-3", "gpt-live-1",
+    "o3-deep-research", "text-embedding-3-large", "whisper-1", "dall-e-3", "gpt-live-1", "gpt-live-1.2",
     "omni-moderation-latest",
   ]) {
     check(`${id} is not offered`, !isRouterCandidate(id));

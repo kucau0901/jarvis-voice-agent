@@ -102,6 +102,8 @@ export interface Env {
   HA_TOKEN?: string;
   /** Home Assistant origin, for the camera proxy and the Assist fast path. */
   HA_BASE_URL?: string;
+  /** The GPT-Live model a Live session runs on (routes/session.ts); gpt-live-1.2 if unset. */
+  LIVE_MODEL?: string;
   /** The model research jobs run on (lib/jobs.ts); GPT-6 Sol if unset. */
   RESEARCH_MODEL?: string;
   /** Research jobs allowed a month; "0" switches them off. Default 10. */

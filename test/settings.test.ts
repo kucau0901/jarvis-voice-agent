@@ -105,6 +105,7 @@ console.log("\nprecedence: saved, then the deployment, then the default");
   check("saved", by("HERMES_MODEL").source === "saved" && by("HERMES_MODEL").display === "hermes-2");
   check("deployment", by("HA_BASE_URL").source === "deployment");
   check("default", by("UNITS").source === "default" && by("UNITS").display === "metric");
+  check("the Live voice model is gpt-live-1.2 until one is saved", by("LIVE_MODEL").source === "default" && by("LIVE_MODEL").display === "gpt-live-1.2" && by("LIVE_MODEL").group === "openai", by("LIVE_MODEL"));
   check("unset", by("TESSIE_TOKEN").source === "unset" && by("TESSIE_TOKEN").display === "");
 
   const eff = effectiveEnv(env(), { HA_BASE_URL: { v: "https://home.example", at: 5 } }) as unknown as Record<string, unknown>;
@@ -121,6 +122,9 @@ console.log("\nvalidation");
   check("the owner key is refused, with the reason", !nope.ok && /deploy-time/.test(nope.errors.JARVIS_SHARED_SECRET!));
   check("an unknown name is refused", !validateChanges({ NOT_A_THING: "x" }).ok);
   check("a month's budget is whole dollars, from one", validateChanges({ USAGE_BUDGET: "20" }).ok && !validateChanges({ USAGE_BUDGET: "0" }).ok && !validateChanges({ USAGE_BUDGET: "12.5" }).ok);
+  const live = validateChanges({ LIVE_MODEL: " gpt-live-9-mini " });
+  check("the Live voice model can be one OpenAI has yet to make", live.ok && live.changes.LIVE_MODEL === "gpt-live-9-mini", live);
+  check("but must read as a model id", !validateChanges({ LIVE_MODEL: "gpt live" }).ok && !validateChanges({ LIVE_MODEL: "https://evil.example" }).ok);
   check("empty is refused — Clear is the way to remove", !validateChanges({ HERMES_MODEL: "  " }).ok);
   const b = validateChanges({ DISABLE_WEB_SEARCH: "on", HA_ASSIST: "off" });
   check("booleans are normalised to 1/0", b.ok && b.changes.DISABLE_WEB_SEARCH === "1" && b.changes.HA_ASSIST === "0");

@@ -117,7 +117,7 @@ const openai = http.createServer(async (req, res) => {
     res.end(JSON.stringify(data));
   };
   const url = req.url ?? "";
-  if (url.startsWith("/v1/models")) return send(200, { object: "list", data: ["gpt-6-luna", "gpt-6-sol", "gpt-live-1"].map((id) => ({ id, object: "model" })) });
+  if (url.startsWith("/v1/models")) return send(200, { object: "list", data: ["gpt-6-luna", "gpt-6-sol", "gpt-live-1.2"].map((id) => ({ id, object: "model" })) });
   if (url === "/v1/responses" && req.method === "POST") return send(200, responseOf(body));
   const got = /^\/v1\/responses\/([^/]+)(\/cancel)?$/.exec(url);
   if (got) return send(200, responses.get(got[1]) ?? { id: got[1], status: "cancelled", output: [] });
