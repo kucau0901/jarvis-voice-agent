@@ -17,7 +17,7 @@ export interface UsageEntry {
   at: number;
   /** "app" is Live and the API; "live" a Live session's own time; "learn" Jarvis learning by itself (lib/learning.ts). */
   surface: "app" | "voice" | "glasses" | "chat" | "routine" | "job" | "research" | "live" | "image" | "learn";
-  /** The model that answered, "home-assistant", or "gpt-live-1". */
+  /** The model that answered, "home-assistant", or a live session's GPT-Live model ("gpt-live-1.2"). */
   by: string;
   ok: boolean;
   ms: number;

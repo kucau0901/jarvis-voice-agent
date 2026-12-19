@@ -3,7 +3,7 @@ import type { Env } from "../types.ts";
 import { DEFAULT_ORDER, validateOrder } from "./alerts.ts";
 import { validateCameraList } from "./cameras.ts";
 import { DEFAULT_STYLE, DEFAULT_VOICE, STT_PROVIDERS, TTS_PROVIDERS, TTS_VOICES } from "./speech.ts";
-import { EFFORTS } from "./router-model.ts";
+import { DEFAULT_LIVE_MODEL, EFFORTS, saneModelId } from "./router-model.ts";
 import { EARLIER } from "./glasses.ts";
 import { sha256Hex } from "./devices.ts";
 
@@ -266,6 +266,12 @@ export const SETTINGS: readonly SettingDef[] = [
     name: "ROUTER_EFFORT", group: "openai", kind: "enum", default: "auto", options: EFFORTS,
     label: "Thinking before answering",
     help: "How long the AI thinks on a question you are waiting for: spoken, typed or on the glasses. Auto leaves it to the model, which testing found best for GPT-6 Luna; less can help a heavier model. None can make mistakes. Background jobs and routines are not affected.",
+  },
+  {
+    name: "LIVE_MODEL", group: "openai", kind: "text", default: DEFAULT_LIVE_MODEL,
+    label: "Live voice model",
+    help: "The GPT-Live model a Live conversation runs on: gpt-live-1.2, gpt-live-1.1, gpt-live-1, or a newer gpt-live id once OpenAI has one. Used from the next conversation; one already open keeps its own. If OpenAI does not know the id, Live does not start and says why.",
+    validate: (v) => (saneModelId(v) ? null : "is not a model id like gpt-live-1.2"),
   },
   {
     name: "RESEARCH_MODEL", group: "openai", kind: "text", default: "gpt-6-sol",

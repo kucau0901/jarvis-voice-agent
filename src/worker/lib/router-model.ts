@@ -145,6 +145,10 @@ export function effortFor(surface: string | undefined, setting: string | undefin
 const DEFAULT_RESEARCH_MODEL = "gpt-6-sol";
 export const researchModel = (setting: string | undefined): string => saneModelId(setting) ?? DEFAULT_RESEARCH_MODEL;
 
+/** The GPT-Live model a Live session is created with (LIVE_MODEL), and what its minutes are recorded under. */
+export const DEFAULT_LIVE_MODEL = "gpt-live-1.2";
+export const liveModel = (setting: string | undefined): string => saneModelId(setting) ?? DEFAULT_LIVE_MODEL;
+
 /**
  * A 400 that is about the effort itself, from a model that does not take it
  * (or not that value): the call is made again without it rather than failing,

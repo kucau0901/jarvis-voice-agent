@@ -4,6 +4,7 @@ import type { Env } from "../types.ts";
 import { json, err, redact } from "../lib/http.ts";
 import { isClientKind, jarvisPrompt } from "../lib/prompt.ts";
 import { buildHistory, openingEvent, openingOf, withOpening } from "../lib/history.ts";
+import { liveModel } from "../lib/router-model.ts";
 
 /** Confirmed against openai@7 `BuiltInVoice`. Default is `marin`. */
 export const VOICES = [
@@ -58,7 +59,7 @@ export async function handleSession(req: Request, env: Env): Promise<Response> {
   try {
     const result = await client.live.create({
       session: {
-        model: "gpt-live-1",
+        model: liveModel(env.LIVE_MODEL),
         instructions: jarvisPrompt(clientKind, { agentName: env.JARVIS_AGENT_NAME, personName: env.JARVIS_PERSON_NAME, alert: !!opening }),
         audio: { output: { voice } },
         // Client delegation: this app handles tool work, which is what lets the

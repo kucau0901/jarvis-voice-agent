@@ -1,6 +1,7 @@
 import { PRICES_AS_OF, priceOf, TOKEN_PRICES } from "../src/worker/lib/prices.ts";
 import { addToDay, budgetOf, budgetSays, budgetStep, costOf, dayOf, emptyDay, report, resetsOn, spentOf, type UsageEntry } from "../src/worker/lib/usage.ts";
 import { StateHost, USAGE_KEEP_DAYS, USAGE_RECENT_MAX } from "../src/worker/lib/state-host.ts";
+import { handleLiveUsage } from "../src/worker/routes/usage.ts";
 
 let pass = 0;
 let fail = 0;
@@ -36,7 +37,9 @@ console.log("\nwhat a question costs");
   check("writing the cache costs its own price", near(costOf(q({ cached: 0, written: 21_000 })), (21_000 * 0.125 + 300 * 0.5) / 1e6));
   check("a web search adds a cent", near(costOf(q({ searches: 2 })), (costOf(q()) ?? 0) + 0.02));
   check("Home Assistant's answers are free", costOf(q({ by: "home-assistant", input: 0, output: 0 })) === 0);
-  check("a live minute is five cents", near(costOf(q({ by: "gpt-live-1", seconds: 120, input: 0, cached: 0, output: 0 })), 0.1));
+  for (const by of ["gpt-live-1", "gpt-live-1.1", "gpt-live-1.2", "gpt-live-9"]) {
+    check(`a live minute is five cents on ${by}`, near(costOf(q({ by, seconds: 120, input: 0, cached: 0, output: 0 })), 0.1));
+  }
   check("an unknown model: no guess", costOf(q({ by: "gpt-7-nova" })) === null);
   check("on the owner's ChatGPT plan: nothing, searches included", costOf(q({ by: "chatgpt:gpt-6-luna", searches: 3 })) === 0);
   // A job on the plan and on the key (lib/jobs.ts JobUsage.key): whichever came last, only the key's part is paid for.
@@ -105,6 +108,17 @@ console.log("\nkept in the Durable Object");
   await host.recordUsage(q(), "2026-09-27");
   const kept = [...m.keys()].filter((k) => k.startsWith("usage:day:"));
   check(`only ${USAGE_KEEP_DAYS} days are kept, the oldest go`, kept.length === USAGE_KEEP_DAYS && kept.includes("usage:day:2026-09-27"), kept.length);
+}
+
+console.log("\na live session's length, as its screen reports it");
+{
+  const kept: UsageEntry[] = [];
+  const STATE = { idFromName: () => "x", get: () => ({ recordUsage: async (e: UsageEntry) => void kept.push(e) }) };
+  const closed = (env: object) =>
+    handleLiveUsage(new Request("https://j.test/api/v1/usage/live", { method: "POST", body: JSON.stringify({ seconds: 60 }) }), { STATE, ...env } as never);
+  await closed({});
+  await closed({ LIVE_MODEL: "gpt-live-9" });
+  check("recorded under the Live voice model in use", kept.map((e) => e.by).join() === "gpt-live-1.2,gpt-live-9" && kept.every((e) => e.seconds === 60), kept);
 }
 
 console.log("\nthe month's budget (USAGE_BUDGET)");

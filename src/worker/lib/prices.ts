@@ -31,7 +31,7 @@ export const TOKEN_PRICES: Readonly<Record<string, TokenPrice>> = {
   "gpt-image-2": { input: 5, cached: 1.25, output: 30 },
 };
 
-/** GPT-Live, by the minute the session is open. */
+/** GPT-Live, by the minute the session is open: gpt-live-1, 1.1 and 1.2 all cost the same. */
 export const LIVE_PER_MINUTE = 0.05;
 
 /** The web search tool: $10 a thousand calls, beside the tokens it adds. */

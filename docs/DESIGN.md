@@ -1434,6 +1434,7 @@ own recognition and voice. Not with Workers AI's speaking: English there is
 Deepgram Aura 2 at $0.03 per 1,000 characters, about $0.025 a minute against
 OpenAI's $0.015 (27 Sep 2026), once the small free allowance is used. Nothing automatic ever opens a GPT-Live session; the
 choice is made per screen, and switching to push-to-talk ends a live session.
+Which GPT-Live model it runs on is a setting (`LIVE_MODEL`).
 
 **Chat**, the tab beside the orb's, is the third way: for a noisy room or a
 quiet one. The conversation goes to the router as text and the answer comes back as text
@@ -3391,7 +3392,7 @@ One Cloudflare Worker serves both the app and `/api/*`, so the app needs no CORS
 and ships in one deploy.
 
 ```
-Browser (car, phone, laptop) ──WebRTC: audio + "oai-events" data channel──> OpenAI gpt-live-1
+Browser (car, phone, laptop) ──WebRTC: audio + "oai-events" data channel──> OpenAI GPT-Live
       │                                 session.delegation.created comes back on the channel
       │
       └── HTTPS /api/* (owner key or device token) ──> Cloudflare Worker
